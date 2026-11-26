@@ -71,6 +71,7 @@ import {
 import { createStore, createDiagnostics } from "./lib/store.js";
 import { BUBBLE_SKINS, BUBBLE_SKIN_GROUPS, normalizeBubbleSkin, PARTNER_SKIN_IDS } from "./lib/bubble-skins.js";
 import { pickPartnerSkin } from "./lib/bubble-skin-mood.js";
+import { planSkinChange, bubbleContextText, parseSkinChange, noteSelfSkinChange, noteHerSkin, herSkinJustChanged } from "./lib/skin-change.js";
 import { registerUsageQuery } from "./lib/usage-query.js";
 import { collectUsage } from "./lib/usage-stats.js";
 import { recordUsageCall } from "./lib/usage-book.js";
@@ -580,18 +581,26 @@ export const version = readManifestVersion();
  * 关系式由头（没事也想找她）被挤到几乎为零。
  *
  * 这一块只改「每类能拿几条」和「这一轮谁先挑」，不动任何通道自己的取材、提示词与门禁。
- * 回滚：把 enabled 改成 false，下一个 tick 就回到原配比，不用改别的行。
+ * 回滚：把 capDailyQuota 改回 true，下一个 tick 就回到实验配比，不用改别的行。
  * 回滚与验收步骤见 EXPERIMENT-daily-budget-20261028.md。
+ *
+ * 2026-11-26 定：视频和新闻的上限不再压，主动消息频率回到实验前。
+ * 兴趣话题每天 2 条与种子优先这两条留着——它们只给 ta 自己想的话题腾位置，不压频率。
  */
 export const LAB_BUDGET = Object.freeze({
-  enabled: true,
-  /** 每天最多几条视频。原值来自 videoShareMaxPerDay（默认 5），这里取与用户设置里较小的那个。 */
+  /**
+   * 视频与新闻要不要再压一道实验上限。
+   * 关着时：视频按用户自己设的条数发（默认 0 即不开，最多 5），
+   * 新闻按用户设置（没配就是 NEWS_MAX_PER_DAY 4 条）。
+   */
+  capDailyQuota: false,
+  /** 每天最多几条视频。只在 capDailyQuota 开着时生效。原值来自 videoShareMaxPerDay（默认 5）。 */
   video: 2,
-  /** 每天最多几条新闻。原值 NEWS_MAX_PER_DAY（4）。 */
+  /** 每天最多几条新闻。只在 capDailyQuota 开着时生效。原值 NEWS_MAX_PER_DAY（4）。 */
   news: 1,
-  /** 每天目标几条兴趣（种子 / 探索发现）。原来只有「最多 1 条」的封顶，现在同时当上限和保底口径。 */
+  /** 每天目标几条兴趣（种子 / 探索发现）。这条不跟着 capDailyQuota 走，关掉压额不影响它。 */
   interest: 2,
-  /** 当天兴趣还没发够时，让种子先挑这一轮，视频退到下一个落点。 */
+  /** 当天兴趣还没发够时，让种子先挑这一轮，视频退到下一个落点。同样不跟 capDailyQuota 走。 */
   seedFirst: true,
 });
 
@@ -730,6 +739,24 @@ export function apply(ctx) {
   };
 
   /**
+   * 她那侧的气泡：变了就记一笔（带 changedAt），没变什么都没做。
+   * 「她换了」这件事得在语境里活几天，所以变化本身写进账；提不提由 ta 自己。
+   */
+  function syncHerSkin(agentId, now = new Date()) {
+    try {
+      const herSkin = store.getGlobalSettings().bubbleSkin ?? null;
+      if (!herSkin) return { herSkin: null, changed: false };
+      const book = store.getSkinChangeBook(agentId);
+      if (book.hers.skin === herSkin) return { herSkin, changed: herSkinJustChanged(book, { now }) };
+      store.saveSkinChangeBook(agentId, noteHerSkin(book, { skin: herSkin, now }));
+      return { herSkin, changed: true };
+    } catch {
+      // 外观的事搞坏不能把聊天拖垮：失败就当「不知道」。
+      return { herSkin: null, changed: false };
+    }
+  }
+
+  /**
    * 这位伙伴现在挂什么状态徽章（本体 /partners 与手机两条读路径共用这一份算法）。
    *
    * 她自己表达过的先用她的；没表达过才按睡眠/在不在忙/未读/手机在不在手做只读兜底，
@@ -815,7 +842,7 @@ export function apply(ctx) {
    */
   function videoShareEffectiveMaxPerDay(setting = store.getGlobalSettings().videoShareMaxPerDay) {
     const shared = videoShareLimit(setting);
-    return LAB_BUDGET.enabled ? Math.min(shared, LAB_BUDGET.video) : shared;
+    return LAB_BUDGET.capDailyQuota ? Math.min(shared, LAB_BUDGET.video) : shared;
   }
   /**
    * 新闻每天的天（2026-10-20）。跟视频分开记：视频一天最多 5 条是「她想刷就刷」，
@@ -908,7 +935,7 @@ export function apply(ctx) {
   function newsQuota(now = new Date()) {
     const shared = newsShareLimit(store.getGlobalSettings().newsShareMaxPerDay);
     // __LAB_BUDGET_20261028__ 同上。
-    const limit = LAB_BUDGET.enabled ? Math.min(shared, LAB_BUDGET.news) : shared;
+    const limit = LAB_BUDGET.capDailyQuota ? Math.min(shared, LAB_BUDGET.news) : shared;
     return newsQuotaAvailable(store.getGlobalRuntime().newsShares, limit, dayKey(now));
   }
   // App service 注册是入口登记，不在装载期请求宿主数据或调用模型；能力未授权时茶话会本体仍照常加载。
@@ -1065,6 +1092,8 @@ export function apply(ctx) {
       },
       // B站分享今天真正能发几条：与实际执行同一个口径（用户设置与配比表取小的）。
       videoShareEffectiveMaxPerDay: videoShareEffectiveMaxPerDay(global.videoShareMaxPerDay),
+      // 新闻今天真正能发几条：同样按实际执行的口径报给她，不让设置页的数字说了不算。
+      newsShareMaxPerDay: global.newsShareMaxPerDay,
       effectiveUserName: USER_NAME,
       myActionTail: actionTailFromTemplate(readMyTemplateEntry(global)),
     };
@@ -1346,6 +1375,8 @@ export function apply(ctx) {
     // 聊天气泡的装扮：换一套壳，认白名单里的那几套。
     "bubbleSkin",
     "rhythmEnabled", "rhythmStyleEnabled", "rhythmProactiveEnabled", "rhythmResetAt", "voiceEnabled", "voiceDelivery", "voiceProfiles", "voiceProfile", "videoShareMaxPerDay",
+    // 新闻每日上限（2026-11-26）：所有伙伴合计，0 关闭、1~4 条；跟视频各算各的天。
+    "newsShareMaxPerDay",
     // 公共事件（2026-10-24）：节目祝福与天气提醒各自一个开关，总闸关了两个都不发。
     "publicEventsEnabled", "festivalGreetingEnabled", "weatherAlertEnabled",
     // 茶话会自己的天气：地点由她填，填了才查。
@@ -1475,6 +1506,12 @@ export function apply(ctx) {
     if (Object.prototype.hasOwnProperty.call(patch, "videoShareMaxPerDay")) {
       if (!Number.isInteger(patch.videoShareMaxPerDay) || patch.videoShareMaxPerDay < 0 || patch.videoShareMaxPerDay > 5) {
         throw new Error("视频分享每日上限请选择关闭或1到5条");
+      }
+    }
+    // 新闻上限（2026-11-26）：0 是关掉，1~4 才是条数，跟视频一个口径。
+    if (Object.prototype.hasOwnProperty.call(patch, "newsShareMaxPerDay")) {
+      if (!Number.isInteger(patch.newsShareMaxPerDay) || patch.newsShareMaxPerDay < 0 || patch.newsShareMaxPerDay > 4) {
+        throw new Error("新闻分享每日上限请选择关闭或1到4条");
       }
     }
     // 安静时间：两个 "HH:MM"；开始与结束填成同一个时刻表示整段关掉（不是填错时间）。
@@ -4424,6 +4461,26 @@ export function apply(ctx) {
     // 这一趟真要发出去时可能已经有人先联系过她了；过期就当普通的一轮，不自称首次。
     const morningFirstScene = morningFirst && isFirstProactiveOfLifeDay(store.getProactiveState(agentId).lastSentAt, now);
 
+    // 气泡（2026-11-26）：先把「我穿什么、她穿什么、今天能不能自己换一套」算好。
+    // 只算不写：真发了才记账，没发出去的一轮不动任何东西（见下面落库那一段）。
+    const skinChangeBook = store.getSkinChangeBook(agentId);
+    const herSkinState = syncHerSkin(agentId, now);
+    const herSkin = herSkinState.herSkin;
+    const mySkinBook = store.getPartnerSkinBook(agentId);
+    const skinPlan = planSkinChange({
+      skinBook: mySkinBook,
+      moodDay: store.getTodayMood(agentId, { now, sleepHours: hoursToday(store.getPartnerSettings(agentId)?.sleep, now) }),
+      changeBook: skinChangeBook,
+      now,
+    });
+    const bubbleText = bubbleContextText({
+      mine: mySkinBook.skin ?? null,
+      hers: herSkin,
+      // 她换了没：变化后三天内都算「刚换」，给 ta 几轮机会，不赌在某一轮的心情上。
+      hersChanged: herSkinState.changed,
+      plan: skinPlan,
+      herName: USER_NAME,
+    });
     const spec = exception
       ? nightSpec({
           partnerName,
@@ -4463,7 +4520,7 @@ export function apply(ctx) {
               sleepStart,
               stickerText,
             })
-          : proactiveSpec({ partnerName, userName: USER_NAME, personaText, hobby: shareableHobby, discovery: shareableDiscovery, seed: shareableSeed, interestHistory, video: shareableVideo, news: shareableNews, videoLoginNotice, memoryText, relationNote, adaptationText, searchContext, currentTimeText, followup, wakeEcho, sceneEcho, contextText, todoNudge, stickerText, userRhythmText: userRhythm, workfeedText, greetingOnly, morningFirst: morningFirstScene, askBudgetSpent: askSpent, reason: sendReason, introducedText, moodText: moodLineFor(agentId) });
+          : proactiveSpec({ partnerName, userName: USER_NAME, personaText, hobby: shareableHobby, discovery: shareableDiscovery, seed: shareableSeed, interestHistory, video: shareableVideo, news: shareableNews, videoLoginNotice, memoryText, relationNote, adaptationText, searchContext, currentTimeText, followup, wakeEcho, sceneEcho, contextText, todoNudge, stickerText, userRhythmText: userRhythm, workfeedText, greetingOnly, morningFirst: morningFirstScene, askBudgetSpent: askSpent, reason: sendReason, introducedText, moodText: moodLineFor(agentId), bubbleText });
 
     // 照片沿用普通聊天的动作与额度；提醒、告别和新闻/视频分享不混入付费生图。
     const ordinaryProactive = kind === "proactive" && !exception && !followup && !wakeEcho && !greetingOnly
@@ -4583,10 +4640,19 @@ export function apply(ctx) {
     const badgeLessRaw = badgeMarker.found
       ? [badgeMarker.before, badgeMarker.after].filter(Boolean).join("\n")
       : chatPhoto.text;
-    const marker = parseStickerMarker(badgeLessRaw);
+    // 气泡换装（2026-11-26）：标记先摘下来，只认今天真放权的那几套。
+    // 没放权、或者挑了一套不在候选里的，就当作没这回事：正文照发，标记一律剥净。
+    const skinMarker = parseSkinChange(badgeLessRaw);
+    const skinPick = skinMarker.skinId && skinPlan.allowed && skinPlan.pool.some((row) => row.id === skinMarker.skinId)
+      ? skinMarker.skinId
+      : null;
+    if (skinMarker.skinId && !skinPick) {
+      diagnostics({ event: "bubble.change.rejected", agentId, skinId: skinMarker.skinId, reason: skinPlan.allowed ? "not-in-pool" : skinPlan.reason });
+    }
+    const marker = parseStickerMarker(skinMarker.text);
     const markerlessRaw = marker.keyword
       ? [marker.before, marker.after].filter(Boolean).join("\n")
-      : badgeLessRaw;
+      : skinMarker.text;
     const text = cleanVoice(markerlessRaw, "voice");
     if (videoLoginNotice && isNoReply(text)) {
       const currentLogin = await videoLoginManager.status();
@@ -4905,6 +4971,24 @@ export function apply(ctx) {
       streetViewLibrary?.release({ city: streetView.city, lifeCityCode: streetView.lifeCityCode, agentId });
     }
     recordPartnerStickerUsage(agentId, bubbles, stored.at);
+    // 气泡：换装与「她换了没」都在这之后才记。没发出去的一轮不能占掉这次机会，
+    // 不然它会连着几天都以为「我已经显摆过了」。
+    if (skinPick) {
+      const skinMoodId = skinPlan.moodId ?? "";
+      const skinAt = new Date(stored.at);
+      store.savePartnerSkinBook(agentId, { skin: skinPick, moodId: skinMoodId, dayKey: dayKey(skinAt), pickedAt: skinAt.toISOString() });
+      store.saveSkinChangeBook(agentId, noteSelfSkinChange(skinChangeBook, {
+        from: mySkinBook.skin ?? null,
+        to: skinPick,
+        moodId: skinMoodId,
+        valence: skinPlan.valence ?? null,
+        now: skinAt,
+      }));
+      diagnostics({ event: "bubble.change.ok", agentId, from: mySkinBook.skin ?? null, to: skinPick, direction: skinPlan.direction });
+    }
+    if (herSkin) {
+      // 她那侧的气泡：算提示词那一步已经同步过了（syncHerSkin），这里不再重写。
+    }
     // 生理期这一段真的送出去了，这一轮就算已经关心过：没送出去（空正文、重复措辞、
     // 清楚度复核拦下）就别记账，下一轮还有机会。
     if (periodNotePending) {
@@ -5771,7 +5855,7 @@ export function apply(ctx) {
         ? true
         : mixPlan?.prefer === "material"
           ? false
-          : Boolean(LAB_BUDGET.enabled && LAB_BUDGET.seedFirst);
+          : Boolean(LAB_BUDGET.seedFirst);
       const seedFirst = Boolean(seedPriority && seedCandidate && interestRoom);
       const candidateVideo = seedFirst ? null : videoCandidateReady;
       const candidateSeed = !seedCandidate
@@ -6689,9 +6773,10 @@ export function apply(ctx) {
   const HOBBY_SEED_RETRY_MS = 6 * 60 * 60 * 1000;
   /**
    * 观察式主动消息每天上限（2026-10-20）：一天一条，其余名额给新闻和视频。
-   * __LAB_BUDGET_20261028__ 实验期改成配比表里的目标条数（默认 2）；关掉实验就回到 1。
+   * __LAB_BUDGET_20261028__ 配比表里的目标条数（默认 2）；2026-11-26 起不再跟 capDailyQuota 联动，
+   * 关掉视频新闻的压额也照样给兴趣话题留这个位置。
    */
-  const OBSERVATION_MAX_PER_DAY = LAB_BUDGET.enabled ? LAB_BUDGET.interest : 1;
+  const OBSERVATION_MAX_PER_DAY = LAB_BUDGET.interest;
   /** 一轮视频取料最多试几条（2026-10-20 从 3 抬到 10：以前剩下十几条根本没被看过）。 */
   const VIDEO_TRY_PER_ROUND = 10;
   const DRAFT_RETRY_MS = 6 * 60 * 60 * 1000;
@@ -7938,6 +8023,8 @@ export function apply(ctx) {
     const oldImageKeyword = keywordTokens(String(threadMessages.find((row) => row.id === replyTargetId)?.text ?? ""));
     const playContext = oldImageContext(agentId, { keyword: oldImageKeyword });
     const oldImageText = playContext.text;
+    // 气泡：两边各穿什么、她最近换没换。聊天里也让它知道，不然她问「你看我换了没」会答得很木。
+    const chatHerSkin = syncHerSkin(agentId);
     const systemPromptBase = buildSystemPrompt({
       ruleProfile: agentId === compactReplyPilotId ? "compact-v1" : "legacy",
       partnerId: agentId,
@@ -7959,6 +8046,15 @@ export function apply(ctx) {
       workfeedText,
       // 心情日盘：一天一个底子，只作背景，不写在脸上。
       moodText: moodLineFor(agentId),
+      // 气泡：她知道两边现在各穿什么就够了；聊天这一侧不给换装的口子，
+      // 换套装是主动那边的事（见 deliverProactive）。
+      skinText: bubbleContextText({
+        mine: store.getPartnerSkinBook(agentId).skin ?? null,
+        hers: chatHerSkin.herSkin,
+        hersChanged: chatHerSkin.changed,
+        plan: null,
+        herName: USER_NAME,
+      }),
       searchText: chatSearch.context,
       // 她这一轮递了一个视频过来：材料摆在她那句话旁边。
       videoText,

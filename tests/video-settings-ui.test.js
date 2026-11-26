@@ -58,7 +58,7 @@ test("客户端内联脚本语法与所有固定DOM监听目标", () => {
 test("保留全局六档，扫码区替代凭据输入且状态独占一行", () => {
   const panel = html.slice(html.indexOf('<section id="panel-proactive"'), html.indexOf('<section id="panel-partners"'));
   const choices = vm.runInNewContext(client.match(/const VIDEO_SHARE_CHOICES = (\[.*\]);/)[1]);
-  assert.deepEqual(plain(choices), [[0, "暂停"], [1, "1条"], [2, "2条"], [3, "3条"], [4, "4条"], [5, "5条"]]);
+  assert.deepEqual(plain(choices), [[0, "暂停"], [1, "很少"], [2, "少一些"], [3, "差不多"], [4, "多一些"], [5, "很多"]]);
   assert.doesNotMatch(panel, /SESSDATA|type="password"|type="number"|type="range"|退出登录/);
   assert.match(panel, /扫码登录B站/); assert.match(panel, /刷新二维码/);
   assert.match(panel, /加密保存在本机/); assert.match(panel, /下次打开不用重扫/); assert.match(panel, /只有B站明确判定过期才清除/); assert.match(panel, /不评论、不点赞、不投币/);
@@ -127,7 +127,9 @@ function sharingHarness(api, draft = null) {
     document: { createElement: element, getElementById: (id) => nodes[id], querySelectorAll: (selector) => selector === "[data-video-partner-id]" ? [status] : nodes["video-share-options"].children },
   });
   const choices = client.slice(client.indexOf("    function choiceGroup("), client.indexOf("    function paintGlobal()"));
-  vm.runInContext(choices + sharingCode, context);
+  // 页面上把条数说成体感词的那小段：切片区从 paintVideoShareEffective 开始，得把它一起带进来。
+  const limitWordCode = client.slice(client.indexOf("    function limitWord("), client.indexOf("    function choiceGroup("));
+  vm.runInContext(choices + limitWordCode + sharingCode, context);
   const run = (code) => vm.runInContext(code, context);
   run("paintVideoSharing()");
   return { nodes, context, rows, status, run, save: () => nodes["video-share-save"].click(),

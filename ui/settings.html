@@ -555,7 +555,7 @@
             <div class="seg" id="gate-gap-options"></div>
           </div>
           <div class="choice-block">
-            <span class="choice-label">一天最多收到几条</span>
+            <span class="choice-label">一天大概想收到多少</span>
             <div class="seg" id="gate-max-options"></div>
           </div>
         </div>
@@ -574,6 +574,18 @@
           <button class="primary-button" id="partner-feed-save" type="button" disabled>保存</button>
         </div>
       </article>
+      <article class="setting-card" id="news-share-card">
+        <div class="setting-copy">
+          <h3>新闻分享</h3>
+          <p id="news-share-copy">所有伙伴合计共享每日上限，新闻计入上面的主动消息总量；主动联系总闸关着时不会自动分享，选到上限也不代表每天一定发满。关掉之后连料都不再去外面取。</p>
+          <p>料是按每 3～8 小时去取一趟的，同一个领域取完冷却 6 小时，一条新闻在池子里最多留 5 天。</p>
+        </div>
+        <div class="choice-block">
+          <span class="choice-label" id="news-share-label">所有伙伴合计，一天带多少条外面的新事</span>
+          <div class="seg" id="news-share-options" role="group" aria-labelledby="news-share-label" aria-describedby="news-share-copy"></div>
+        </div>
+        <small class="detail-field-note" id="news-share-status" role="status" aria-live="polite">正在读取新闻分享设置…</small>
+      </article>
       <article class="setting-card" id="video-share-card">
         <div class="setting-copy">
           <h3>B站视频分享</h3>
@@ -585,7 +597,7 @@
           <div class="seg" id="video-share-partners" role="group" aria-labelledby="video-partners-label"></div>
         </div>
         <div class="choice-block">
-          <span class="choice-label" id="video-share-label">所有参与伙伴合计，一天最多分享几条</span>
+          <span class="choice-label" id="video-share-label">所有参与伙伴合计，一天分享多少</span>
           <div class="seg" id="video-share-options" role="group" aria-labelledby="video-share-label" aria-describedby="video-share-copy"></div>
         </div>
         <small class="detail-field-note" id="video-share-effective" role="status" aria-live="polite">正在读取实际生效上限…</small>
@@ -791,7 +803,9 @@
     ];
     const GAP_CHOICES = [[15, "一刻钟"], [30, "半小时"], [60, "一小时"]];
     const MAX_CHOICES = [[12, "十来句"], [24, "二十多句"], [30, "三十句"]];
-    const VIDEO_SHARE_CHOICES = [[0, "暂停"], [1, "1条"], [2, "2条"], [3, "3条"], [4, "4条"], [5, "5条"]];
+    const VIDEO_SHARE_CHOICES = [[0, "暂停"], [1, "很少"], [2, "少一些"], [3, "差不多"], [4, "多一些"], [5, "很多"]];
+    /** 新闻每日上限（2026-11-26）：跟视频分开算，0 是真的关掉，关掉后连料都不取。 */
+    const NEWS_SHARE_CHOICES = [[0, "关闭"], [2, "少一些"], [3, "差不多"], [4, "多一些"]];
     const KIND_LABEL = { interest: "兴趣", worry: "心事", plan: "打算", gossip: "八卦", want: "想要", other: "其他" };
     const STATE_LABEL = { fermenting: "还在搁", ready: "可以找你说", used: "说过了", dropped: "放下了" };
 
@@ -1431,6 +1445,15 @@
       });
       globalSaveChain = run.then(() => undefined, () => undefined);
       return run;
+    }
+
+    /**
+     * 条数只留在后端：页面上说的是「少一些 / 差不多 / 多一些」这种量，不摆具体几条。
+     * 跟主动消息总闸那套（十来句 / 二十多句 / 三十句）一个口径。
+     */
+    function limitWord(choices, value) {
+      const hit = choices.find(([option]) => Number(option) === Number(value));
+      return hit ? hit[1] : "这个量";
     }
 
     function choiceGroup(host, choices, current, onPick) {
@@ -2567,7 +2590,7 @@
       }
       node.textContent = effective === 0
         ? "现在实际生效：已暂停，参与名单还留着。"
-        : `现在实际生效：所有参与伙伴合计一天最多${effective}条。`;
+        : `现在实际生效：所有参与伙伴合计，一天「${limitWord(VIDEO_SHARE_CHOICES, effective)}」。`;
     }
 
     function paintVideoSharing() {
@@ -2607,7 +2630,7 @@
       save.disabled = locked;
       save.textContent = videoShareSaving ? "正在保存…" : "保存B站分享设置";
       document.getElementById("video-share-status").textContent = !videoShareDraft ? "正在读取B站分享设置…"
-        : `${videoShareDraft.maxPerDay === 0 ? "全部暂停，参与名单保留" : `所有参与伙伴合计每日最多${videoShareDraft.maxPerDay}条`}。${videoShareSaving ? "正在保存…" : videoShareNotice}`;
+        : `${videoShareDraft.maxPerDay === 0 ? "全部暂停，参与名单保留" : `所有参与伙伴合计，一天「${limitWord(VIDEO_SHARE_CHOICES, videoShareDraft.maxPerDay)}」`}。${videoShareSaving ? "正在保存…" : videoShareNotice}`;
       paintVideoShareEffective();
     }
 
@@ -2662,6 +2685,16 @@
       choiceGroup(document.getElementById("gate-max-options"), MAX_CHOICES, globalSettings.globalGate?.maxPerDay ?? 24, async (value) => {
         if (await saveGlobal({ globalGate: { maxPerDay: Number(value) } }, "每日总量已调整")) paintGlobalChoices();
       });
+      // 新闻每日上限：点完就存，不另开保存按钮；回显一律读后端的生效值，不拿草稿假装已生效。
+      const newsLimit = Number.isInteger(globalSettings.newsShareMaxPerDay) ? globalSettings.newsShareMaxPerDay : null;
+      choiceGroup(document.getElementById("news-share-options"), NEWS_SHARE_CHOICES, newsLimit ?? 4, async (value) => {
+        if (await saveGlobal({ newsShareMaxPerDay: Number(value) }, Number(value) === 0 ? "新闻分享已关闭" : `新闻这块以后「${limitWord(NEWS_SHARE_CHOICES, value)}」`)) paintGlobalChoices();
+      });
+      document.getElementById("news-share-status").textContent = newsLimit === null
+        ? "还没读到当前的新闻设置（读不到就不报数）。"
+        : newsLimit === 0
+          ? "现在实际生效：已关闭，不再取新闻。"
+          : `现在实际生效：所有伙伴合计，一天「${limitWord(NEWS_SHARE_CHOICES, newsLimit)}」。`;
       const selectedStyleId = globalSettings.actionStyle || "poke";
       const selectedStyle = styleCatalog.find((style) => style.id === selectedStyleId);
       document.getElementById("action-preview-verb").textContent = selectedStyle?.verb ?? "戳了戳";

@@ -18,7 +18,7 @@ import { LAB_BUDGET } from "../index.js";
 
 const PARTNERS = [{ id: "alpha", name: "甲" }, { id: "beta", name: "乙" }];
 /** 与实际执行同口径：用户设置与配比表取小的那个。 */
-const expectedVideoLimit = (setting) => (LAB_BUDGET.enabled ? Math.min(setting, LAB_BUDGET.video) : setting);
+const expectedVideoLimit = (setting) => (LAB_BUDGET.capDailyQuota ? Math.min(setting, LAB_BUDGET.video) : setting);
 
 async function boot(t, { feed = {} } = {}) {
   const app = await bootChahuahui({ partners: PARTNERS, seed(store) {

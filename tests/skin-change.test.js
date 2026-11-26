@@ -1,0 +1,181 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createStore } from '../lib/store.js';
+import { skinsForMood, bubbleSkinById } from '../lib/bubble-skins.js';
+import {
+  VALENCE_JUMP, SELF_CHANGE_GAP_MS, SELF_CHANGE_WEEK_MAX, SKIN_CHANGE_MARK, HER_CHANGE_WINDOW_MS,
+  readSkinChangeBook, planSkinChange, parseSkinChange, bubbleContextText,
+  noteSelfSkinChange, noteHerSkin, herSkinJustChanged,
+} from '../lib/skin-change.js';
+
+/** 气泡换装的自主权（2026-11-26）：只在心情跨线那天放权，一天一次、两天一间隔、一周三回封顶。 */
+
+const NOW = new Date('2026-11-26T10:00:00+08:00');
+const moodDay = (moodId, { settled = true, date = '2026-11-26' } = {}) => ({
+  date, moodId, intensity: 0.8, valence: 0, baseline: 0, streak: 0,
+  settledAt: settled ? `${date}T07:00:00.000Z` : null, updatedAt: null, events: 0,
+});
+const skinBook = (skin, moodId, pickedAt = '2026-11-20T02:00:00.000Z') => ({ skin, moodId, dayKey: '2026-11-20', pickedAt });
+const emptyBook = { lastSelfAt: null, recent: [], hers: { skin: null, at: null, changedAt: null } };
+
+test('心情还没结算就不给自主换装的机会', () => {
+  const plan = planSkinChange({ skinBook: skinBook('art-capybara', 'tired'), moodDay: moodDay('happy', { settled: false }), changeBook: emptyBook, now: NOW });
+  assert.equal(plan.allowed, false);
+  assert.equal(plan.reason, 'no-mood');
+});
+
+test('小波动不动：累到平静差不到门槛，保留现在的这套', () => {
+  const plan = planSkinChange({ skinBook: skinBook('art-capybara', 'tired'), moodDay: moodDay('calm'), changeBook: emptyBook, now: NOW });
+  assert.equal(plan.allowed, false);
+  assert.equal(plan.reason, 'no-turn');
+  assert.equal(plan.direction, null);
+});
+
+test('由沉转扬且跨过门槛：放权，方向朝上，候选不含现在这套', () => {
+  const mine = 'art-capybara';
+  const plan = planSkinChange({ skinBook: skinBook(mine, 'tired'), moodDay: moodDay('excited'), changeBook: emptyBook, now: NOW });
+  assert.equal(plan.allowed, true);
+  assert.equal(plan.direction, 'up');
+  assert.equal(plan.intent, 'showcase');
+  assert.ok(plan.pool.length > 0);
+  assert.ok(plan.pool.every((row) => row.id !== mine));
+  assert.ok(plan.pool.every((row) => skinsForMood('excited').includes(row.id)));
+  assert.ok(plan.pool.every((row) => bubbleSkinById(row.id)?.label === row.label));
+  assert.ok(Math.abs(plan.jump) >= VALENCE_JUMP);
+});
+
+test('由扬转沉：也放权，但目标是只穿着不显摆', () => {
+  const plan = planSkinChange({ skinBook: skinBook('art-chick', 'excited'), moodDay: moodDay('sad'), changeBook: emptyBook, now: NOW });
+  assert.equal(plan.allowed, true);
+  assert.equal(plan.direction, 'down');
+  assert.equal(plan.intent, 'commiserate');
+});
+
+test('今天已经自己换过就不再放权，一天只换一次', () => {
+  const book = noteSelfSkinChange(emptyBook, { from: 'art-capybara', to: 'art-chick', moodId: 'excited', valence: 2.2, now: NOW });
+  const plan = planSkinChange({ skinBook: skinBook('art-chick', 'tired', NOW.toISOString()), moodDay: moodDay('excited'), changeBook: book, now: NOW });
+  assert.equal(plan.allowed, false);
+  assert.equal(plan.reason, 'already-today');
+});
+
+test('两次之间不到 48 小时拦住，超过就放行', () => {
+  const yesterday = new Date(NOW.getTime() - 12 * 3600_000);
+  const book = noteSelfSkinChange(emptyBook, { from: 'art-capybara', to: 'art-chick', moodId: 'excited', valence: 2.2, now: yesterday });
+  const blocked = planSkinChange({ skinBook: skinBook('art-chick', 'tired', yesterday.toISOString()), moodDay: moodDay('excited'), changeBook: book, now: NOW });
+  assert.equal(blocked.allowed, false);
+  assert.equal(blocked.reason, 'gap');
+  const later = new Date(NOW.getTime() + SELF_CHANGE_GAP_MS);
+  const ok = planSkinChange({ skinBook: skinBook('art-chick', 'tired', yesterday.toISOString()), moodDay: moodDay('excited'), changeBook: book, now: later });
+  assert.equal(ok.allowed, true);
+});
+
+test('一周三回封顶，第四回不给', () => {
+  let book = emptyBook;
+  for (let i = 0; i < SELF_CHANGE_WEEK_MAX; i += 1) {
+    // 相邻两次隔 2.2 天（超过 48 小时），三次都落在七天窗口内。
+    const at = new Date(NOW.getTime() - (i + 1) * 2.2 * 24 * 3600_000);
+    book = noteSelfSkinChange(book, { from: 'art-cloud', to: 'art-chick', moodId: 'excited', valence: 2.2, now: at });
+  }
+  const plan = planSkinChange({ skinBook: skinBook('art-chick', 'tired'), moodDay: moodDay('excited'), changeBook: book, now: NOW });
+  assert.equal(plan.allowed, false);
+  assert.equal(plan.reason, 'weekly-cap');
+});
+
+test('今天这套心情下没有别的候选就不放权，不硬塞不合适的', () => {
+  const pool = skinsForMood('angry');
+  assert.ok(pool.length >= 1);
+  const plan = planSkinChange({ skinBook: skinBook(pool[0], 'bliss'), moodDay: moodDay('angry'), changeBook: emptyBook, now: NOW });
+  if (pool.length === 1) assert.equal(plan.reason, 'no-candidate');
+  else assert.equal(plan.allowed, true);
+});
+
+test('标记认得出来，坏 id 和半截标记都摘干净，不留在正文里', () => {
+  const good = parseSkinChange('我换了个新的\n[换气泡: art-chick]\n你看出来没');
+  assert.equal(good.skinId, 'art-chick');
+  assert.doesNotMatch(good.text, /换气泡/);
+  assert.match(good.text, /我换了个新的/);
+  assert.match(good.text, /你看出来没/);
+
+  const bad = parseSkinChange('换了个新气泡【换气泡：art-not-exist】你猜');
+  assert.equal(bad.skinId, null);
+  assert.doesNotMatch(bad.text, /换气泡/);
+
+  const half = parseSkinChange('我换了[换气泡: art');
+  assert.equal(half.skinId, null);
+  assert.doesNotMatch(half.text, /换气泡/);
+
+  assert.deepEqual(parseSkinChange('今天天气不错'), { text: '今天天气不错', skinId: null });
+});
+
+test('放权那天才写换装说明；不换也明确说可以', () => {
+  const idle = bubbleContextText({ mine: 'art-capybara', hers: 'art-sakura', plan: { allowed: false, reason: 'no-turn' }, herName: '她' });
+  assert.match(idle, /奶茶水豚/);
+  assert.match(idle, /不是这轮要汇报/);
+  assert.doesNotMatch(idle, new RegExp(`\\[${SKIN_CHANGE_MARK}`));
+
+  const plan = planSkinChange({ skinBook: skinBook('art-capybara', 'tired'), moodDay: moodDay('excited'), changeBook: emptyBook, now: NOW });
+  const on = bubbleContextText({ mine: 'art-capybara', hers: 'art-capybara', hersChanged: true, plan, herName: '她' });
+  assert.match(on, new RegExp(`\\[${SKIN_CHANGE_MARK}: 皮肤id\\]`));
+  assert.match(on, /不换也完全可以/);
+  assert.match(on, /别把它念出来/);
+  // 撞衫这件事得说出来，那是白给的梗。
+  assert.match(on, /撞了同一套/);
+  assert.match(on, /跟你上次看到的那套不一样/);
+});
+
+test('账本读得进坏数据：不明皮肤丢掉，时间认不出就当没记过', () => {
+  const book = readSkinChangeBook({
+    lastSelfAt: 'not-a-date',
+    recent: [{ at: '2026-11-20T02:00:00.000Z', from: 'nope', to: 'art-chick' }, { at: '坏时间', to: 'art-chick' }, null],
+    hers: { skin: 'nope', at: 42 },
+  });
+  assert.equal(book.recent.length, 1);
+  assert.equal(book.recent[0].to, 'art-chick');
+  assert.equal(book.recent[0].from, null);
+  assert.equal(book.lastSelfAt, '2026-11-20T02:00:00.000Z');
+  assert.deepEqual(book.hers, { skin: null, at: null, changedAt: null });
+  assert.deepEqual(readSkinChangeBook(null), emptyBook);
+});
+
+test('她换了气泡这件事在三天内都算数，不是只给一轮机会', () => {
+  let book = noteHerSkin(emptyBook, { skin: 'art-cloud', now: NOW });
+  assert.equal(book.hers.skin, 'art-cloud');
+  assert.equal(book.hers.changedAt, NOW.toISOString());
+  assert.equal(herSkinJustChanged(book, { now: NOW }), true);
+  assert.equal(herSkinJustChanged(book, { now: new Date(NOW.getTime() + 2 * 24 * 3600_000) }), true);
+  assert.equal(herSkinJustChanged(book, { now: new Date(NOW.getTime() + 4 * 24 * 3600_000) }), false);
+  // 同一个值再记一遍不算又换了一次，changedAt 不能往前跑。
+  book = noteHerSkin(book, { skin: 'art-cloud', now: new Date(NOW.getTime() + 3600_000) });
+  assert.equal(book.hers.changedAt, NOW.toISOString());
+  // 真的又换一套：窗口重新起算。
+  const later = new Date(NOW.getTime() + 5 * 24 * 3600_000);
+  book = noteHerSkin(book, { skin: 'art-chick', now: later });
+  assert.equal(book.hers.changedAt, later.toISOString());
+  assert.equal(herSkinJustChanged(book, { now: later }), true);
+  // 没记过就没有这回事。
+  assert.equal(herSkinJustChanged(emptyBook, { now: NOW }), false);
+});
+
+test('记她那一套：不明皮肤不写，写过的能跨进程读回来', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'chahuahui-skin-change-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const store = createStore(root);
+  store.saveSkinChangeBook('a', noteHerSkin(emptyBook, { skin: 'art-cloud', now: NOW }));
+  assert.equal(createStore(root).getSkinChangeBook('a').hers.skin, 'art-cloud');
+
+  store.saveSkinChangeBook('a', noteHerSkin(store.getSkinChangeBook('a'), { skin: 'nope', now: NOW }));
+  assert.equal(createStore(root).getSkinChangeBook('a').hers.skin, 'art-cloud');
+
+  store.savePartnerSkinBook('a', { skin: 'art-chick', moodId: 'excited', dayKey: '2026-11-26', pickedAt: NOW.toISOString() });
+  store.saveSkinChangeBook('a', noteSelfSkinChange(store.getSkinChangeBook('a'), { from: 'art-capybara', to: 'art-chick', moodId: 'excited', valence: 2.2, now: NOW }));
+  const disk = createStore(root);
+  assert.equal(disk.getPartnerSkinBook('a').skin, 'art-chick');
+  const book = disk.getSkinChangeBook('a');
+  assert.equal(book.recent.length, 1);
+  assert.equal(book.recent[0].to, 'art-chick');
+  assert.equal(book.lastSelfAt, NOW.toISOString());
+  assert.equal(book.hers.skin, 'art-cloud');
+});

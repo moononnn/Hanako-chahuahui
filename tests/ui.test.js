@@ -1042,7 +1042,7 @@ test("起跑线：自动量那边的痕迹，也能自己定从哪儿算，只�
   assert.doesNotMatch(app, /session:list/, "量会话那条路 v2 应用走不通，别写");
   assert.match(app, /note: relationshipNote\(effectiveRelationship\(knowing\), knowing\.relationSeed\)/, "回复那一句也要带上起跑线");
   // 2026-10-20：主动拼装多带了一路新闻素材（news），意图不变：只带当前消息类型真正用得上的那一份。
-  assert.match(app, /proactiveSpec\(\{ partnerName, userName: USER_NAME, personaText, hobby: shareableHobby, discovery: shareableDiscovery, seed: shareableSeed, interestHistory, video: shareableVideo, news: shareableNews, videoLoginNotice, memoryText, relationNote, adaptationText, searchContext, currentTimeText, followup, wakeEcho, sceneEcho, contextText, todoNudge, stickerText, userRhythmText: userRhythm, workfeedText, greetingOnly, morningFirst: morningFirstScene, askBudgetSpent: askSpent, reason: sendReason, introducedText, moodText: moodLineFor\(agentId\) \}\)/, "主动消息只带与当前消息类型相符的兴趣发现，同时带上本人人格、电脑那边的近况、「纯招呼」标志、晨间首次这层、关系式由头、已经介绍过什么和当日心情");
+  assert.match(app, /proactiveSpec\(\{ partnerName, userName: USER_NAME, personaText, hobby: shareableHobby, discovery: shareableDiscovery, seed: shareableSeed, interestHistory, video: shareableVideo, news: shareableNews, videoLoginNotice, memoryText, relationNote, adaptationText, searchContext, currentTimeText, followup, wakeEcho, sceneEcho, contextText, todoNudge, stickerText, userRhythmText: userRhythm, workfeedText, greetingOnly, morningFirst: morningFirstScene, askBudgetSpent: askSpent, reason: sendReason, introducedText, moodText: moodLineFor\(agentId\), bubbleText \}\)/, "主动消息只带与当前消息类型相符的兴趣发现，同时带上本人人格、电脑那边的近况、「纯招呼」标志、晨间首次这层、关系式由头、已经介绍过什么、当日心情和气泡那一段");
   assert.match(app, /const morningFirstScene = morningFirst && isFirstProactiveOfLifeDay\(store\.getProactiveState\(agentId\)\.lastSentAt, now\)/, "晨间首次在出站按当前已发送时刻复核一次");
   assert.match(app, /const historyWindow = splitForContext\(conversationMessages\(threadRows\)\)\.recent/, "主动开口复用同一份上下文预算");
   assert.match(app, /isFirstProactiveOfLifeDay\(state\.lastSentAt, now\)/, "首条联系按四点生活日计算");
@@ -1082,8 +1082,9 @@ test("起跑线：自动量那边的痕迹，也能自己定从哪儿算，只�
   assert.match(app, /if \(todoHere && sent\.carriedTodo\)/, "没带出去不许记账，否则这件事今天不会再来");
   assert.match(app, /async function maybeExploreInterest[\s\S]*?searchWeb\(fetcher, \{ query: plan\.searchQuery, enhancement, privateTerms: \[USER_NAME, partnerName\] \}\)/, "探索由稳定兴趣生成新角度；已知称呼外发前过滤（2026-10-20：换引擎后仍走同一道隐私门）");
   assert.match(app, /const seedCandidate = followup\?\.read[\s\S]{0,220}?pickSeed\(seedBook, \{[\s\S]{0,220}?mutedIds: mutedMotifIds\(moodBook\)[\s\S]{0,160}?perMotifCooldown: cooldownByMotif\(moodBook\)/, "主动话题先用手上的种子，她冷掉的方向也一并排除");
-  // 2026-10-28 配比实验，2026-10-29 来源交错接进来：种子优先先看交错指派，没指派时回到实验开关，最后过当天兴趣配额。
-  assert.match(app, /const seedPriority = [\s\S]{0,320}?Boolean\(LAB_BUDGET\.enabled && LAB_BUDGET\.seedFirst\);/, "配比实验：没有交错指派时，种子优先仍挂在开关上");
+  // 2026-10-28 配比实验，2026-10-29 来源交错接进来：种子优先先看交错指派，没指派时看 seedFirst，最后过当天兴趣配额。
+  // 2026-11-26 起 seedFirst 不再受视频新闻压额开关控制。
+  assert.match(app, /const seedPriority = [\s\S]{0,320}?Boolean\(LAB_BUDGET\.seedFirst\);/, "种子优先不再被压额开关卡住");
   assert.match(app, /const seedFirst = Boolean\(seedPriority && seedCandidate && interestRoom\);/, "配比实验：当天兴趣没发够时种子先挑这一轮");
   assert.match(app, /const mooded = recomputeMood\(revived\.book, thread\.messages/, "话题温度每轮从消息流重算（她后来才回话也要算得进去）");
   assert.match(app, /const motif = pickMotifForSeeds\(motifs, book, \{ mutedIds \}\)/, "冷掉的方向不再长新种子");

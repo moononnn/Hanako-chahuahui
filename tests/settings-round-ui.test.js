@@ -53,7 +53,7 @@ test("主设置显示实际生效上限：读不到就说读不到，不拿0顶�
   assert.match(settings, /id="video-share-effective"/);
   assert.match(settings, /globalSettings\.videoShareEffectiveMaxPerDay/);
   assert.match(settings, /实际生效上限还没读到/);
-  assert.match(settings, /现在实际生效：所有参与伙伴合计一天最多\$\{effective\}条/);
+  assert.match(settings, /现在实际生效：所有参与伙伴合计，一天「\$\{limitWord\(VIDEO_SHARE_CHOICES, effective\)\}」/);
   // 暂停是一种状态，不等于“没读到”。
   assert.match(settings, /现在实际生效：已暂停，参与名单还留着/);
 });
