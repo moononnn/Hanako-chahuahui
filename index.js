@@ -5775,7 +5775,6 @@ export function apply(ctx) {
       const agentId = partner.id;
       if (!isSettled(agentId)) continue;
       const settings = store.getPartnerSettings(agentId);
-      if (settings.partnerFeedEnabled === false) continue;
 
       const thread = store.getThread(agentId);
       const knowing = store.getKnowing(agentId);
@@ -5858,7 +5857,6 @@ export function apply(ctx) {
    */
   function commitFeedLike(agentId, messageId) {
     if (!messageId) return null;
-    if (store.getPartnerSettings(agentId).partnerFeedEnabled === false) return null;
     const now = new Date();
     // 这一轮本来就是照着她这句话回的，读水位理应盖到这儿。
     // 不先盖，下面那道「没读过就不挂」的检查会把刚回完的一轮也挡掉。
@@ -8858,8 +8856,7 @@ export function apply(ctx) {
     const feedLikeTarget = replyTargetId
       ? store.getThread(agentId).messages.find((row) => row?.id === replyTargetId)
       : null;
-    const feedText = store.getPartnerSettings(agentId).partnerFeedEnabled !== false
-      && gateFeedLike({ state: store.getProactiveState(agentId).partnerFeedLiked ?? null }).ok
+    const feedText = gateFeedLike({ state: store.getProactiveState(agentId).partnerFeedLiked ?? null }).ok
       && Boolean(feedLikeTarget && feedLikeTarget.role === "user" && !feedLikeTarget.recalled)
       && !feedLikeTarget?.partnerFeed?.items?.length
       ? buildFeedHint()
@@ -12498,39 +12495,6 @@ export function apply(ctx) {
           const visible = (await listAllPartners()).filter((row) => !store.isPartnerHidden(row.id));
           const saved = store.setVideoSharingSettings(patch, visible.map((row) => row.id));
           return c.json({ ok: true, global: globalSettingsView(), partners: saved.partners });
-        } catch (error) {
-          return c.json({ ok: false, error: describeError(error) }, 400);
-        }
-      });
-
-      /**
-       * 「给你递小东西」的集中名单（2026-11-25）。
-       *
-       * 与 B站那份名单同形：一次落盘，不会一位改成了、一位没改。
-       * 契约：
-       * - 请求：{ partnerIds: [...] }；这份名单就是「谁会递小东西」。
-       * - 只动当前可见的伙伴：在名单里的记 true，没在名单里的记 false；
-       *   已经被移出（隐藏）的伙伴不在可见名单里，保持原值，不写。
-       * - 入参形状不对（不是数组、不是字符串、不是合法伙伴编号），或名单里有不存在的伙伴：
-       *   整批拒绝，一个字也不写（宁可让她重新选一次，也不半存半不存）。
-       * - 回：{ ok: true, partners: [{ id, partnerFeedEnabled }] }，给的是当前可见伙伴的生效值。
-       */
-      app.put("/settings/partner-feed", async (c) => {
-        try {
-          const body = await c.req.json();
-          const partnerIds = Array.isArray(body?.partnerIds) ? body.partnerIds : null;
-          if (!partnerIds || partnerIds.some((id) => typeof id !== "string" || !isValidPartnerId(id))) {
-            return c.json({ ok: false, error: { message: "请选择要投喂的伙伴" } }, 400);
-          }
-          const all = await listAllPartners();
-          const known = new Set(all.map((row) => row.id));
-          const unknownIds = [...new Set(partnerIds)].filter((id) => !known.has(id));
-          if (unknownIds.length) {
-            return c.json({ ok: false, error: { message: "名单里有不存在的伙伴，请重新打开设置后选择" } }, 400);
-          }
-          const visible = all.filter((row) => !store.isPartnerHidden(row.id));
-          const saved = store.setPartnerFeedSettings({ partnerIds: [...new Set(partnerIds)] }, visible.map((row) => row.id));
-          return c.json({ ok: true, partners: saved.partners });
         } catch (error) {
           return c.json({ ok: false, error: describeError(error) }, 400);
         }

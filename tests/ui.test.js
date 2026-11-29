@@ -140,23 +140,16 @@ test("伙伴投喂：撤回的 message 不进模型上下文", () => {
   assert.match(prompt, /String\(item\?\.kind \?\? ""\) === "liked"/, "两种投喂在上下文里分开说");
 });
 
-test("伙伴投喂：集中在主设置的「主动联系」里挑伙伴，伙伴页不再单开一个开关", () => {
-  // 名单在总设置那一页，跟B站分享那份名单一个路数。
-  assert.match(settings, /id="partner-feed-card"/);
-  assert.match(settings, /id="partner-feed-partners"/);
-  assert.match(settings, /id="partner-feed-save"/);
-  assert.match(settings, /api\("PUT", "settings\/partner-feed", \{ partnerIds: \[\.\.\.partnerFeedDraft\] \}\)/);
-  // 初始值按每位伙伴自己的现值来（默认开着），不用另存一份名单。
-  assert.match(settings, /partners\.filter\(\(p\) => p\.settings\?\.partnerFeedEnabled !== false\)\.map\(\(p\) => p\.id\)/);
-  // 不新增总开关：只有「挑哪些伙伴」这一件事。
-  assert.doesNotMatch(settings, /partner-feed-switch|partnerFeedEnabled: true/);
-  // 伙伴页那个开关没了，只留一句指路的话。
-  assert.doesNotMatch(settings, /const feedSw = document\.createElement\("button"\)/);
-  assert.doesNotMatch(settings, /s\.partnerFeedEnabled === false \? "不投喂" : "可以投喂"/);
-  assert.doesNotMatch(settings, /savePartner\(agentId, \{ partnerFeedEnabled: next \}/);
-  assert.match(settings, /在主设置的「主动联系」里统一管/);
-  // 还没读到名单时不许画成“都不递”。
-  assert.match(settings, /伙伴名单还没读到，这里先空着——不是“都不递”。/);
+test("伙伴投喂：不是设置项，后端不再读旧开关", () => {
+  // 2026-11-29 撤销：投喂是伙伴自己的动作，跟发表情、主动开口一样，不由她勾选。
+  assert.doesNotMatch(settings, /id="partner-feed-card"/);
+  assert.doesNotMatch(settings, /settings\/partner-feed/);
+  assert.doesNotMatch(app, /settings\/partner-feed/);
+  // 后端两处短路都拆了：巡检与回话时顺手点一下都不再读旧字段。
+  assert.doesNotMatch(app, /settings\.partnerFeedEnabled === false/);
+  assert.doesNotMatch(app, /getPartnerSettings\(agentId\)\.partnerFeedEnabled/);
+  // 字段名还留在设置白名单里：旧账残留的那个键不该把整次保存打成非法。
+  assert.match(app, /"partnerFeedEnabled"/);
 });
 
 test("伙伴列表支持拖动排序，并通过后端持久化", () => {

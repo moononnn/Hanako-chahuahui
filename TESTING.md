@@ -5,8 +5,15 @@
 - 反馈：她说右键「投喂」几乎不出现，自己用法就是看到一句不错的话顺手点一下。上一轮排查已确认卡点在候选门槛（这条后面只要伙伴回过话就排除），普通聊天基本没有位置。
 - 改动范围：`lib/partner-feed.js`（`gateFeedLike`、`parseFeedMarker`、`buildFeedHint`）、`lib/prompt.js`（提示词只在一格有额度时给，上下文按 `kind` 分流）、`index.js`（`commitFeedLike` 与回复路径接线）。沉默补位三信号、日上限、间隔、未读/撤回/同条不重复全部保留；不新增设置项。
 - 新增 `tests/partner-feed-reply.test.js`：走真的 `bootChahuahui`、真的 `/turns` 与落盘，模型那一头由测试决定。三例覆盖：提示词有这一段且 `[投喂]` 真落成 `kind:"liked"`、回复正文不含标记；没写标记不贴；额度用完时提示词不提、标记只摘不点。
-- 复跑：`node --test --test-reporter=dot tests/partner-feed.test.js tests/partner-feed-reply.test.js tests/partner-feed-settings.test.js tests/prompt.test.js tests/compose.test.js tests/chat-prompt-load.test.js tests/feed.test.js tests/shared-play-flow.test.js tests/mobile-routes.test.js tests/ui.test.js` → **361 项通过 / 0 失败**（相关范围，非全量）。
+- 复跑：`node --test --test-reporter=dot tests/partner-feed.test.js tests/partner-feed-reply.test.js tests/prompt.test.js tests/compose.test.js tests/chat-prompt-load.test.js tests/feed.test.js tests/shared-play-flow.test.js tests/mobile-routes.test.js tests/ui.test.js` 与设置页两组，共 495 项全过（相关范围，非全量）。
 - 未验：没有真实模型样本，模型会不会真用这个标记、频率合不合适，都还不知道；挂件的位置与时机需重载后实机看。
+
+## 投喂不再是设置项（2026-11-29，同日撤销「给你递小东西」名单）
+
+- 理由：投喂是伙伴自己的动作，跟发表情包、主动开口一样，不该由用户勾选谁能做。
+- 删掉：设置页那张名单卡、`PUT /settings/partner-feed` 路由、`store.setPartnerFeedSettings`、伙伴页那句指路话；`runFeedTick`、`commitFeedLike`、提示词构建里三处 `partnerFeedEnabled === false` 短路。旧字段不读不迁移。
+- 测试：`tests/partner-feed-settings.test.js` 整份删除；`settings-lists`／`settings-round-ui`／`ui` 改为反钉（卡片、路由、旧字段读取都必须不存在），`settings-lists` 另留一例验证那条路由 404。
+- 验证：`node --check` 四份 JS 通过；设置页内联 module 抽出来 `node --check` 也通过；相关 8 个文件 289 项、另 6 个文件 206 项全通过。重载后需开一眼设置页「主动联系」，确认那张卡真的不在了。
 
 ## 闲聊提示词减负（2026-11-29）
 

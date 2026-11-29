@@ -647,20 +647,6 @@
           </div>
         </div>
       </article>
-      <article class="setting-card" id="partner-feed-card">
-        <div class="setting-copy">
-          <h3>给你递小东西</h3>
-          <p>伙伴偶尔会给你递一件自己的小东西（一张图，或一条她挑的链接）。只在下面选中的伙伴身上发生，一天最多两次，并且只挂在她真的读过的那条上。没有总开关：每一位伙伴单独留着各自的开或关。</p>
-        </div>
-        <div class="choice-block">
-          <span class="choice-label" id="partner-feed-label">哪些伙伴会递</span>
-          <div class="seg" id="partner-feed-partners" role="group" aria-labelledby="partner-feed-label"></div>
-        </div>
-        <small class="detail-field-note" id="partner-feed-status" role="status" aria-live="polite">正在读取…</small>
-        <div class="detail-actions">
-          <button class="primary-button" id="partner-feed-save" type="button" disabled>保存</button>
-        </div>
-      </article>
       <article class="setting-card" id="news-share-card">
         <div class="setting-copy">
           <h3>新闻分享</h3>
@@ -2603,86 +2589,9 @@
       }
     }
 
-    // 给你递小东西：集中在这里管，跟B站分享那份名单一样是「挑哪些伙伴」。
-    // partnerFeedDraft 是 null 时表示还没读到——这时候不画名单（空名单看着像“都不递”）。
-    let partnerFeedDraft = null;
-    let partnerFeedSaving = false;
-    let partnerFeedNotice = "";
-    let partnerFeedRequest = 0;
-
-    function paintPartnerFeed() {
-      const host = document.getElementById("partner-feed-partners");
-      if (!host) return;
-      host.replaceChildren();
-      const locked = !partnerFeedDraft || partnerFeedSaving;
-      if (!partnerFeedDraft) {
-        // 还没读到：不画名单，也不画成“都不递”。
-        host.textContent = "正在读取伙伴名单…";
-      } else {
-        for (const partner of partners) {
-          const button = document.createElement("button");
-          button.type = "button";
-          button.textContent = partner.name || partner.id;
-          const selected = partnerFeedDraft.includes(partner.id);
-          button.className = selected ? "on" : "";
-          button.setAttribute("aria-pressed", String(selected));
-          button.disabled = locked;
-          button.addEventListener("click", () => {
-            if (!partnerFeedDraft || partnerFeedSaving) return;
-            partnerFeedDraft = selected
-              ? partnerFeedDraft.filter((id) => id !== partner.id)
-              : [...partnerFeedDraft, partner.id];
-            partnerFeedNotice = "尚未保存";
-            paintPartnerFeed();
-          });
-          host.appendChild(button);
-        }
-        if (!partners.length) host.textContent = "还没有可选的伙伴。";
-      }
-      const save = document.getElementById("partner-feed-save");
-      if (save) {
-        save.disabled = locked;
-        save.textContent = partnerFeedSaving ? "正在保存…" : "保存";
-      }
-      const status = document.getElementById("partner-feed-status");
-      if (status) {
-        status.textContent = !partnerFeedDraft
-          ? "伙伴名单还没读到，这里先空着——不是“都不递”。"
-          : `${partnerFeedDraft.length} 位伙伴会递小东西（每位伙伴各自记着）。${partnerFeedSaving ? "正在保存…" : partnerFeedNotice}`;
-      }
-    }
-
-    async function savePartnerFeed() {
-      if (!partnerFeedDraft || partnerFeedSaving) return;
-      partnerFeedSaving = true;
-      const request = ++partnerFeedRequest;
-      paintPartnerFeed();
-      try {
-        const data = await api("PUT", "settings/partner-feed", { partnerIds: [...partnerFeedDraft] });
-        // 回包只认这一项：别的设置不许被这一条回包盖掉。
-        const saved = Array.isArray(data?.partners) ? data.partners : [];
-        if (!partners.every((row) => typeof saved.find((item) => item?.id === row.id)?.partnerFeedEnabled === "boolean")) {
-          throw new Error("递小东西的名单没回显完整");
-        }
-        // 晚到的旧回包直接丢掉：不许盖掉更新的那一版。
-        if (request !== partnerFeedRequest) return;
-        for (const row of partners) {
-          const hit = saved.find((item) => item?.id === row.id);
-          row.settings ??= {};
-          row.settings.partnerFeedEnabled = hit.partnerFeedEnabled === true;
-        }
-        partnerFeedDraft = partners.filter((row) => row.settings?.partnerFeedEnabled !== false).map((row) => row.id);
-        partnerFeedNotice = "已保存";
-        say("递小东西的名单已保存", "ok");
-      } catch (error) {
-        partnerFeedNotice = "没存上，草稿留着，请再保存一次。";
-        say(`没存上：${error.message}`, "err");
-      } finally {
-        partnerFeedSaving = false;
-        paintPartnerFeed();
-      }
-    }
-    document.getElementById("partner-feed-save")?.addEventListener("click", savePartnerFeed);
+    // 给你递小东西：不再是设置项（2026-11-29 撤掉）。
+    // 这是伙伴自己的动作，跟发表情、主动开口一样，不该由她勾选谁能做；
+    // 旧账里的 partnerFeedEnabled 不再读，界面也不再有入口。
 
     /**
      * B站实际生效上限：后端算好的那个数（所有参与伙伴合起来一天真能发多少）。
@@ -2786,7 +2695,6 @@
     function paintGlobalChoices() {
       paintVideoSharing();
       paintVideoShareEffective();
-      paintPartnerFeed();
       choiceGroup(document.getElementById("gate-gap-options"), GAP_CHOICES, globalSettings.globalGate?.minGapMinutes ?? 30, async (value) => {
         if (await saveGlobal({ globalGate: { minGapMinutes: Number(value) } }, "主动消息间隔已调整")) paintGlobalChoices();
       });
@@ -4438,12 +4346,8 @@
           if (currentId === agentId) openPartner(agentId, "contact");
         }
       })));
-      // 投喂（给你递小东西）不在伙伴页：它集中到主设置的「主动联系」那一页，
-      // 跟B站分享那份名单摆在同一处。这里只留一句指路的话。
-      const feedNote = document.createElement("small");
-      feedNote.className = "detail-field-note";
-      feedNote.textContent = "在主设置的「主动联系」里统一管：哪些伙伴会递小东西，在那儿一次选好。";
-      contactCard.appendChild(feedNote);
+      // 投喂（给你递小东西）不是开关（2026-11-29）：它是伙伴自己的动作，
+      // 跟发表情包、主动开口一样，不在这里也不在别处给她勾选。
 
       const voiceCard = detailCard("偶尔用声音说话", "这一位的语音只会在短回复、合适的情境里低频出现；长回复仍然发文字。全局「语音」总闸关着时，ta 不会自动发语音，这里开着也没用；手动点播的规则照旧。");
       const voiceSwitch = document.createElement("button");
@@ -6094,17 +5998,6 @@
         const previousVisibleIds = new Set(partners.map((p) => p.id));
         partners = data.partners ?? [];
         hiddenPartners = data.hiddenPartners ?? [];
-        // 递小东西的名单：第一次读到才按各自现值起头（默认开着）；
-        // 之后只跟着保存回包走，新出现的伙伴按它自己的现值补进来。
-        if (!partnerFeedDraft) {
-          partnerFeedDraft = partners.filter((p) => p.settings?.partnerFeedEnabled !== false).map((p) => p.id);
-        } else {
-          const known = new Set(partnerFeedDraft);
-          partnerFeedDraft = [
-            ...partnerFeedDraft.filter((id) => partners.some((p) => p.id === id)),
-            ...partners.filter((p) => !known.has(p.id) && p.settings?.partnerFeedEnabled !== false).map((p) => p.id),
-          ];
-        }
         globalSettings = data.global ?? {};
         styleCatalog = data.styles ?? [];
         bubbleSkinCatalog = data.bubbleSkins ?? [];

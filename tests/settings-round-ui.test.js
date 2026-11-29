@@ -58,18 +58,17 @@ test("主设置显示实际生效上限：读不到就说读不到，不拿0顶�
   assert.match(settings, /现在实际生效：已暂停，参与名单还留着/);
 });
 
-test("给你递小东西集中到主设置「主动联系」，伙伴页只留指路的话", () => {
-  assert.match(settings, /id="partner-feed-card"/);
-  assert.match(settings, /id="partner-feed-partners"/);
-  assert.match(settings, /id="partner-feed-save"/);
-  assert.match(settings, /api\("PUT", "settings\/partner-feed", \{ partnerIds: \[\.\.\.partnerFeedDraft\] \}\)/);
-  // 伙伴页那个开关没了。
+test("递小东西不再是设置项：主设置和伙伴页都不再提供入口", () => {
+  // 2026-11-29 整条撤了：这是伙伴自己的动作，不该由她勾选谁能做。
+  assert.doesNotMatch(settings, /id="partner-feed-card"/);
+  assert.doesNotMatch(settings, /id="partner-feed-partners"/);
+  assert.doesNotMatch(settings, /id="partner-feed-save"/);
+  assert.doesNotMatch(settings, /settings\/partner-feed/);
+  assert.doesNotMatch(settings, /partnerFeedDraft|paintPartnerFeed|savePartnerFeed/);
+  // 伙伴页也不再留指路话（没地方可指了）。
+  assert.doesNotMatch(settings, /在主设置的「主动联系」里统一管/);
   assert.doesNotMatch(settings, /const feedSw = document\.createElement\("button"\)/);
   assert.doesNotMatch(settings, /savePartner\(agentId, \{ partnerFeedEnabled: next \}/);
-  assert.match(settings, /在主设置的「主动联系」里统一管/);
-  // 不新增总开关，也没有“都不递”的假象。
-  assert.doesNotMatch(settings, /partner-feed-switch/);
-  assert.match(settings, /伙伴名单还没读到，这里先空着——不是“都不递”。/);
 });
 
 test("语音：伙伴页写清全局总闸关了不会自动发，手动点播照旧", () => {
