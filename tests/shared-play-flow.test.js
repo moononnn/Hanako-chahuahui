@@ -417,12 +417,14 @@ test("停掉保留墓碑：不再当表情用，旧 learn 回放也活不回来"
   assert.equal(stopped.state, "stopped");
   assert.equal(stopped.title, "纸袋暗号", "停掉是留墓碑，不是抹掉");
   assert.equal(stopped.revision, learned.revision + 1);
-  // 墓碑在提示词里明写：别再主动提
+  // 普通闲聊不重复带墓碑；是否能重发/复活仍由代码检查。
   app.replyText("我在呢，你说。");
+  const beforeIdle = app.models.calls.length;
   await turn(app, { text: "随便聊聊", clientMessageId: "sp_stop_3" });
   await waitRow(app, (row) => row.role === "assistant" && row.text.includes("我在呢"));
-  const prompt = app.promptWith("【你们之间的共享小玩法】");
-  assert.ok(prompt.includes("这条已经停了"));
+  const idlePrompt = app.models.calls.slice(beforeIdle).find((call) => call.request.systemPrompt.includes("手机聊天"))?.request.systemPrompt;
+  assert.ok(idlePrompt);
+  assert.doesNotMatch(idlePrompt, /共享小玩法|纸袋暗号/);
   // 停掉之后那张图不再能当表情甩出去
   const before = reopenThread(app.dataDir, AGENT).filter((row) => row.role === "assistant").length;
   app.replyText(`[旧图:{"id":"${CAT}","as":"sticker"}]`);
@@ -437,6 +439,7 @@ test("停掉保留墓碑：不再当表情用，旧 learn 回放也活不回来"
   });
   await turn(app, { text: "纸袋纸袋", clientMessageId: "sp_stop_5" });
   await waitRow(app, (row) => row.role === "assistant" && row.text.includes("再记一次"));
+  assert.match(app.promptWith("这条已经停了"), /纸袋暗号/, "重提现有梗时才带墓碑");
   const revived = app.memory();
   assert.equal(revived.length, 1, "同一条不该被重新学一遍");
   assert.equal(revived[0].state, "stopped", "更不该复活");

@@ -9,12 +9,31 @@ import {
   normalizeWorkEvent,
   recentWorkEvents,
   recentWorkActivity,
+  relatedWorkfeedText,
   textFromSessionMessage,
   workLifeDay,
 } from "../lib/workfeed.js";
 
 const localEarly = new Date(2026, 8, 17, 3, 30);
 const at = localEarly.toISOString();
+
+test("工作原话只随实质相关、来源完整的本伙伴话题入场，最多两条", () => {
+  const row = (id, text, extra = {}) => ({ id, text, agentId: "nova", at, lifeDay: "2026-09-16", role: "assistant", sourceKind: "computer-conversation", conversationId: id, ...extra });
+  const feed = { events: [
+    row("related1", "窗口缩放的倍率换算重复了"),
+    row("related2", "窗口缩放修好，倍率换算只做一次"),
+    row("related3", "窗口缩放按 DPI 算"),
+    row("other", "窗口缩放倍率换算：别的伙伴的原话", { agentId: "other" }),
+    row("legacy", "窗口缩放倍率换算：无来源的原话", { conversationId: "" }),
+  ] };
+  assert.equal(relatedWorkfeedText(feed, "nova", { query: "窗口" }), "");
+  assert.equal(relatedWorkfeedText(feed, "nova", { query: "下午喝什么茶" }), "");
+  const context = relatedWorkfeedText(feed, "nova", { query: "下午的窗口缩放倍率换算怎么算重复的" });
+  assert.match(context, /只做一次/);
+  assert.match(context, /重复了/);
+  assert.doesNotMatch(context, /按 DPI|别的伙伴|无来源的原话/);
+  assert.equal((context.match(/来源：电脑工作对话/g) ?? []).length, 2);
+});
 
 test("从字符串和文本块提取会话正文", () => {
   assert.equal(textFromSessionMessage({ content: "  修一下窗口  " }), "修一下窗口");

@@ -1,5 +1,10 @@
 # TESTING · 茶话会
 
+## 闲聊提示词减负（2026-11-29）
+
+- `node --test tests/chat-prompt-load.test.js tests/shared-play-flow.test.js tests/shared-play.test.js tests/shared-play-preferences.test.js tests/persona.test.js tests/workfeed.test.js tests/image-collection.test.js tests/pending-shares.test.js tests/sticker-nudge.test.js tests/partner-feed.test.js tests/proactive-reasons.test.js tests/conversation-grounding.test.js tests/compose.test.js tests/chat-image-app.test.js tests/chat-image-proactive.test.js tests/reply-supersede-routes.test.js tests/ui.test.js`：455 项通过。
+- 隔离模拟走实际应用生成链，固定普通闲聊样本的系统提示词约 10,670→8,297 字符；工作话题仍给本伙伴相关原话，匹配图料仍可用。停用梗在无关闲聊不反复注入，提到时保留撤回、停用与来源门。模型出图意愿和真实聊天自然度未验。
+
 ## 表情包几乎不贴了：根因与三处修正（2026-11-29）
 
 - 反馈：她说茶话会里的伙伴长期很少给消息配表情包。第一遍我把“投喂挂件”听成了表情包，澄清后这里只记表情包这一路；投喂那边另算。证据取自本机 thread 账本与 `v2/diagnostics.jsonl`，项目记录不含原话。

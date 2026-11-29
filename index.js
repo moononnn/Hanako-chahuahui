@@ -97,7 +97,7 @@ import {
   selectReplyContext,
 } from "./lib/memory.js";
 import { dailySpec, isProfileIdentitySafe, profileSpec, runSummary, segmentSpec } from "./lib/summarize.js";
-import { buildWorkfeedText, normalizeWorkEvent, recentWorkActivity } from "./lib/workfeed.js";
+import { buildWorkfeedText, normalizeWorkEvent, recentWorkActivity, relatedWorkfeedText } from "./lib/workfeed.js";
 import { SELF_APPEARANCE_FILE, normalizeAppearance, selfAppearancePrompt, selfAppearanceVisionHint } from "./lib/self-appearance.js";
 import { createWorkBusy, noteWorkBusyEnd, noteWorkBusyStart, workBusyDelay, workBusyJustFinished, workBusyLevel, workBusyPrompt } from "./lib/work-busy.js";
 import { addFeed, normalizeFeed } from "./lib/feed.js";
@@ -112,7 +112,7 @@ import {
   pickFeedAsset,
 } from "./lib/partner-feed.js";
 import { parseFactsResult } from "./lib/facts.js";
-import { buildLongtermSpec, parseLongtermResult, memoryFeedbackPrompt, extractMemoryFeedback, longtermBlock } from "./lib/longterm.js";
+import { buildLongtermSpec, parseLongtermResult, memoryFeedbackPrompt, extractMemoryFeedback, longtermBlock, rankByOverlap } from "./lib/longterm.js";
 import { migrateLegacyFacts } from "./lib/fact-migration.js";
 import { applyAdaptationCorrection, buildAdaptationCorrectionSpec, listAdaptationForUser, parseAdaptationCorrection, revokeAdaptationGuide } from "./lib/adaptation-correction.js";
 import { inferObservedGuide } from "./lib/observed.js";
@@ -2414,7 +2414,7 @@ export function apply(ctx) {
   }
 
   /** 每个伙伴自己的共同玩法；回忆与本轮学习共用同一份材料。 */
-  function oldImageContext(agentId, { limit = OLD_IMAGE_CANDIDATE_LIMIT, keyword = "", learn = true } = {}) {
+  function oldImageContext(agentId, { limit = OLD_IMAGE_CANDIDATE_LIMIT, keyword = "", learn = true, currentRows = null } = {}) {
     try { refreshImageCollections(agentId); } catch { /* 不挡聊天 */ }
     const messages = store.getThread(agentId).messages;
     const metas = partnerAttachmentMetas(agentId);
@@ -2450,10 +2450,37 @@ export function apply(ctx) {
           description: String(metas.find((meta) => meta.id === (row.attachment?.id ?? row.imageReuse?.attachmentId))?.description ?? "").slice(0, 300) } }));
     const unchangedPairs = pairs.filter((pair) => !book.some((entry) => (entry.corrected || entry.state === "stopped" || entry.preferenceNote)
       && entry.imageIds.some((id) => id === pair.userImageId || id === pair.partnerImageId)));
-    return { book, materials, metas, text: [
-      formatOldImageCandidates(selectOldImageCandidates({ messages, metas: usable, agentId, limit, keyword })),
-      formatImagePairPrompt(unchangedPairs, messages),
-      sharedPlayPrompt(book, materials, { learn }),
+    let candidates = selectOldImageCandidates({ messages, metas: usable, agentId, limit, keyword });
+    let promptBook = book, promptPairs = unchangedPairs, promptMaterials = materials, offerLearning = learn;
+    if (currentRows) {
+      const received = currentRows.map((row) => row.text ?? "").join("\n");
+      const refersToImage = /这张|那张|哪张|刚才.{0,8}(?:图|照片)|原图|旧图|新版|同一张|画的是|\bOC\b/iu.test(received);
+      const aboutPlay = /暗号|这个梗|接梗|这[个条]别玩|偏爱哪张|(?:以后|下次).{0,24}(?:就|都)(?:是|叫|当|用)|再(?:来|说)一次/u.test(received);
+      const recent = materials.slice(-4);
+      const currentIds = new Set(currentRows.map((row) => row.id));
+      const previousImageId = recent.findLast((row) => !currentIds.has(row.id) && row.attachment.id)?.attachment.id ?? "";
+      const imageIds = new Set(currentRows.flatMap((row) => [row.attachment?.id,
+        messages.find((source) => source.id === row.quote?.messageId && !source.recalled)?.attachment?.id]).filter(Boolean));
+      if ((refersToImage || aboutPlay) && previousImageId) imageIds.add(previousImageId);
+      const matches = (rows, getText, minScore = 6, query = received) => new Set(rankByOverlap(query, rows, { getText, minScore }).map(({ row }) => row));
+      const playQuery = aboutPlay || refersToImage ? [received, ...recent.filter((row) => !currentIds.has(row.id) && row.role === "user").map((row) => row.text)].join("\n") : received;
+      const playHits = matches(book, (row) => `${row.title} ${row.meaning}`, 3, playQuery);
+      const pairHits = matches(unchangedPairs, (row) => `${row.name} ${row.meaning}`, 6, playQuery);
+      promptPairs = unchangedPairs.filter((row) => imageIds.has(row.userImageId) || imageIds.has(row.partnerImageId) || pairHits.has(row));
+      promptBook = book.filter((row) => playHits.has(row) || row.imageIds.some((id) => imageIds.has(id)));
+      for (const row of promptBook) for (const id of row.imageIds) imageIds.add(id);
+      for (const row of promptPairs) { imageIds.add(row.userImageId); imageIds.add(row.partnerImageId); }
+      const imageHits = matches(candidates, (row) => `${row.title} ${row.description} ${row.said}`);
+      candidates = candidates.filter((row) => imageIds.has(row.id) || imageHits.has(row));
+      const playful = /[😂🤣😏😼🤭]|哈哈|笑死|逗你|斗图/u;
+      const playfulExchange = playful.test(received) && recent.some((row) => row.role === "assistant" && playful.test(row.text));
+      offerLearning = learn && (imageIds.size > 0 || aboutPlay || promptBook.length > 0 || playfulExchange);
+      promptMaterials = offerLearning ? recent : [];
+    }
+    return { book, materials, metas, promptBook, promptMaterials, offerLearning, text: [
+      formatOldImageCandidates(candidates),
+      formatImagePairPrompt(promptPairs, messages),
+      sharedPlayPrompt(promptBook, promptMaterials, { learn: offerLearning }),
     ].filter(Boolean).join("\n\n") };
   }
 
@@ -4834,14 +4861,13 @@ export function apply(ctx) {
         diagnostics({ event: "proactive.sticker-hint.failed", agentId, error: describeError(error) });
       }
     }
-    // 电脑那边的近况：两边本来就是同一个伙伴，睡前收尾、晨间第一句、被薅起来都要靠它
-    // 才不是空口说白话。当天没有就退回最近两条，「刚刚的动静」不能被生活日边界切掉。
+    // 电脑原话只当共同经历/吐槽的凭据；普通问候用已有忙闲状态，不背工作流水。
     let workfeedText = "";
-    if (!exception && workfeedOn()) {
+    if (reasonAllowed && !publicEvent && !sceneEcho?.text && ["shared", "tease"].includes(reason?.kind) && workfeedOn()) {
       try {
         const feed = store.readWorkfeed();
         const lifeDay = dayKey(new Date());
-        workfeedText = buildWorkfeedText(feed, agentId, { lifeDay, limit: 4, userName: USER_NAME })
+        workfeedText = buildWorkfeedText(feed, agentId, { lifeDay, limit: 2, userName: USER_NAME })
           || buildWorkfeedText(feed, agentId, { lifeDay: "", limit: 2, userName: USER_NAME });
       } catch (error) {
         diagnostics({ event: "proactive.workfeed.failed", agentId, error: describeError(error) });
@@ -8610,8 +8636,13 @@ export function apply(ctx) {
     mergedDaybook = mergedDaybook.replace(/\n{3,}/g, "\n\n").trim();
     // 节日那一段优先；没有节日才轮到节气；两个都空才用拾光记自己那份。
     daybookText = [ownDayText, mergedDaybook, ownFestivalText || ownSolarTermText || festivalText].filter(Boolean).join("\n\n");
+    const targetIndex = windowed.findLastIndex((row) => row.id === replyTargetId);
+    const throughTarget = targetIndex >= 0 ? windowed.slice(0, targetIndex + 1) : [];
+    const currentRows = throughTarget.slice(throughTarget.findLastIndex((row) => row.role === "assistant" && !row.recalled) + 1)
+      .filter((row) => row.role === "user" && !row.recalled && isSpeechMessage(row)).slice(-3);
+    const currentText = currentRows.map((row) => row.text ?? "").join("\n");
     const workfeedText = workfeedOn()
-      ? buildWorkfeedText(store.readWorkfeed(), agentId, { lifeDay: dayKey(new Date()), userName: USER_NAME })
+      ? relatedWorkfeedText(store.readWorkfeed(), agentId, { query: currentText, userName: USER_NAME })
       : "";
     // 再往前一步就是真发模型了：她在这串读取期间补的话，连 chatSearch 那次
     // utility 请求和兴趣「已拿出手」的记账都省下来。
@@ -8748,17 +8779,16 @@ export function apply(ctx) {
       todayLook: todayLookOf(agentId)?.look ?? "", candidates: photoCandidates, windowOpen: photoWindowOpen,
     });
     // 旧图候选：这位伙伴手边的旧图与收藏，只给一小把，不把整个图库塞进去。
-    const oldImageKeyword = keywordTokens(String(threadMessages.find((row) => row.id === replyTargetId)?.text ?? ""));
-    const playContext = oldImageContext(agentId, { keyword: oldImageKeyword });
+    const oldImageKeyword = keywordTokens(currentText);
+    const playContext = oldImageContext(agentId, { keyword: oldImageKeyword, currentRows });
     const oldImageText = playContext.text;
-    // 备稿存货（2026-11-27）：聊天里也能拿出来用。以前只有主动轮次能取，
-    // 一天就那么几条主动，库存根本清不掉。
-    // 只给这一轮用得上的：命中当前这句话的优先，一条都不命中就只给最老一张。
+    // 普通闲聊只露面本轮相关的备稿；主动送库存仍走原来的独立由头。
     const chatPendingShares = store.getPendingShares(agentId);
-    const chatStockText = pendingStockNudge(chatPendingShares);
-    const chatPendingPick = selectPendingShareCandidates(chatPendingShares, { keyword: oldImageKeyword, limit: 2 });
-    const chatPendingText = [formatPendingShareCandidates(chatPendingPick.rows), chatStockText].filter(Boolean).join("\n\n");
-    if (chatStockText) diagnostics({ event: "pending-share.stock.reply", agentId, count: chatPendingShares.length, matched: chatPendingPick.matched });
+    const matchedShares = new Set(rankByOverlap(currentText, chatPendingShares, {
+      getText: (row) => `${row.title ?? ""} ${row.visual ?? ""} ${row.description ?? ""}`, minScore: 6,
+    }).map(({ row }) => row));
+    const chatPendingPick = selectPendingShareCandidates(chatPendingShares.filter((row) => matchedShares.has(row)), { keyword: oldImageKeyword, limit: 2 });
+    const chatPendingText = formatPendingShareCandidates(chatPendingPick.rows);
     // 轮换：这一轮露过面的挪到队尾，下次就轮到别的。不另存时间戳，顺序就是账。
     if (chatPendingPick.rows.length) {
       const pickedIds = new Set(chatPendingPick.rows.map((row) => row.id));
@@ -8990,8 +9020,13 @@ export function apply(ctx) {
     if (generated.unavailable) {
       return { ok: false, reason: "unavailable", kind: generated.kind, generationMs: Date.now() - startedAt };
     }
+    // 未开放学习时仍剥掉隐藏协议，但不采信模型凭空写出的更新。
+    const parsePlayFeedback = (text) => {
+      const parsed = extractSharedPlay(text, playContext.promptBook, playContext.promptMaterials, playContext.metas.map((meta) => meta.id));
+      return playContext.offerLearning ? parsed : { ...parsed, updates: [] };
+    };
     let memoryFeedback = extractMemoryFeedback(generated.text, feedbackEntries, feedbackMessages);
-    let playFeedback = extractSharedPlay(memoryFeedback.text, playContext.book, playContext.materials, playContext.metas.map((meta) => meta.id));
+    let playFeedback = parsePlayFeedback(memoryFeedback.text);
     const voiceRisk = inspectVoice(parseChatImage(parseOldImageProtocol(playFeedback.text).text).text);
     if (voiceRisk.level === "retry") {
       diagnostics({ event: "chat.output.retry", agentId, reason: voiceRisk.reason, tail: voiceRisk.tail });
@@ -9000,7 +9035,7 @@ export function apply(ctx) {
         return { ok: false, reason: "unavailable", kind: retried.kind, generationMs: Date.now() - startedAt };
       }
       const retryFeedback = extractMemoryFeedback(retried.text, feedbackEntries, feedbackMessages);
-      const retryPlay = extractSharedPlay(retryFeedback.text, playContext.book, playContext.materials, playContext.metas.map((meta) => meta.id));
+      const retryPlay = parsePlayFeedback(retryFeedback.text);
       const retryRisk = inspectVoice(parseChatImage(parseOldImageProtocol(retryPlay.text).text).text);
       diagnostics({ event: "chat.output.retry.result", agentId, level: retryRisk.level, reason: retryRisk.reason });
       if (retryRisk.level !== "retry") {

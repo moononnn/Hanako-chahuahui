@@ -25,7 +25,7 @@ test("方言口吻从 AGENTS.md 里单独捞，只取带标记那块，工作规
   assert.equal(extractDialectBlock(null), null);
 });
 
-test("对话用的参考段落：人格、说话口吻、钉选、记忆、近况、经验；自我介绍与对外自述不进", () => {
+test("对话只带人格、口吻、钉选、记忆和近况，不带工作经验或重复介绍", () => {
   const text = renderPersona({
     files: {
       identity: "人格",
@@ -43,8 +43,7 @@ test("对话用的参考段落：人格、说话口吻、钉选、记忆、近�
   assert.match(text, /【钉选记忆】/);
   assert.match(text, /【记忆】/);
   assert.match(text, /【近况】/);
-  assert.match(text, /【经验】/);
-  assert.doesNotMatch(text, /介绍|公开/, "自我介绍和对外自述不往对话提示词里塞，只给性格初稿用");
+  assert.doesNotMatch(text, /经验|介绍|公开/, "工作经验和重复介绍不进入聊天提示词");
 });
 
 test("没写过 identity 的伙伴：自我介绍兜底当「你是谁」，别让ta对自己一无所知", () => {
