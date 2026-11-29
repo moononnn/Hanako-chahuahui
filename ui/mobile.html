@@ -241,7 +241,16 @@
     position: fixed; inset: 0; z-index: 70; background: rgba(20, 24, 22, .9);
     display: flex; align-items: center; justify-content: center; padding: 12px;
   }
-  .ch-overlay img { max-width: 100%; max-height: 100%; border-radius: 10px; }
+  .ch-overlay img { max-width: 100%; max-height: 100%; border-radius: 10px; transform-origin: center center; touch-action: none; user-select: none; -webkit-user-drag: none; }
+  .ch-overlay.is-zoomed img { cursor: grab; }
+  .ch-overlay.is-zoomed img:active { cursor: grabbing; }
+  .ch-overlay-hint {
+    position: fixed; bottom: calc(16px + env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%);
+    margin: 0; padding: 5px 13px; border-radius: 999px; background: rgba(255, 255, 255, .14);
+    color: rgba(255, 255, 255, .88); font-size: 11.5px; white-space: nowrap;
+    pointer-events: none; transition: opacity .2s ease;
+  }
+  .ch-overlay.is-zoomed .ch-overlay-hint { opacity: 0; }
   .ch-overlay button {
     position: absolute; top: calc(10px + env(safe-area-inset-top)); right: 12px;
     width: 38px; height: 38px; border: none; border-radius: 999px;
@@ -422,6 +431,7 @@
   <div class="ch-overlay" id="overlay" hidden>
     <button id="overlayClose" type="button" aria-label="关上">×</button>
     <img id="overlayImg" alt="图片">
+    <p class="ch-overlay-hint" id="overlayHint">两指放大 · 拖动看局部 · 双击复位</p>
   </div>
 
 <script type="module">

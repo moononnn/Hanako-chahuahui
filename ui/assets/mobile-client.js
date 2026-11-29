@@ -1698,10 +1698,63 @@ export function startMobileClient(doc = document, { analyzeBackground = analyzeB
     return img;
   }
 
+  /*
+   * 看大图：两指捻合、放大后拖动、双击在两倍和原大之间切换。
+   * 手机上没滚轮，平板接了鼠标也能用；只动 transform，原图像素还是原图像素，
+   * 放大看不会糊。
+   */
+  const overlayView = { scale: 1, x: 0, y: 0, drag: null, pinch: null };
+  const OVERLAY_MAX_SCALE = 6;
+
+  function applyOverlayView() {
+    if (!overlayImg) return;
+    overlayImg.style.transform = `translate(${overlayView.x}px, ${overlayView.y}px) scale(${overlayView.scale})`;
+    overlay?.classList.toggle("is-zoomed", overlayView.scale > 1.01);
+  }
+
+  function resetOverlayView() {
+    overlayView.scale = 1;
+    overlayView.x = 0;
+    overlayView.y = 0;
+    overlayView.drag = null;
+    overlayView.pinch = null;
+    if (!overlayImg) return;
+    overlayImg.style.transition = "";
+    applyOverlayView();
+  }
+
+  /** 以屏幕上某一点为锚点缩放：锚点底下那块像素不动。 */
+  function zoomOverlayAt(clientX, clientY, factor) {
+    if (!overlayImg || !overlay || overlay.hidden) return;
+    const next = Math.min(OVERLAY_MAX_SCALE, Math.max(1, overlayView.scale * factor));
+    if (Math.abs(next - overlayView.scale) < 0.001) return;
+    const box = overlayImg.getBoundingClientRect();
+    // 缩放以元素中心为原点，变换后的中心 = 原中心 + 平移量；减回去才是原中心。
+    const cx = box.left + box.width / 2 - overlayView.x;
+    const cy = box.top + box.height / 2 - overlayView.y;
+    const ratio = next / overlayView.scale;
+    overlayView.x = (clientX - cx) - ((clientX - cx) - overlayView.x) * ratio;
+    overlayView.y = (clientY - cy) - ((clientY - cy) - overlayView.y) * ratio;
+    overlayView.scale = next;
+    if (next <= 1.001) {
+      overlayView.x = 0;
+      overlayView.y = 0;
+    }
+    applyOverlayView();
+  }
+
   function openOverlay(src) {
     if (!overlay || !overlayImg) return;
+    resetOverlayView();
     overlayImg.src = src;
     overlay.hidden = false;
+  }
+
+  function closeOverlay() {
+    if (!overlay) return;
+    overlay.hidden = true;
+    overlayImg?.removeAttribute("src");
+    resetOverlayView();
   }
 
   function quoteStrip(quote) {
@@ -2178,6 +2231,44 @@ export function startMobileClient(doc = document, { analyzeBackground = analyzeB
     return button;
   }
 
+  /**
+   * 这条消息里有没有能收进表情包的那张图（2026-11-27）。
+   * 图片看附件；表情看那一泡里的表情占位串——两边最终都是自家附件 id。
+   * 没有就不给这个入口，不摆一个点了会报错的按钮。
+   */
+  function collectableImageId(message) {
+    if (!message || message.recalled) return "";
+    const attachment = String(message.attachment?.id ?? "").trim();
+    if (attachment) return attachment;
+    const pieces = Array.isArray(message.bubbles) ? message.bubbles : [];
+    for (const piece of pieces) {
+      const id = stickerIdOf(String(piece ?? ""));
+      if (id) return id;
+    }
+    // 有些旧行的表情直接落在 text 上，没有 bubbles：这里也得认。
+    return stickerIdOf(String(message.text ?? ""));
+  }
+
+  async function collectStickerFromMenu(attachmentId) {
+    const agentId = menuAgent;
+    if (!agentId || !attachmentId) return;
+    closeMenu();
+    setStatus("正在收进表情包…");
+    try {
+      const data = await api("sticker.collect", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ agentId, attachmentId }),
+      });
+      const forward = data?.forwarded;
+      setStatus(forward?.ok
+        ? (forward?.duplicate || data?.duplicate ? "这张已经在「表情包」里了" : "已收进「表情包」")
+        : "已收进茶话会表情库");
+    } catch (error) {
+      setStatus(`没存上：${error?.message || error}`);
+    }
+  }
+
   function openMenu(row, message, pieceText = "") {
     if (!row || row.isConnected === false || !actionableMessage(message)) return;
     if (!targetAlive(state.thread.agentId, message.id)) return;
@@ -2212,6 +2303,9 @@ export function startMobileClient(doc = document, { analyzeBackground = analyzeB
     }
     const actionRow = doc.createElement("div");
     actionRow.className = "message-feed-actions";
+    // 图/表情那条的收进表情包放在最前：跟桌面右键的顺序一致（2026-11-27）。
+    const collectId = collectableImageId(message);
+    if (collectId) actionRow.append(menuActionButton("收进表情包", () => void collectStickerFromMenu(collectId)));
     if (!action) {
       actionRow.append(
         menuActionButton("复制", () => void copyMessage(message)),
@@ -3594,7 +3688,12 @@ export function startMobileClient(doc = document, { analyzeBackground = analyzeB
   }
 
   function autoGrow() {
-    input.style.height = "auto";
+    // 空框就交还给 CSS：min-height 本来就是一个行高。
+    // 以前统一先设 height:auto 再量 scrollHeight，但空框量出来的值会被上一帧的
+    // 高度拖着走，一多行过就再也缩不回去（2026-11-27）。
+    if (!input.value.trim()) { input.style.height = ""; return; }
+    input.style.height = "0px";
+    void input.offsetHeight; // 先落一次布局，量到的才是真内容高
     input.style.height = Math.min(input.scrollHeight, 120) + "px";
   }
 
@@ -3964,8 +4063,70 @@ export function startMobileClient(doc = document, { analyzeBackground = analyzeB
   draftImg?.addEventListener("click", () => { if (state.draftUrl) openOverlay(state.draftUrl); });
   draftDrop.addEventListener("click", () => { state.draftImage = null; clearDraftPreview(); touchDraft(); refreshSendButton(); });
   quoteDrop.addEventListener("click", () => { clearQuoteBar(); touchDraft(); });
-  overlayClose.addEventListener("click", () => { overlay.hidden = true; overlayImg.removeAttribute("src"); });
-  overlay.addEventListener("click", (event) => { if (event.target === overlay) { overlay.hidden = true; overlayImg.removeAttribute("src"); } });
+  overlayClose.addEventListener("click", closeOverlay);
+  overlay.addEventListener("click", (event) => { if (event.target === overlay) closeOverlay(); });
+  // 两指捻合：手机上主要靠它，单指在放大后才拖动。
+  overlay.addEventListener("touchstart", (event) => {
+    if (overlay.hidden) return;
+    if (event.touches.length === 2) {
+      const [a, b] = event.touches;
+      overlayView.pinch = { dist: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY), scale: overlayView.scale };
+      overlayView.drag = null;
+      return;
+    }
+    if (event.touches.length === 1 && overlayView.scale > 1.01) {
+      const touch = event.touches[0];
+      overlayView.drag = { x: touch.clientX, y: touch.clientY, ox: overlayView.x, oy: overlayView.y };
+    }
+  }, { passive: true });
+  overlay.addEventListener("touchmove", (event) => {
+    if (overlay.hidden) return;
+    const pinch = overlayView.pinch;
+    if (pinch && event.touches.length === 2 && pinch.dist) {
+      const [a, b] = event.touches;
+      const dist = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+      if (!dist) return;
+      event.preventDefault();
+      const target = Math.min(OVERLAY_MAX_SCALE, Math.max(1, pinch.scale * (dist / pinch.dist)));
+      zoomOverlayAt((a.clientX + b.clientX) / 2, (a.clientY + b.clientY) / 2, target / overlayView.scale);
+      return;
+    }
+    const drag = overlayView.drag;
+    if (!drag || event.touches.length !== 1) return;
+    const touch = event.touches[0];
+    event.preventDefault();
+    overlayView.x = drag.ox + (touch.clientX - drag.x);
+    overlayView.y = drag.oy + (touch.clientY - drag.y);
+    applyOverlayView();
+  }, { passive: false });
+  overlay.addEventListener("touchend", (event) => {
+    if (event.touches.length < 2) overlayView.pinch = null;
+    if (!event.touches.length) overlayView.drag = null;
+  });
+  // 鼠标：平板接了鼠标、或者拿电脑开这个页面时也能拖和滚。
+  overlayImg?.addEventListener("pointerdown", (event) => {
+    if (event.pointerType !== "mouse" || event.button !== 0 || overlayView.scale <= 1.01) return;
+    event.preventDefault();
+    overlayView.drag = { x: event.clientX, y: event.clientY, ox: overlayView.x, oy: overlayView.y };
+  });
+  overlayImg?.addEventListener("pointermove", (event) => {
+    if (event.pointerType !== "mouse" || !overlayView.drag) return;
+    overlayView.x = overlayView.drag.ox + (event.clientX - overlayView.drag.x);
+    overlayView.y = overlayView.drag.oy + (event.clientY - overlayView.drag.y);
+    applyOverlayView();
+  });
+  overlayImg?.addEventListener("pointerup", () => { overlayView.drag = null; });
+  overlayImg?.addEventListener("pointercancel", () => { overlayView.drag = null; });
+  overlay.addEventListener("wheel", (event) => {
+    if (overlay.hidden) return;
+    event.preventDefault();
+    zoomOverlayAt(event.clientX, event.clientY, Math.exp(-event.deltaY * 0.0016));
+  }, { passive: false });
+  overlayImg?.addEventListener("dblclick", (event) => {
+    event.preventDefault();
+    if (overlayView.scale > 1.01) resetOverlayView();
+    else zoomOverlayAt(event.clientX, event.clientY, 2);
+  });
   fileInput.addEventListener("change", () => {
     const file = fileInput.files && fileInput.files[0];
     fileInput.value = "";

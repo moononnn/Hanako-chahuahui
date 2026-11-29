@@ -1,7 +1,7 @@
 // 桌面设置页改版：首屏是九类目录，进去还是原来那些面板。
 //
 // 这份用例盯三件事：
-//   1. 目录本身：九类都写清楚，分类按钮的 id / data-tab / 面板编号一处没改。
+//   1. 目录本身：十类都写清楚（2026-11-27 加了「关于我」），分类按钮的 id / data-tab / 面板编号一处没改。
 //   2. 搬家：城市那四张卡到「城市与日常」、图片存储到「数据与用量」、修整回复到「伙伴表达」。
 //   3. 兼容：老入口、setTab 的副作用、窄窗不横溢，以及这一版只动前端。
 import fs from 'node:fs';
@@ -20,12 +20,13 @@ function panelBody(name) {
   return settings.slice(start, end);
 }
 
-test('首页三组九个整行入口，子页默认收起', () => {
-  const index = settings.slice(settings.indexOf('id="settings-index"'), settings.indexOf('id="panel-chat"'));
+test('首页三组十个整行入口（新增「关于我」），子页默认收起', () => {
+  // 切到第一个面板为止：「关于我」这块也带 h2，不能把它算进目录里。
+  const index = settings.slice(settings.indexOf('id="settings-index"'), settings.indexOf('data-settings-panel'));
   assert.deepEqual([...index.matchAll(/<h2>([^<]+)<\/h2>/g)].map(m => m[1]), ['聊天体验', '伙伴与日常', '应用管理']);
-  assert.deepEqual([...index.matchAll(/data-tab-target="([a-z]+)"/g)].map(m => m[1]), ['chat', 'sound', 'partners', 'proactive', 'immersion', 'image', 'model', 'usage', 'mobile']);
+  assert.deepEqual([...index.matchAll(/data-tab-target="([a-z]+)"/g)].map(m => m[1]), ['chat', 'sound', 'partners', 'aboutme', 'proactive', 'immersion', 'image', 'model', 'usage', 'mobile']);
   assert.doesNotMatch(index, /data-anchor|index-card|role="tablist"/);
-  for (const tab of ['chat', 'sound', 'voice', 'image', 'immersion', 'model', 'usage', 'search', 'proactive', 'partners', 'mobile']) {
+  for (const tab of ['chat', 'sound', 'voice', 'image', 'immersion', 'model', 'usage', 'search', 'proactive', 'partners', 'mobile', 'aboutme']) {
     assert.match(panelBody(tab), /data-settings-panel hidden/);
   }
 });
@@ -79,7 +80,9 @@ test('修整伙伴回复挪到伙伴表达，外观与称呼只留显示', () =>
   assert.match(panelBody('partners'), /<h2>伙伴表达<\/h2>/);
   assert.match(panelBody('partners'), /id="msg-refine-switch"/);
   assert.doesNotMatch(panelBody('chat'), /id="msg-refine-switch"/);
-  assert.match(panelBody('chat'), /id="user-name-override"/, '称呼还留在外观与称呼');
+  // 称呼从「外观与称呼」搬到「关于我」：只留一个入口（2026-11-27）。
+  assert.doesNotMatch(panelBody('chat'), /id="user-name-override"/, '旧入口撒掉了');
+  assert.match(panelBody('aboutme'), /id="profile-nickname"/, '称呼现在在关于我里');
   assert.match(panelBody('chat'), /id="msg-avatars-switch"/);
 });
 
@@ -97,14 +100,15 @@ test('目录只是导航：老入口、setTab 副作用和面板懒加载都还�
   assert.match(settings, /function showIndex\(\)/);
   assert.match(settings, /indexNode\.hidden = true;/);
   assert.match(settings, /showIndex\(\);/, '打开设置先落在目录上');
-  assert.match(settings, /const UI_BUILD = "20261125\.4"/, '设置页版本戳要升，页面旧了才看得出来');
+  assert.match(settings, /const UI_BUILD = "20261127\.2"/, '设置页版本戳要升，页面旧了才看得出来');
 });
 
 test('目录在窄窗仍是单列整行，子页不摆分类条', () => {
   assert.match(settingsCss, /\.index-list \{[^}]*display: grid;/s);
   assert.match(settingsCss, /\.index-list \.index-link \{[^}]*width: 100%;[^}]*min-height: 44px;/s);
   assert.doesNotMatch(settings, /<nav class="tabs"/);
-  assert.equal([...settings.matchAll(/class="index-icon"[^>]*aria-hidden="true"/g)].length, 9);
+  // 新增「关于我」后是十个入口；图标数跟着目录走，不是写死的目标。
+  assert.equal([...settings.matchAll(/class="index-icon"[^>]*aria-hidden="true"/g)].length, 10);
   assert.match(settingsCss, /\.index-list \.index-link \{[^}]*font-weight: 400;/s);
 });
 

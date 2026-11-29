@@ -99,7 +99,9 @@ test("立场料三段各自只在有料时出现", () => {
   assert.match(full, /【你自己最近是这么说的】/);
   assert.match(full, /这些是你自己的判断，不是对方说的/);
   assert.match(full, /【这一阵你有点太顺】/);
-  assert.match(full, /不是因为她说了/, "提醒归提醒，不许它为了显得有脾气去顶嘴");
+  assert.match(full, /这一条必须换个写法/, "提醒要给出能照做的具体动作，不只叫人留意");
+  assert.match(full, /不许用认可、复述/, "复述和泛认可要明确写进不许清单");
+  assert.match(full, /同意也要讲清你凭什么同意/, "不许顶嘴的前提换成讲清依据，不靠态度强弱");
 
   assert.equal(buildStanceText({}), "");
   assert.equal(buildStanceText({ echo: 2 }), "", "没到门槛就不提");

@@ -1,5 +1,7 @@
 /** 伙伴照片设置；候选、当前照和付费生成分开操作。 */
-const TIERS = [["off", "关闭"], ["less", "少一些"], ["normal", "适中"], ["more", "多一些"]];
+// 档位名一张表：可用的档位 id 由后端给（公开版四档，本机开发模式多一个测试档）。
+const TIER_LABELS = { off: "关闭", less: "少一些", normal: "适中", more: "多一些", test: "测试" };
+const BASE_TIERS = ["off", "less", "normal", "more"];
 function node(tag, className = "", text = "") {
   const el = document.createElement(tag); el.className = className; el.textContent = text; return el;
 }
@@ -14,7 +16,7 @@ export function mountPartnerImageSettings(host, { agentId, api, apiWith, fetchIm
   const alive = () => !disposed && isCurrent();
   const encoded = encodeURIComponent(agentId);
   const tiers = node("div", "seg image-tier-options");
-  const tierHint = node("small", "detail-field-note", "关闭／每天最多1张／2张／8张，本地时间零点更新；这是这位伙伴自己的一档，全局总上限（照片与表情那页）关着时，这里留着也不发。图还要过生成后审图那一关（照片与表情页的「生成后先自查一遍」）：审不过就不发，审图那头用不了时也不发，只留文字。图片生成成功后即记次数，等待期间新话使照片作废也会计入。");
+  const tierHint = node("small", "detail-field-note", "档位越高，这位伙伴一天能出的图越多，本地时间零点更新；这是 ta 自己的一档，全局总上限（照片与表情那页）关着时，这里留着也不发。图还要过生成后审图那一关（照片与表情页的「生成后先自查一遍」）：审不过就不发，审图那头用不了时也不发，只留文字。图片生成成功后即记次数，等待期间新话使照片作废也会计入。");
   const usage = node("p", "detail-field-note", "正在读取照片设置…");
   const note = node("p", "detail-field-note image-operation-note"); note.setAttribute("role", "status");
   const preview = node("div", "reference-preview");
@@ -67,18 +69,28 @@ export function mountPartnerImageSettings(host, { agentId, api, apiWith, fetchIm
   refreshCandidates.title = "只读取已保存的候选，不会重新生图";
   const referenceHeading = node("div", "detail-actions"); referenceHeading.append(heading, refreshCandidates);
   host.append(tiers, tierHint, usage, referenceHeading, preview, history, styles, customStyle, description, controls, confirmation, input, cost, note);
-  for (const [value, label] of TIERS) {
-    const pick = button(label, async () => {
-      if (busy || !alive()) return;
-      setBusy(true); note.textContent = "正在保存…";
-      try {
-        if (await saveTier(value)) { await refresh(); if (alive()) note.textContent = "已保存"; }
-        else if (alive()) note.textContent = "没能保存，原来的档位未变。";
-      } catch (error) { if (alive()) note.textContent = error.message; }
-      finally { if (alive()) setBusy(false); }
-    });
-    pick.dataset.tier = value; tiers.append(pick);
+  // 档位按钮按后端给的清单画；清单变了才重建，不每掁重绑事件。
+  let tierSignature = "";
+  function renderTiers(list) {
+    const ids = (Array.isArray(list) && list.length ? list : BASE_TIERS).map(String);
+    const signature = ids.join(",");
+    if (signature === tierSignature) return;
+    tierSignature = signature;
+    tiers.replaceChildren();
+    for (const value of ids) {
+      const pick = button(TIER_LABELS[value] || value, async () => {
+        if (busy || !alive()) return;
+        setBusy(true); note.textContent = "正在保存…";
+        try {
+          if (await saveTier(value)) { await refresh(); if (alive()) note.textContent = "已保存"; }
+          else if (alive()) note.textContent = "没能保存，原来的档位未变。";
+        } catch (error) { if (alive()) note.textContent = error.message; }
+        finally { if (alive()) setBusy(false); }
+      });
+      pick.dataset.tier = value; tiers.append(pick);
+    }
   }
+  renderTiers(BASE_TIERS);
   function dismissConfirmation() { pendingGeneration = null; confirmation.hidden = true; }
   const referenceRunning = () => data?.referenceGeneration?.status === "running";
   function setBusy(value) {
@@ -107,9 +119,10 @@ export function mountPartnerImageSettings(host, { agentId, api, apiWith, fetchIm
     dismissConfirmation();
     const version = ++generation;
     clearUrls(); preview.replaceChildren(); history.replaceChildren();
+    renderTiers(data?.tiers);
     for (const child of tiers.children) { const on = child.dataset.tier === (data?.tier || "off"); child.classList.toggle("on", on); child.setAttribute("aria-pressed", String(on)); }
     const u = data?.usage;
-    usage.textContent = data?.quotaError ? `${data.quotaError}。参考照仍可管理，聊天生图暂不执行，请联系维护处理。` : data?.globalTier === "off" ? "全局聊天生图已关闭，这位伙伴的档位仍会保留。" : `今天这位伙伴已出${u?.partnerUsed ?? 0}张，等待结果${u?.partnerPending ?? 0}张，上限${u?.partnerLimit ?? 0}张；全部伙伴已出${u?.globalUsed ?? 0}张，等待结果${u?.globalPending ?? 0}张，总上限${u?.globalLimit ?? 0}张。`;
+    usage.textContent = data?.quotaError ? `${data.quotaError}。参考照仍可管理，聊天生图暂不执行，请联系维护处理。` : data?.globalTier === "off" ? "全局聊天生图已关闭，这位伙伴的档位仍会保留。" : `今天这位伙伴已出${u?.partnerUsed ?? 0}张，等待结果${u?.partnerPending ?? 0}张；全部伙伴这一天已出${u?.globalUsed ?? 0}张，等待结果${u?.globalPending ?? 0}张。`;
     const rows = data?.reference?.history || [];
     if (!rows.some(row => row.id === selectedId)) selectedId = data?.reference?.currentId || rows[0]?.id || null;
     const selected = rows.find(row => row.id === selectedId);

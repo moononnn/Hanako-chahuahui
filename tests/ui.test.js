@@ -11,17 +11,17 @@ const app = fs.readFileSync(new URL("../index.js", import.meta.url), "utf8");
 
 test("识图也有第二条路：首选真挂了才换，备用通道看不了图才轮提示", () => {
   // 首选识图失败后走 describeImageWithFallback，成功则带出 via
-  assert.match(app, /async function describeImageWithFallback\(modelRef, attachment, context = ""\)/);
-  assert.match(app, /return \{ note: await describeImage\(ref, attachment, context\), via: `\$\{ref\.provider\}\/\$\{ref\.model\}` \}/);
+  assert.match(app, /async function describeImageWithFallback\(modelRef, attachment, context = ""[\s\S]{0,40}?\) \{/);
+  assert.match(app, /return \{ note: await describeImage\(ref, attachment, context, \{ appearance \}\), via: `\$\{ref\.provider\}\/\$\{ref\.model\}` \}/);
   assert.match(app, /if \(!shouldTryVisionFallback\(kind\)\) throw firstError/);
   // 备用通道用哪个模型猜不出来（目录里 isCurrent 的是宿主焦点模型，不是 utility 那个），
   // 所以不预判「它看不了图」，直接问一次：能看就拿回说明。
   assert.doesNotMatch(app, /visionFallbackModel|备用通道模型看不了图/);
   assert.match(app, /diagnostics\(\{ event: "vision\.fallback\.try", kind \}\);\s*\n\s*let note = "";/);
-  assert.match(app, /async function describeImageViaUtility\(attachment\)/);
+  assert.match(app, /async function describeImageViaUtility\(attachment, appearance = ""\)/);
   assert.match(app, /run: \(\) => ctx\.models\.utility\(\{/);
   // 走备用通道识图成功，就不再挂提示（visionNotice 只在真没识出来时才有）
-  assert.match(app, /const described = await describeImageWithFallback\(vision\.model, attachment, text\);[\s\S]{0,200}?visionNote = described\.note;[\s\S]{0,120}?visionVia = described\.via;/);
+  assert.match(app, /const described = await describeImageWithFallback\(vision\.model, attachment, text, \{ appearance: await visionIdentityHint\(agentId\) \}\);[\s\S]{0,200}?visionNote = described\.note;[\s\S]{0,120}?visionVia = described\.via;/);
   // 这次是用哪条路看的，记在这条消息上（刷新后也查得到）
   assert.match(app, /\.\.\.\(visionVia \? \{ visionVia \} : \{\}\)/);
 });
@@ -807,13 +807,16 @@ test("判定发语音时先在后台合成，实时回合直接摆最终语音�
   assert.match(app, /event: "voice\.commit\.failed"/, "语音已送出后账本异常不能触发整轮重试");
 });
 
-test("茶话会用户名称有明确保存按钮，清空后可恢复跟随 Hana", () => {
-  assert.match(settings, /id="user-name-override"/);
-  assert.match(settings, /id="user-name-override-save"/);
+test("茶话会用户名称只有一个入口：关于我里那个输入框，清空后跟随 Hana", () => {
+  // 2026-11-27 合并：原来「聊天显示」里那个也写 userNameOverride，两边各一个容易改错。
+  assert.match(settings, /id="profile-nickname"/);
+  assert.doesNotMatch(settings, /id="user-name-override"/, "旧入口得撒掉，不留两份");
   assert.match(settings, /userNameOverride/);
   assert.match(settings, /effectiveUserName/);
   assert.match(app, /effectiveUserName: USER_NAME/);
-  assert.doesNotMatch(settings, /user-name-override\"\)\.addEventListener\(\"change\"/);
+  // 落盘只有一份：/profile 的称呼写回 userNameOverride，不往 userProfile 里再存一份
+  assert.match(app, /settingsPatch\.userNameOverride = patch\.nickname/);
+  assert.match(app, /profile\.nickname = String\(settings\.userNameOverride/);
 });
 
 test("设置页操作按钮和上方控件之间保留呼吸感", () => {

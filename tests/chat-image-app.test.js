@@ -62,6 +62,9 @@ test("真apply聊天纯图请求只生成一次，附件真实落库并可读，
     await new Promise(resolve => setTimeout(resolve, 20));
   }
   assert.ok(message, "最终图片应沿真实composeReply落库");
+  // 2026-11-27：生图改委托制——这一轮先回话，图随后单独发一条，不塞回原来那条。
+  const spoken = reopenThread(app.dataDir, id).find(row => row.role === "assistant" && !row.attachment?.id);
+  assert.ok(spoken, "这一轮应当先有一条不带图的回复");
   const prompt = app.models.replyCalls().find(row => row.request.systemPrompt.includes("【聊天照片】"))?.request.systemPrompt;
   assert.match(prompt, /【发图意愿：少一些】/, "按伙伴档位给意愿，全局多一些仍只管总额度");
   assert.doesNotMatch(prompt, /【发图意愿：多一些】/);

@@ -13,6 +13,28 @@ import {
   selectOldImageCandidates,
 } from "../lib/image-collection.js";
 
+test("自制的表情和网上存的碰同个意思时，自制的那张排前面", () => {
+  const agentId = "agent_a";
+  const at = (h) => new Date(Date.now() - h * 3600_000).toISOString();
+  const metas = [
+    { id: "img_aa_self", agentId, title: "掩嘴偷笑", description: "捂着嘴偷笑", at: at(30),
+      collection: { sticker: true, origin: "self-made-sticker", at: at(2) } },
+    { id: "img_aa_net", agentId, title: "偷笑", description: "偷笑的表情", at: at(10),
+      collection: { sticker: true, origin: "user-saved", at: at(1) } },
+  ];
+  // 没有消息行也成：收藏自己能站住（只靠 meta）。
+  const rows = selectOldImageCandidates({ messages: [], metas, agentId, limit: 4, keyword: ["偷笑"] });
+  assert.equal(rows[0]?.id, "img_aa_self", "同样命中，自己捏的那张排前面");
+  assert.equal(rows[0]?.selfMade, true);
+  assert.equal(rows[1]?.selfMade, false, "不是自制的明写成 false，不靠缺字段猜");
+  const text = formatOldImageCandidates(rows);
+  assert.match(text, /selfMade/);
+  assert.match(text, /先拿自制那张/);
+  // 一条自制都没有时，不多说一句废话
+  const plain = formatOldImageCandidates(rows.filter((row) => row.selfMade !== true));
+  assert.doesNotMatch(plain, /先拿自制那张/);
+});
+
 test("协议只认自家附件的写法，坏的一律吃掉", () => {
   const good = parseOldImageProtocol(`给你看这个[旧图:{"id":"img_ab_1","as":"sticker"}]`);
   assert.equal(good.request.id, "img_ab_1");

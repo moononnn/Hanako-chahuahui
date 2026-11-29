@@ -32,6 +32,7 @@ import {
   newsQuotaAvailable,
   newsQueryFor,
   newsShareLimit,
+  newsShareBubble,
   newsText,
   newsTopicFor,
   nextNewsItem,
@@ -41,6 +42,7 @@ import {
   rejectNewsItem,
 } from "../lib/news-feed.js";
 import { cityDiscoveryQuery, cityDiscoveryResults } from "../lib/life-city.js";
+import { CLARITY_SYSTEM } from "../lib/proactive-clarity.js";
 import { makeVideoCandidate } from "../lib/video-sharing.js";
 import { parseSeedReply } from "../lib/topic-seeds.js";
 import { readFileSync } from "node:fs";
@@ -288,7 +290,7 @@ test("一天四条封顶，配额归零就是真的关掉", () => {
 test("给伙伴的材料块说清这是外面在发生的一件事，并保留外部内容边界", () => {
   const item = addNewsItems({}, { domain: GOSSIP, query: "q", results: ROWS }, now).book.items[0];
   const text = newsText(item, { partnerName: "小花" });
-  assert.match(text, /你刚刷到的一条消息/);
+  assert.match(text, /你刚刷到的一个东西/);
   assert.match(text, new RegExp(item.title));
   assert.match(text, /外部文本/);
   assert.match(text, /不要问「你怎么看」/);
@@ -297,6 +299,60 @@ test("给伙伴的材料块说清这是外面在发生的一件事，并保留�
   assert.doesNotMatch(text, /轻轻说不确定/);
   assert.equal(text.includes("https://example.com/a"), false, "链接由系统处理，不让它照抄");
   assert.equal(newsText(null), "");
+});
+
+test("行业媒体和行业术语不进池子：玩家看不到的东西不该端给玩家", () => {
+  const book = addNewsItems({}, { domain: { id: "wi_游戏改动与考据", name: "游戏改动与考据" }, query: "q", results: [
+    { title: "让你的游戏总有新故事：动态化剧情设计的六个秘诀", snippet: "就算观看多次直播，也依然可以有动力购买游戏。", url: "http://www.gamelook.com.cn/2020/11/402690" },
+    { title: "某游戏留存率拆解：七日留存拉到四成的三个动作", snippet: "从买量到转化率的完整拆解。", url: "https://example.com/ops" },
+    { title: "玩家找到隐藏结局，官方回应说那是彩蛋", snippet: "贴吧讨论了两天，制作组出来认了。", url: "https://tieba.example.com/p/123" },
+  ] }, now);
+  assert.equal(book.added, 1);
+  assert.match(book.book.items[0].title, /隐藏结局/u);
+});
+
+test("引擎不给日期时从 URL 看年份：2020 年的文章不算这阵子的事", () => {
+  const book = addNewsItems({}, { domain: GOSSIP, query: "q", results: [
+    { title: "某演员十年前的采访被翻出来", snippet: "当时说了一句很有名的话。", url: "https://example.com/2020/11/402690", publishedAt: "" },
+    { title: "某演员这周的回应上了热搜", snippet: "本人发了长文。", url: "https://example.com/news/12345", publishedAt: "2026-10-19" },
+  ] }, now);
+  assert.equal(book.added, 1, "URL 里写着 2020 的那条不该收");
+  assert.match(book.book.items[0].title, /这周的回应/u);
+});
+
+test("池子里的存量也过同一道门，老文章和行业稿不能留着被端出去", () => {
+  const book = normalizeNewsBook({ items: [
+    { id: "n_old", title: "让你的游戏总有新故事", snippet: "设计秘诀", url: "http://www.gamelook.com.cn/2020/11/402690", createdAt: "2026-11-26T00:00:00.000Z", expiresAt: "2026-12-01T00:00:00.000Z" },
+    { id: "n_ok", title: "玩家找到隐藏结局", snippet: "官方认了", url: "https://tieba.example.com/p/1", createdAt: "2026-11-26T00:00:00.000Z", expiresAt: "2026-12-01T00:00:00.000Z" },
+  ] }, new Date("2026-11-28T00:00:00.000Z"));
+  assert.deepEqual(book.items.map((row) => row.id), ["n_ok"]);
+});
+
+test("形态换成「看到个东西」：先说那是什么，别写读后感", () => {
+  const text = newsText({ title: "t", snippet: "s", domainName: "游戏改动与考据", url: "https://example.com/x" });
+  assert.match(text, /【你刚刷到的一个东西】/u);
+  assert.match(text, /不是在给这篇文章写读后感/u);
+  assert.match(text, /先说清那是什么/u);
+  assert.doesNotMatch(text, /你刚刷到的一条消息/u);
+});
+
+test("核查多一道门：这条跟她最近说过的话挂得上吗", () => {
+  assert.match(CLARITY_SYSTEM, /newsItem 要多一道门/u);
+  assert.match(CLARITY_SYSTEM, /只对上“她好像喜欢这个领域”这种宽泛归类不算/u);
+  assert.match(CLARITY_SYSTEM, /scope 用 message（意思是这一轮别说/u);
+});
+
+test("出处气泡：普通资讯带标题，同城发现只写出处", () => {
+  // 2026-11-28：普通资讯只附了正文没附出处，她根本不知道那条吐槽在说哪件事。
+  assert.equal(
+    newsShareBubble({ title: "让你的游戏总有新故事", url: "https://example.com/a" }),
+    "【让你的游戏总有新故事】 https://example.com/a",
+  );
+  assert.equal(
+    newsShareBubble({ title: "成都书店周末活动", url: "https://example.com/event", localKey: "chengdu" }),
+    "出处：https://example.com/event",
+  );
+  assert.equal(newsShareBubble({ title: "没链接", url: "" }), "", "没链接就不凭空造一句出处");
 });
 
 /* ── 视频降级候选 ── */

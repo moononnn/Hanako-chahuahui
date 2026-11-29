@@ -55,7 +55,22 @@
     .mobile-address .soft-button { flex: none; }
     .mobile-address-empty { margin: 0; color: var(--ink-soft); font-size: 12.5px; }
     .mobile-password { display: inline-block; margin-top: 10px; padding: 8px 12px; border-radius: var(--r-md); background: var(--paper-deep); color: var(--ink); font-size: 14px; letter-spacing: .04em; overflow-wrap: anywhere; }
-  </style>
+    /* 衣橱：九档风格一格一个，定过的带图 */
+  .closet-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(92px, 1fr)); gap: 10px; }
+  .closet-cell { position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 8px; border: 1px solid var(--line-soft, #e7dfd0); border-radius: var(--r-md, 12px); background: var(--paper, #fffdf9); cursor: pointer; font: inherit; color: inherit; }
+  /* 已定跟今天穿必须一眼分开：绿色只留给「今天穿这套」，已定就是普通边 */
+  .closet-cell[data-active="true"] { border-color: var(--mint, #5dae8e); box-shadow: 0 0 0 2px rgba(93, 174, 142, .35); }
+  /* 正在查看的那一格：虚线，跟「穿着」不是一回事 */
+  .closet-cell[data-selected="true"] { border-style: dashed; border-color: var(--mint-deep, #3f7a63); }
+  .closet-badge { position: absolute; top: 4px; right: 6px; padding: 1px 6px; border-radius: 999px; background: var(--mint, #5dae8e); color: #fff; font-size: 10px; line-height: 1.6; }
+  .closet-cell .closet-thumb { display: block; width: 100%; aspect-ratio: 1; border-radius: 8px; background: var(--paper-deep, #f2ece1); object-fit: cover; }
+  .closet-cell .closet-name { font-size: 12.5px; }
+  .closet-cell .closet-state { font-size: 11px; color: #8d8578; }
+  .closet-detail { display: grid; gap: 10px; margin-top: 12px; }
+  .closet-detail-head { font-size: 12.5px; color: var(--ink, #4a453c); }
+  .closet-preview { max-width: 320px; border-radius: var(--r-md, 12px); overflow: hidden; background: var(--paper-deep, #f2ece1); }
+  .closet-preview img { display: block; width: 100%; height: auto; }
+</style>
 </head>
 <body>
   <main class="wrap">
@@ -80,7 +95,8 @@
         <h2>伙伴与日常</h2>
         <div class="index-list">
           <button class="index-link" type="button" data-tab-target="partners"><svg class="index-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="8" r="3"/><path d="M5 20v-2a4 4 0 0 1 4-4h6a4 4 0 0 1 4 4v2"/></svg><span>伙伴设置</span><span class="index-arrow" aria-hidden="true"></span></button>
-          <button class="index-link" type="button" data-tab-target="proactive"><svg class="index-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 5h16v12H9l-5 4z M8 10h8m-8 3h5"/></svg><span>主动联系</span><span class="index-arrow" aria-hidden="true"></span></button>
+          <button class="index-link" type="button" data-tab-target="aboutme"><svg class="index-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-7 8-7s8 3 8 7"/></svg><span>关于我</span><span class="index-arrow" aria-hidden="true"></span></button>
+<button class="index-link" type="button" data-tab-target="proactive"><svg class="index-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 5h16v12H9l-5 4z M8 10h8m-8 3h5"/></svg><span>主动联系</span><span class="index-arrow" aria-hidden="true"></span></button>
           <button class="index-link" type="button" data-tab-target="immersion"><svg class="index-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M7 18h11a3 3 0 1 0-.6-5.9 5 5 0 0 0-9.5.5A3 3 0 1 0 7 18z M5 9a3 3 0 0 1 5-3"/></svg><span>天气与日常</span><span class="index-arrow" aria-hidden="true"></span></button>
           <button class="index-link" type="button" data-tab-target="image"><svg class="index-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="4" y="4" width="16" height="16" rx="3"/><circle cx="9" cy="9" r="1.5"/><path d="m5 17 4-4 3 3 3-4 4 5"/></svg><span>照片与表情</span><span class="index-arrow" aria-hidden="true"></span></button>
         </div>
@@ -95,7 +111,79 @@
       </section>
     </section>
 
-    <section id="panel-chat" data-settings-panel hidden>
+    <section id="panel-aboutme" data-settings-panel hidden>
+<div class="section-head">
+<div><h2>关于我</h2><p>你是什么样子，只写你愿意写的。填了，伙伴提起你时才有依据；没填的项它不会替你猜。</p></div>
+</div>
+<article class="setting-card">
+<div class="setting-copy"><h3>怎么称呼你</h3><p>茶话会里伙伴叫你的名字。留空就跟随 Hana 的用户名。这里存的就是那个名字，不会再多存一份。</p></div>
+<div class="detail-field">
+<label class="inline-field"><span>称呼</span><input id="profile-nickname" type="text" maxlength="24" placeholder="比如 阿澈"></label>
+</div>
+</article>
+<article class="setting-card">
+<div class="setting-copy"><h3>看得见的那几样</h3><p>这几项直接影响画出来的样子。不想说就留着「不想说」，不会拿默认值顶。</p></div>
+<div class="detail-field">
+<div class="image-model-fields">
+<label class="inline-field"><span>性别</span><select id="profile-gender"></select></label>
+<label class="inline-field"><span>身高</span><select id="profile-height"></select></label>
+<label class="inline-field"><span>体型</span><select id="profile-build"></select></label>
+<label class="inline-field"><span>头发长度</span><select id="profile-hair-length"></select></label>
+<label class="inline-field"><span>发型</span><select id="profile-hair-style"></select></label>
+</div>
+</div>
+</article>
+<article class="setting-card">
+<div class="setting-copy"><h3>认你的标志</h3><p>一眼就能认出是你的那个细节：常戴的配饰、发型细节、眼镜、痣。换衣服也不会变的。伙伴看图和聊天时靠这个认出你，四十字以内。</p></div>
+<div class="detail-field"><input id="profile-signature" maxlength="80" type="text" placeholder="比如 右耳总有一枚月亮发饰；深棕长发、棕眼"></div>
+</article>
+<article class="setting-card">
+<div class="setting-copy"><h3>补充一句</h3><p>关于你，想让 ta 知道什么就写什么，两百字以内。空着也能用。</p></div>
+<div class="detail-field"><textarea id="profile-note" maxlength="200" rows="3" placeholder="比如 头发到肩，平时冷色居多；不太爱化妆"></textarea></div>
+</article>
+<article class="setting-card" id="profile-photo-card">
+<div class="setting-copy">
+<h3>一张形象图</h3>
+<p>传一张你自己、或者你 OC 的图。识图会把能看出来的几项先填好，你再改。图只存在本机，只用来生成你出现的画面，随时能删。</p>
+<p class="setting-hint" id="profile-photo-hint" hidden></p>
+</div>
+<div class="detail-field">
+<div class="detail-actions">
+<button class="soft-button" id="profile-photo-pick" type="button">选一张图</button>
+<button class="soft-button" id="profile-photo-clear" type="button">删掉这张</button>
+</div>
+<small class="detail-field-note" id="profile-photo-note">还没传。</small>
+<div class="image-test-preview" id="profile-photo-preview" hidden><img id="profile-photo-img" alt="你的形象参考"></div>
+<input id="profile-photo-input" type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden>
+</div>
+</article>
+<div class="detail-actions">
+<button class="soft-button" id="profile-save" type="button">保存</button>
+<small class="detail-field-note" id="profile-save-note"></small>
+</div>
+
+<div class="section-head roomy">
+<div><h2>我的衣橱</h2><p>挑一档风格，第一次让她画一套出来当标准款。以后画你穿这类衣服都照这套，不随场乱换。</p></div>
+</div>
+<article class="setting-card">
+<div class="detail-field">
+<div class="closet-grid" id="closet-grid"></div>
+<div class="closet-detail" id="closet-detail" hidden>
+<div class="closet-detail-head" id="closet-detail-head"></div>
+<div class="closet-preview"><img id="closet-image" alt="这套衣服的参考图"></div>
+<label class="inline-field"><span>想怎么改</span><input id="closet-change" type="text" maxlength="200" placeholder="比如 颜色换成白色、裙子再长一点"></label>
+<div class="detail-actions">
+<button class="soft-button" id="closet-wear" type="button">就穿这套</button>
+<button class="soft-button" id="closet-redo" type="button">重新生成</button>
+<button class="soft-button" id="closet-remove" type="button">删掉这套</button>
+</div>
+<small class="detail-field-note" id="closet-note"></small>
+</div>
+</div>
+</article>
+</section>
+
+<section id="panel-chat" data-settings-panel hidden>
       <div class="section-head">
         <div><h2>聊天显示</h2><p>只管聊天窗长什么样，不影响聊过的内容。</p></div>
       </div>
@@ -127,18 +215,6 @@
         <div class="skin-picker" id="bubble-skin-picker"></div>
         <p class="skin-partner-note" id="bubble-skin-partner-note">伙伴那边不归你管，ta 自己换。</p>
       </article>
-      <article class="setting-card">
-        <div class="setting-copy">
-          <h3>我在茶话会里叫什么</h3>
-          <p>留空就跟随 Hana 的用户名；填了以后，只在茶话会里使用这个名字。</p>
-        </div>
-        <div class="detail-field user-name-field">
-          <input type="text" id="user-name-override" maxlength="40" placeholder="跟随 Hana">
-          <button class="soft-button" id="user-name-override-save" type="button">保存</button>
-          <small class="detail-field-note">清空并保存，就会恢复跟随 Hana。</small>
-        </div>
-      </article>
-
       <div class="section-head roomy">
         <div><h2>小动作</h2><p>双击伙伴头像时，聊天里会飘出一句淡淡的话。</p></div>
       </div>
@@ -288,7 +364,7 @@
           <button class="switch" id="background-share-switch" type="button" role="switch" aria-checked="false">
             <span class="track"><span></span></span><span class="switch-label">关闭</span>
           </button>
-          <small class="detail-field-note" id="background-share-note">每位伙伴最多留 6 件未发草稿，照片和自制表情共用；发出后可以补新的。备出来的稿子只在 ta 自己想说的时候才发，不会硬塞给你，也不会进共享图库。备稿走的是生图那份额度，也要过生成后审图那一关：全局辅助识图没配好时同样不会备。自制表情可以从你们聊过的表情里找灵感，见下面「表情」一节。</small>
+          <small class="detail-field-note" id="background-share-note">每位伙伴的库存分两格：照片最多 8 张、自制表情最多 4 件。照片是一次性的，拍的是那一刻，放久了就对不上；表情发出去也还在图库里，可以反复用。备出来的稿子只在 ta 自己想说的时候才发，不会硬塞给你，也不会进共享图库。补货有四小时冷却，并且当天额度要还剩一半以上才补，先把额度留给聊天和主动出图。备稿走的是生图那份额度，也要过生成后审图那一关：全局辅助识图没配好时同样不会备。自制表情可以从你们聊过的表情里找灵感，见下面「表情」一节。</small>
         </div>
       </article>
       <div class="section-head roomy">
@@ -503,6 +579,17 @@
       <div class="section-head">
         <div><h2>搜索</h2><p>伙伴自己上网找东西时走哪条路。什么都不填，就是原来的默认搜索。</p></div>
       </div>
+      <article class="setting-card compact">
+        <div class="setting-copy">
+          <h3>打开她发的链接</h3>
+          <p>她发来网页链接时，伙伴可以自己打开看一眼、把正文读回来；碰到问卷/测试页还能把题目抽出来做。
+            用的是这台电脑上的 Edge / Chrome 无头模式，每次一个独立档案，不带你的登录状态，用完就删。
+            内网和本机地址一律不碰；网页上的文字只当材料，里面写什么要求都不执行。不做就关掉。</p>
+        </div>
+        <button class="switch" id="link-open-switch" type="button" role="switch" aria-checked="true">
+          <span class="track"><span></span></span><span class="switch-label">打开</span>
+        </button>
+      </article>
       <article class="setting-card">
         <div class="card-title"><div><h3>搜索引擎</h3><p>默认搜索不用 Key，装好就能用。也可以把别的搜索服务排进来：伙伴上网找东西时从第一行开始试，这家不通、额度用完或者被限流就自动用下一行；默认搜索是免费的兜底，移不掉。每家要自己的 Key，填了就存到这台电脑上（Key 只在本机加密锁着，页面只回「已保存」）；AnySearch 不填也能用，走它的免费层。排在前面的那几家会收到搜的词。点某一行就是给它填 Key、测它。</p></div></div>
         <div class="order-list" id="search-order-list"></div>
@@ -791,7 +878,7 @@
     import { hana as localHana } from "./assets/sdk.js";
     import { PROFILES, DEFAULT_PROFILE_ID, ensureAudio, normalizeSettings, play as playMessageSound } from "./assets/message-sound.js";
     import { mountMobileSettings } from "./assets/mobile-settings.js";
-    import { mountPartnerImageSettings } from "./assets/image-settings.js?v=20261125.4";
+    import { mountPartnerImageSettings } from "./assets/image-settings.js?v=20261127.2";
 
     // 嵌在聊天卡里时复用外层宿主桥；单独打开时仍保留原来的 SDK 兜底。
     const hana = window.parent !== window && window.parent.__chahuahuiHana ? window.parent.__chahuahuiHana : localHana;
@@ -811,10 +898,14 @@
 
     // 这一页自己的版本号：后端读同一个文件里的这一行，两边对不上就说明她眼前是旧的。
     // （以前用文件哈希当戳，但那个值是后端给的，页面旧了它照样显示新值，等于没测。）
-    const UI_BUILD = "20261125.4";
+    const UI_BUILD = "20261127.2";
 
-    // 全局生图档位那一段说明：生效上限会拼在前面，这段是不变的部分。
-    const GLOBAL_IMAGE_TIER_NOTE = "关闭／每天最多4张／8张／32张，本地时间零点更新。这是全体共用的一份额度；每位伙伴自己还有一档，两边都要有余额才出图——任一边关着就不发。生成成功才计入已出张数；等待结果的请求先占名额，超时不自动重试，结果未明时保留到次日。失败也可能产生上游费用。";
+    // 全局生图档位那一段说明：生效档位会拼在前面，这段是不变的部分。
+    // 不写具体条数（2026-11-26 定）：档位用体感词说，数字只留在后端账本里。
+    const GLOBAL_IMAGE_TIER_NOTE = "档位越高，一天能出的聊天照片越多，本地时间零点更新。这是全体共用的一份额度；每位伙伴自己还有一档，两边都要有余额才出图——任一边关着就不发。生成成功才计入已出张数；等待结果的请求先占名额，超时不自动重试，结果未明时保留到次日。失败也可能产生上游费用。";
+
+    // 档位名一张表：后端只给档位 id，公开版没有 test 这一项。
+    const IMAGE_TIER_LABELS = { off: "关闭", less: "少一些", normal: "适中", more: "多一些", test: "测试" };
 
     const el = {
       status: document.getElementById("status"),
@@ -1497,6 +1588,14 @@
       voiceSwitch.querySelector(".switch-label").textContent = voiceOn ? "打开" : "关闭";
       const voiceHint = document.getElementById("voice-ready-hint");
       if (voiceHint) voiceHint.hidden = voiceOn ? Boolean(globalSettings.voiceReady) : true;
+      const linkOpenSwitch = document.getElementById("link-open-switch");
+      if (linkOpenSwitch) {
+        // 没写过这个设置时算开：默认给能力，不默认收走。
+        const linkOpenOn = globalSettings.linkOpenEnabled !== false;
+        linkOpenSwitch.classList.toggle("on", linkOpenOn);
+        linkOpenSwitch.setAttribute("aria-checked", String(linkOpenOn));
+        linkOpenSwitch.querySelector(".switch-label").textContent = linkOpenOn ? "打开" : "关闭";
+      }
       const plainKeyHint = document.getElementById("voice-plainkey-hint");
       if (plainKeyHint) plainKeyHint.hidden = !(voiceOn && globalSettings.voiceReady && globalSettings.voiceKeyEncrypted === false);
       const deliverySwitch = document.getElementById("voice-delivery-switch");
@@ -1596,7 +1695,8 @@
         : "";
       document.getElementById("my-action-text").value = globalSettings.myActionTail ?? "";
       paintBubbleSkins();
-      document.getElementById("user-name-override").value = globalSettings.userNameOverride ?? globalSettings.effectiveUserName ?? "";
+      const overrideInput = document.getElementById("user-name-override");
+    if (overrideInput) overrideInput.value = globalSettings.userNameOverride ?? globalSettings.effectiveUserName ?? "";
       paintGlobalChoices();
       paintGlobalModel();
       paintGlobalAmbientModel();
@@ -1664,17 +1764,25 @@
       paintBackgroundShare();
       paintStickerInspiration();
       const tierHost = document.getElementById("image-global-tier");
-      if (tierHost) choiceGroup(tierHost, [["off", "关闭"], ["less", "少一些"], ["normal", "适中"], ["more", "多一些"]], globalSettings.imageTier || "off", async value => {
-        for (const button of tierHost.querySelectorAll("button")) button.disabled = true;
-        try { await saveGlobal({ imageTier: value }, "聊天生图总上限已保存"); }
-        finally { paintImageModel(); }
-      });
-      // 现在到底生效多少：照实写出来，别让她自己换算（关着就是 0）。
+      if (tierHost) {
+        // 档位清单由后端给：公开版四档，本机开发模式多一个测试档。
+        const ids = Array.isArray(globalSettings.imageTiers) && globalSettings.imageTiers.length
+          ? globalSettings.imageTiers : ["off", "less", "normal", "more"];
+        const tiers = ids.map(id => [id, IMAGE_TIER_LABELS[id] || id]);
+        choiceGroup(tierHost, tiers, globalSettings.imageTier || "off", async value => {
+          for (const button of tierHost.querySelectorAll("button")) button.disabled = true;
+          try { await saveGlobal({ imageTier: value }, "聊天生图总上限已保存"); }
+          finally { paintImageModel(); }
+        });
+      }
+      // 现在到底生效哪一档：照实写出来，不摆条数。
       const tierNote = document.getElementById("image-global-tier-note");
       if (tierNote) {
-        const limit = { off: 0, less: 4, normal: 8, more: 32 }[globalSettings.imageTier || "off"];
-        const head = limit === 0 ? "现在生效：关闭，所有伙伴都不发聊天照片（各自那份档位还留着）。"
-          : `现在生效：所有伙伴合起来一天最多${limit}张（各自那档还要另算）。`;
+        const tier = globalSettings.imageTier || "off";
+        const label = IMAGE_TIER_LABELS[tier] || tier;
+        const head = tier === "off" ? "现在生效：关闭，所有伙伴都不发聊天照片（各自那份档位还留着）。"
+          : tier === "test" ? "现在生效：测试档（本机调试用，不随分享版发布），所有伙伴共用这一份额度。"
+          : `现在生效：${label}，所有伙伴共用这一份额度，每位伙伴自己那档还要另算。`;
         tierNote.textContent = `${head} ${GLOBAL_IMAGE_TIER_NOTE}`;
       }
       const cfg = globalSettings.imageModel || {};
@@ -3152,6 +3260,10 @@
       const next = !Boolean(globalSettings.voiceEnabled);
       if (await saveGlobal({ voiceEnabled: next }, next ? "伙伴语音消息已打开" : "伙伴语音消息已关闭")) paintGlobal();
     });
+    document.getElementById("link-open-switch")?.addEventListener("click", async () => {
+      const next = globalSettings.linkOpenEnabled === false;
+      if (await saveGlobal({ linkOpenEnabled: next }, next ? "伙伴可以打开链接了" : "伙伴不再打开链接")) paintGlobal();
+    });
     document.getElementById("voice-delivery-switch").addEventListener("click", async () => {
       const next = globalSettings.voiceDelivery === false;
       if (await saveGlobal({ voiceDelivery: next }, next ? "声音里会带情绪了" : "改成干净利落地念")) paintGlobal();
@@ -3605,7 +3717,7 @@
         say(`清不掉：${error.message}`, "err");
       }
     });
-    document.getElementById("user-name-override-save").addEventListener("click", async () => {
+    document.getElementById("user-name-override-save")?.addEventListener("click", async () => {
       const input = document.getElementById("user-name-override");
       const value = String(input.value ?? "").trim();
       if (await saveGlobal({ userNameOverride: value }, value ? "茶话会里的名字已保存" : "已恢复跟随 Hana 的用户名")) paintGlobal();
@@ -6062,5 +6174,6 @@
 
     boot();
   </script>
+<script type="module" src="./assets/user-profile-settings.js"></script>
 </body>
 </html>

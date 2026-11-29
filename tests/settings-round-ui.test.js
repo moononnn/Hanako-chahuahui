@@ -79,16 +79,17 @@ test("语音：伙伴页写清全局总闸关了不会自动发，手动点播�
 });
 
 test("照片：全局与单伙伴的额度、备稿的审图门槛都写清了", () => {
-  // 全局：生效上限按现有生效态算出来，不让她自己换算。
+  // 全局：生效档位按现有生效态说出来，不摆条数（2026-11-26 改）。
   assert.match(settings, /id="image-global-tier-note"/);
-  assert.match(settings, /const limit = \{ off: 0, less: 4, normal: 8, more: 32 \}\[globalSettings\.imageTier \|\| "off"\]/);
+  assert.match(settings, /IMAGE_TIER_LABELS\[tier\] \|\| tier/);
   assert.match(settings, /现在生效：关闭，所有伙伴都不发聊天照片/);
+  assert.doesNotMatch(settings, /每天最多\$\{limit\}张/, "档位不摆条数，数字只留后端");
   assert.match(settings, /这是全体共用的一份额度；每位伙伴自己还有一档，两边都要有余额才出图/);
   // 审图用全局那一份。
   assert.match(settings, /复核用「模型 → 全局辅助识图」那一份（全局只有这一份）/);
   // 备稿的门槛。
   assert.match(settings, /备稿走的是生图那份额度，也要过生成后审图那一关/);
   // 伙伴自己那一档。
-  assert.match(imageSettings, /这是这位伙伴自己的一档，全局总上限（照片与表情那页）关着时，这里留着也不发/);
+  assert.match(imageSettings, /这是 ta 自己的一档，全局总上限（照片与表情那页）关着时，这里留着也不发/);
   assert.match(imageSettings, /审不过就不发，审图那头用不了时也不发，只留文字/);
 });

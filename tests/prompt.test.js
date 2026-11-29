@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
 
+import * as promptModule from "../lib/prompt.js";
 import { CHAT_HOUSE_STYLE, VOICE_REQUEST_TEXT, buildSystemPrompt, buildTeaseText, identityBlock, isClosingSignal, replyChoiceBlock, shouldQuietClose, threadToMessages } from "../lib/prompt.js";
 
 test('伙伴历史quote残片只在模型副本清理，用户字面标签和原账本保留', () => {
@@ -179,12 +181,26 @@ test("纯笑声可以识别成潜在收尾，但带内容的哈哈不能误判",
   assert.equal(isClosingSignal("哈哈，我有个问题"), false);
 });
 
-test("上一句已闭合时，纯笑声由本地护栏安静收尾", () => {
+test("第一次笑不静默：那是在等接，连着两次只剩笑声才收", () => {
   const rows = [
     { id: "a", role: "assistant", text: "这个比喻还怪贴切的，笑死我了" },
     { id: "u", role: "user", text: "哈哈哈哈哈" },
   ];
-  assert.equal(shouldQuietClose(rows, "u"), true);
+  assert.equal(shouldQuietClose(rows, "u"), false); // 2026-11-28：第一次笑是在等接，不算落地
+  // 连着两次只剩笑声才算真收工
+  assert.equal(shouldQuietClose([
+    { id: "u1", role: "user", text: "哈哈哈哈哈" },
+    { id: "a1", role: "assistant", text: "你笑这么开心我看不到" },
+    { id: "u2", role: "user", text: "笑死了" },
+  ], "u2"), true);
+  // 她第一句就是笑：没有前文能说明她在收尾，按继续处理
+  assert.equal(shouldQuietClose([{ id: "u", role: "user", text: "哈哈哈" }], "u"), false);
+  // 前一次说了具体事，这次笑也不能当句号
+  assert.equal(shouldQuietClose([
+    { id: "u1", role: "user", text: "我今天把那个需求改完了" },
+    { id: "a1", role: "assistant", text: "终于啊，那个拖了三天" },
+    { id: "u2", role: "user", text: "哈哈哈哈哈" },
+  ], "u2"), false);
 });
 
 test("前面还有另一条用户消息时，最后的笑声不能盖掉待回应内容", () => {
@@ -204,6 +220,19 @@ test("有问句或未完语气时，哈哈仍交给模型判断", () => {
     { id: "a", role: "assistant", text: "你还要不要继续嘛" },
     { id: "u", role: "user", text: "哈哈哈哈哈" },
   ], "u"), false);
+});
+
+test("她说「测一遍」就真去开：prompt 里写清了不许拿旧结果顶", () => {
+  // 2026-11-28 实机：她让它测，它没调工具，直接报了个上次的印象，还说「截图弄不了」。
+  const { PAGE_TOOL_TEXT } = promptModule;
+  assert.match(PAGE_TOOL_TEXT, /先用 open_page 把页面打开/u);
+  assert.match(PAGE_TOOL_TEXT, /每次打开抽到的题目不一样/u);
+  assert.match(PAGE_TOOL_TEXT, /她再让你做，也得重新 open_page/u);
+  assert.match(PAGE_TOOL_TEXT, /不能凭印象报一个/u);
+  assert.match(PAGE_TOOL_TEXT, /别自己编一句「我这边弄不了」/u);
+  // 只有真给了工具才讲这段（没工具却说会开链接是骗人）
+  const app = fs.readFileSync(new URL("../index.js", import.meta.url), "utf8");
+  assert.match(app, /pageToolText: pageTools \? PAGE_TOOL_TEXT : ""/u);
 });
 
 test("聊天上下文会带入投喂，并明确这是回应但不强求展开话题", () => {
@@ -358,11 +387,13 @@ test("聊天上下文在长间隔处带发生时间，但不改即时聊天格�
   assert.match(rows[2].content, /2026年9月16日/);
 });
 
-test("普通聊天提示词要求接住后自然带出新钩子", () => {
+test("普通聊天提示词要求每条回复都有她原本没有的东西", () => {
   assert.match(CHAT_HOUSE_STYLE, /聊天要往前走/);
-  assert.match(CHAT_HOUSE_STYLE, /带出一点你自己的东西/);
+  assert.match(CHAT_HOUSE_STYLE, /至少给她一样她原本没有的东西/);
+  assert.match(CHAT_HOUSE_STYLE, /把她的意思换个说法讲回去/, "复述要明确列成不算增量");
+  assert.match(CHAT_HOUSE_STYLE, /把她那条遮住，只看你这条/, "得有发出去前能照做的自检");
   assert.match(CHAT_HOUSE_STYLE, /不必每轮换题，也不必每轮提问/);
-  assert.match(CHAT_HOUSE_STYLE, /倾诉、告别/);
+  assert.match(CHAT_HOUSE_STYLE, /她在告别、只回一个字、话已经落地时/);
 });
 
 test("徽章说明不进静态风格块，改成每轮按当前佩戴结果拼", () => {
@@ -622,4 +653,15 @@ test("没有引用的消息不受影响：上下文里不许多出引用壳子",
   ], 24, { userName: "她" });
   assert.doesNotMatch(rows[0].content, /引用了你之前的一条消息/);
   assert.match(rows[0].content, /就这一句/);
+});
+
+test("伙伴自己发过的表情不往它自己嘴里塞说明", () => {
+  // 2026-11-29 走过一次弯路：这里曾改成按 bubbles 判断并补上「你发了一张表情包，是「无语」的意思」。
+  // 两种措辞各跑 60 条与 20 条，模型全都读成“我嘴上说发了、其实没发”，下一轮开始反复认错。
+  // 写在 assistant 历史里的图说明会被当成它自己的话，所以示范只能放系统提示词那一侧。
+  const rows = threadToMessages([
+    { role: "assistant", text: "又被你修崩了\n[表情]", bubbles: ["又被你修崩了", "\u0001stk:stk_504"] },
+  ], 24, { describeSticker: () => "无语" });
+  assert.equal(rows[0].content[0].text, "又被你修崩了\n[表情]");
+  assert.doesNotMatch(rows[0].content[0].text, /表情包.*意思/);
 });

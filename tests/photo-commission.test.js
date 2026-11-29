@@ -1,0 +1,72 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  COMMISSION_CAP,
+  commissionCaptionText,
+  commissionOpeningText,
+  commissionStillValid,
+  normalizeCommissions,
+} from "../lib/photo-commission.js";
+
+function row(id, extra = {}) {
+  return {
+    id,
+    status: "pending",
+    prompt: "桌上的咖啡杯",
+    self: false,
+    caption: "",
+    createdAt: new Date().toISOString(),
+    ...extra,
+  };
+}
+
+test("委托账本只认自己那几种状态，坏的丢掉", () => {
+  const rows = normalizeCommissions([
+    row("a"),
+    { id: "b", status: "weird", prompt: "x" },
+    { id: "c", status: "pending", prompt: "" },
+    { status: "pending", prompt: "没有编号" },
+    row("d", { status: "sent", attachmentId: "img_1" }),
+  ]);
+  const ids = rows.map((entry) => entry.id);
+  assert.ok(ids.includes("a"));
+  assert.ok(ids.includes("d"));
+  assert.ok(!ids.includes("b"));
+  assert.ok(!ids.includes("c"));
+  assert.equal(rows.filter((entry) => entry.id === "d")[0].attachmentId, "img_1");
+});
+
+test("在挂的委托不超过上限，超了丢最旧的", () => {
+  const many = Array.from({ length: COMMISSION_CAP + 3 }, (_, index) => row(`c${index}`));
+  const rows = normalizeCommissions(many);
+  assert.equal(rows.filter((entry) => entry.status === "pending").length, COMMISSION_CAP);
+  assert.ok(!rows.some((entry) => entry.id === "c0"));
+  assert.ok(rows.some((entry) => entry.id === `c${COMMISSION_CAP + 2}`));
+});
+
+test("委托过期、档位关掉、换了参考照，都不再拍", () => {
+  const now = Date.now();
+  const fresh = row("a", { createdAt: new Date(now - 1000).toISOString(), referenceId: "ref_1" });
+  assert.equal(commissionStillValid(fresh, { referenceId: "ref_1", tier: "normal", now }), true);
+  assert.equal(commissionStillValid(fresh, { referenceId: "ref_1", tier: "off", now }), false);
+  // 不出镜的图不受参考照影响；出镜的换了参考照就作废。
+  assert.equal(commissionStillValid(fresh, { referenceId: "ref_2", tier: "normal", now }), true);
+  const selfie = row("c", { self: true, referenceId: "ref_1", createdAt: new Date(now - 1000).toISOString() });
+  assert.equal(commissionStillValid(selfie, { referenceId: "ref_2", tier: "normal", now }), false);
+  const old = row("b", { createdAt: new Date(now - 60 * 60_000).toISOString() });
+  assert.equal(commissionStillValid(old, { tier: "normal", now }), false);
+  assert.equal(commissionStillValid({ ...fresh, status: "sent" }, { referenceId: "ref_1", tier: "normal", now }), false);
+});
+
+test("这一轮先发的话：正文干净就照讲，空头承诺换成实话", () => {
+  assert.equal(commissionOpeningText({ caption: "今天这杯拿铁好看", hasPromise: false }), "今天这杯拿铁好看");
+  assert.match(commissionOpeningText({ caption: "给你看看", hasPromise: true }), /我去拍一张/);
+  assert.match(commissionOpeningText({ caption: "", hasPromise: false }), /我去拍一张/);
+});
+
+test("图拍好之后的配文：原话不重发一遍，空头承诺换成有图为证", () => {
+  // 同一句话连发两遍（第二遍还顶着图）实机看过一回：像卡住了重发一次。
+  assert.equal(commissionCaptionText({ caption: "今天这杯拿铁好看", hasPromise: false }), "");
+  assert.match(commissionCaptionText({ caption: "给你看看", hasPromise: true }), /拍好了/);
+  assert.match(commissionCaptionText({ caption: "", hasPromise: false }), /拍好了/);
+});

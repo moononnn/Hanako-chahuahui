@@ -77,8 +77,10 @@ test("原生看图把图片本体真的塞进请求，一条里有几个就兑�
 
 test("识图首选路有期限：provider 挂住不能把回复一起拖死", () => {
   // 2026-11-02：带图降级要先等这一次识图，没期限就是整轮干等。
-  assert.match(app, /async function describeImage\(modelRef, attachment, context = ""\) \{[\s\S]{0,900}?withModelDeadline\(ctx, \{/);
-  assert.match(app, /async function describeImage\(modelRef, attachment, context = ""\) \{[\s\S]{0,1200}?operation: "vision"/);
+  // 2026-11-28 签名多了外观可选参数，意图不变：还是这条首选路、还是要有期限。
+  assert.match(app, /async function describeImage\(modelRef, attachment, context = ""[\s\S]{0,900}?withModelDeadline\(ctx, \{/);
+  assert.match(app, /async function describeImage\(modelRef, attachment, context = ""[\s\S]{0,1200}?operation: "vision"/);
+  assert.match(app, /describeImageOnce\(ref, attachment, requestId, context, appearance\)/);
 });
 
 test("图片按钮不再只认识图模型：自己的模型能看图也算数", () => {

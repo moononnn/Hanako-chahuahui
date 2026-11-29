@@ -150,25 +150,15 @@ test("正文里预告过图的句子不会被当成独立文字单独发出去",
 
 /* ── 集成 ── */
 
-test("想念由头在没有最近聊天时也能出一张图，且正文与图一起落库", OPTIONS, async t => {
-  const app = await boot(t);
+test("想念由头没有参考照就不配图：静物空景替不了人", OPTIONS, async t => {
+  // 2026-11-28：实机出现过“想你了”配一张桌上插花，图文各说各的。
+  // 想念要的是人，没有参考照就画不出本人，这一轮发文字就好。
+  const app = await boot(t, { answer: "刚刚看到窗外天色发吗，有点想你。" });
   await app.tick(0.1);
-  assert.equal(app.mediaCalls.length, 1, JSON.stringify(app.diagnostics().filter(row => /photo|proactive/.test(row.event))));
-  const [photo] = app.photos();
-  assert.ok(photo, "由头在，照片就该能发出来");
-  assert.equal(photo.photoScene.source, "scene");
-  assert.match(String(photo.photoScene.key), /^reason:affection$/u);
-  const reason = app.diagnostics().find(row => row.event === "proactive.photo.reason");
-  assert.ok(reason, "新路要留诊断");
-  assert.equal(reason.kind, "affection");
-  // 提示词里说清这一轮没有聊天依据，画面只能取自当下状态。
-  const prompt = app.prompts.find(req => String(req.systemPrompt ?? "").includes("【生活照片分享】"))?.systemPrompt;
-  assert.ok(prompt, "照片这一轮真的进了提示词");
-  assert.match(prompt, /没有最近的面对面聊天可依据/u);
-  assert.match(prompt, /不要编造刚刚发生的事/u);
-  // 额度照旧记一次。
-  const usage = (await app.request("GET", `/image/partner/${AGENT}`)).body.usage;
-  assert.equal(usage.partnerUsed, 1);
+  assert.equal(app.mediaCalls.length, 0, JSON.stringify(app.diagnostics().filter(row => /photo|proactive/.test(row.event))));
+  assert.equal(app.photos().length, 0, "宁可只说话，也不发一张跟这句话无关的图");
+  const skipped = app.diagnostics().find(row => row.event === "proactive.photo.skipped" && row.reason === "affection-needs-self-no-reference");
+  assert.ok(skipped, "要说清是被哪条挡下的");
 });
 
 test("刚发过由头照片就冷却：下一轮不出图，也不会连发", OPTIONS, async t => {
@@ -185,9 +175,10 @@ test("刚发过由头照片就冷却：下一轮不出图，也不会连发", OP
 });
 
 test("城市插画 self=false：零参考图、出处留在附件、消息不冒充真实街景", OPTIONS, async t => {
-  const app = await boot(t, { answer: ILLUSTRATION, illustration: true });
+  // 想念由头现在只配本人出镜的画面，插画是无人物空景，所以这里用搭话由头、并给最近聊天依据验这条链路。
+  const app = await boot(t, { answer: ILLUSTRATION, illustration: true, affection: false, context: true });
   await app.tick(0.1);
-  assert.equal(app.mediaCalls.length, 1, JSON.stringify(app.diagnostics().filter(row => /photo|illustration/.test(row.event))));
+
   const call = app.mediaCalls[0].input;
   assert.equal(call.referenceImages, undefined, "self=false 不传任何参考图");
   assert.match(call.prompt, /【城市插画】/u);
@@ -215,12 +206,15 @@ test("安静时段、额度用完、档位关闭时由头照片一律不出", OP
   }
 });
 
-test("生图没成时：预告过图的整条不发，独立完整正文才单独发出", OPTIONS, async t => {
+test("生图没成时：预告过图的换成一句实话再发，独立完整正文原样发出", OPTIONS, async t => {
   const promised = await boot(t, { answer: `窗边这杯给你瞅瞅。${PHOTO}` });
   promised.ctx.media.getTask = async () => ({ status: "failed", error: "测试失败" });
   await promised.tick(0.1);
   assert.equal(promised.mediaCalls.length, 1);
-  assert.equal(reopenThread(promised.dataDir, AGENT).filter(row => row.proactive).length, 0, "空头承诺不发");
+  const promisedRows = reopenThread(promised.dataDir, AGENT).filter(row => row.proactive);
+  assert.equal(promisedRows.length, 1, "这一轮还是发了，但说的是实话");
+  assert.doesNotMatch(String(promisedRows[0].text ?? ""), /给你瞅瞅/, "空头承诺不发");
+  assert.equal(promisedRows[0].attachment, undefined);
 
   const standalone = await boot(t, { answer: `今天风挺大，出门记得穿外套。${PHOTO}` });
   standalone.ctx.media.getTask = async () => ({ status: "failed", error: "测试失败" });

@@ -16,13 +16,20 @@ import assert from "node:assert/strict";
 
 import { bootChahuahui, reopenThread } from "./helpers/app-harness.js";
 import {
-  PENDING_SHARE_CAP,
+  PENDING_SHARE_PHOTO_CAP,
+  PENDING_SHARE_STICKER_CAP,
   dropStalePendingShares,
   formatPendingShareCandidates,
+  imageCaptionPrompt,
   normalizePendingShares,
   pendingSharePrompt,
+  pendingShareFreshness,
+  pendingStockNudge,
   pickPendingShareSource,
+  selectPendingShareCandidates,
+  shouldStockOutreach,
 } from "../lib/pending-shares.js";
+import { gateCheck } from "../lib/proactive.js";
 
 const HAS_DEV_ROUTE = /const DEV_TOOLS = true;/.test(fs.readFileSync(new URL("../index.js", import.meta.url), "utf8"));
 const OPTIONS = { skip: HAS_DEV_ROUTE ? false : "正式包不含手动主动巡检路由" };
@@ -42,13 +49,74 @@ const hasImagePart = (request) => (request?.messages ?? []).some((row) => Array.
 
 /* ── 纯函数 ── */
 
-test("队列只认自己那两种稿子，库存封顶", () => {
-  const rows = Array.from({ length: 7 }, (_, i) => ({ id: `p${i}`, kind: i % 2 ? "sticker" : "photo", attachmentId: `img_${i}`, title: `t${i}` }));
+test("队列只认自己那两种稿子，两类各自封顶，互不抢名额", () => {
+  const rows = Array.from({ length: 20 }, (_, i) => ({ id: `p${i}`, kind: i % 2 ? "sticker" : "photo", attachmentId: `img_${i}`, title: `t${i}` }));
   const clean = normalizePendingShares(rows);
-  assert.equal(PENDING_SHARE_CAP, 6);
-  assert.deepEqual(clean.map((row) => row.id), ["p1", "p2", "p3", "p4", "p5", "p6"], "两类稿共用上限，留最新的六件");
+  assert.equal(PENDING_SHARE_PHOTO_CAP, 8);
+  assert.equal(PENDING_SHARE_STICKER_CAP, 4);
+  assert.equal(clean.filter((row) => row.kind === "photo").length, 8, "照片留最新八张");
+  assert.equal(clean.filter((row) => row.kind === "sticker").length, 4, "表情留最新四件");
+  assert.equal(clean.length, 12);
+  assert.equal(clean.at(-1).id, "p19", "原有排队顺序不变");
   assert.equal(normalizePendingShares([{ id: "x", kind: "other", attachmentId: "img_x" }]).length, 0);
   assert.equal(normalizePendingShares([{ id: "x", kind: "photo" }]).length, 0, "没有附件 id 的不算稿");
+});
+
+test("挑候选：命中当前话题的优先，一条都对不上就只给最老一张", () => {
+  const rows = [
+    { id: "a", kind: "photo", attachmentId: "img_a", title: "夏天豆列", visual: "少女坐在窗边刷手机", createdAt: "2026-11-25T00:00:00.000Z" },
+    { id: "b", kind: "photo", attachmentId: "img_b", title: "咖啡", visual: "桌上两杯热黄汤的咖啡", createdAt: "2026-11-25T01:00:00.000Z" },
+    { id: "c", kind: "sticker", attachmentId: "img_c", title: "椰愔", visual: "少女椰愔偷笑", createdAt: "2026-11-25T02:00:00.000Z" },
+  ];
+  const hit = selectPendingShareCandidates(rows, { keyword: ["咖啡"], limit: 2 });
+  assert.equal(hit.matched, true);
+  assert.deepEqual(hit.rows.map((row) => row.id), ["b"]);
+
+  // 没命中：只给最老的一张，不把整个队列塞进提示词。
+  const miss = selectPendingShareCandidates(rows, { keyword: ["星空"], limit: 2 });
+  assert.equal(miss.matched, false);
+  assert.deepEqual(miss.rows.map((row) => row.id), ["a"]);
+
+  assert.deepEqual(selectPendingShareCandidates([], { keyword: ["咖啡"] }), { rows: [], matched: false });
+});
+
+test("候选说得出那张画的是什么：有画面描述就优先用它", () => {
+  const text = formatPendingShareCandidates([
+    { id: "a", kind: "photo", attachmentId: "img_a", title: "豆瓣小组", description: "豆瓣 扫码直接下载 new #…", visual: "少女坐在窗边刷手机" },
+    { id: "b", kind: "sticker", attachmentId: "img_b", title: "表情", sourceTitle: "竒古风椰愔" },
+  ]);
+  assert.match(text, /少女坐在窗边刷手机/);
+  assert.doesNotMatch(text, /扫码直接下载/, "网页原文不该当描述用");
+  assert.match(text, /照着「竒古风椰愔」画的/);
+  // 拿什么时机用，要写成具体场合，不能只写「合适的时候」。
+  assert.match(text, /她问你在干嘛/);
+  assert.match(text, /聊到吃穿用/);
+});
+
+test("存货提醒只催一次性的照片，不催能反复用的表情", () => {
+  const now = new Date("2026-11-27T12:00:00.000Z");
+  const row = (i, kind, daysAgo) => ({
+    id: `p${i}`, kind, attachmentId: `img_${i}`, title: `t${i}`,
+    createdAt: new Date(now.getTime() - daysAgo * 86400000).toISOString(),
+  });
+  // 两张照片还没到提醒线。
+  assert.equal(pendingStockNudge([row(1, "photo", 5), row(2, "photo", 1)], { now }), "");
+  assert.equal(pendingStockNudge([], { now }), "");
+  // 四张照片就提醒，并说清照片是一次性的、放久了对不上。
+  const due = pendingStockNudge([1, 2, 3, 4].map((i) => row(i, "photo", 3)), { now });
+  assert.match(due, /手上有压着的照片/);
+  assert.match(due, /照片是一次性的/);
+  assert.match(due, /最老的一张放了 3 天/);
+  // 全是表情：一张也不催。
+  assert.equal(pendingStockNudge([1, 2, 3].map((i) => row(i, "sticker", 3)), { now }), "");
+  // 表情满四件：提一句别再攒，但不说赶紧用掉。
+  const stickerFull = pendingStockNudge([1, 2, 3, 4].map((i) => row(i, "sticker", 3)), { now });
+  assert.match(stickerFull, /可以反复用，不用着急清/);
+  assert.doesNotMatch(stickerFull, /照片是一次性的/);
+  // 照片满八张：明说新的照片备不进来。
+  const photoFull = pendingStockNudge(Array.from({ length: 8 }, (_, i) => row(i, "photo", 2)), { now });
+  assert.match(photoFull, /照片那格已经存满/);
+  assert.match(photoFull, /比不发难看得多/);
 });
 
 test("身份或城市变了：旧稿作废", () => {
@@ -181,11 +249,73 @@ test("开关默认关：后台不备稿，也不占额度", OPTIONS, async t => 
   assert.equal(app.diagnostics().some(row => row.event === "pending-share.gate"), false);
 });
 
-test("开关开着、审图可用、有出处：后台备出一件带出处的稿子", OPTIONS, async t => {
-  const app = await boot(t);
+test("存货主动的开口条件：照片够、距上次够久", () => {
+  const now = Date.parse("2026-11-27T12:00:00.000Z");
+  assert.equal(shouldStockOutreach({ photos: 3, now }), false, "没到提醒线不开这一次口");
+  assert.equal(shouldStockOutreach({ photos: 4, now }), true, "到线且从没为存货开过口");
+  const recent = new Date(now - 6 * 3600_000).toISOString();
+  assert.equal(shouldStockOutreach({ photos: 6, lastAt: recent, now }), false, "十二小时内不重复开");
+  const old = new Date(now - 13 * 3600_000).toISOString();
+  assert.equal(shouldStockOutreach({ photos: 6, lastAt: old, now }), true);
+  // 表情再多也不算：表情能反复用，不急着清。
+  assert.equal(shouldStockOutreach({ photos: 0, now }), false);
+});
+
+test("最近做的自制表情会标出多早做好，好让她自己来一句", () => {
+  const now = Date.parse("2026-11-27T12:00:00.000Z");
+  const rows = [{
+    id: "p1", kind: "sticker", attachmentId: "img_s1", title: "掩嘴偷笑",
+    visual: "棕发少女捂着嘴偷笑", createdAt: new Date(now - 3 * 3600_000).toISOString(),
+  }];
+  const text = formatPendingShareCandidates(rows, { now });
+  assert.match(text, /自制表情/);
+  assert.match(text, /3 小时前做好/);
+  assert.match(text, /可以顺口一句是你自己做的/, "提示词里得告诉她可以提一嘴");
+  assert.match(text, /好不好玩/);
+  assert.match(text, /别讲成刚刚画的/, "但不能说成刚做的：备稿不是当场的");
+});
+
+test("压了三天的表情不再标做好时间，也不催她炫耀", () => {
+  const now = Date.parse("2026-11-27T12:00:00.000Z");
+  const rows = [{
+    id: "p2", kind: "sticker", attachmentId: "img_s2", title: "竖大拇指",
+    createdAt: new Date(now - 3.5 * 86400_000).toISOString(),
+  }];
+  const text = formatPendingShareCandidates(rows, { now });
+  assert.doesNotMatch(text, /前做好/);
+  assert.equal(pendingShareFreshness(rows[0], { now }), "");
+});
+
+test("照片不标做好时间：它是一次性的，说这个没意义", () => {
+  const now = Date.parse("2026-11-27T12:00:00.000Z");
+  const rows = [{
+    id: "p3", kind: "photo", attachmentId: "img_p3", title: "窗边刷手机",
+    createdAt: new Date(now - 3600_000).toISOString(),
+  }];
+  assert.doesNotMatch(formatPendingShareCandidates(rows, { now }), /前做好/);
+});
+
+test("图片通道不受主动消息的日上限和全局间隔限制", () => {
+  const now = new Date("2026-11-27T12:00:00.000Z");
+  const settings = { tier: "often", proactiveEnabled: true, sleep: null };
+  const globalSettings = { rhythmProactiveEnabled: true, quiet: { start: "00:00", end: "00:00" }, globalGate: { minGapMinutes: 60, maxPerDay: 1 } };
+  const day = "2026-11-27";
+  const state = { sentToday: { [day]: 99 } };
+  const globalState = { sentToday: { [day]: 99 }, lastAnySentAt: new Date(now.getTime() - 60_000).toISOString() };
+  // 普通主动：日上限和全局间隔都满了，挡住。
+  assert.equal(gateCheck({ now, settings, globalSettings, state, globalState }).ok, false);
+  // 图片通道：只跳过配额那三道闸，其它（睡着、关系、总闸）照旧。
+  assert.equal(gateCheck({ now, settings, globalSettings, state, globalState, imageChannel: true }).ok, true);
+  assert.equal(gateCheck({ now, settings: { ...settings, proactiveEnabled: false }, globalSettings, state, globalState, imageChannel: true }).ok, false, "总闸关着连图片也不发");
+});
+
+test("开关开着、审图可用、有出处：后台备出一件带出处的稿子", OPTIONS, async t => {  const app = await boot(t);
   await app.tick();
   assert.equal(app.mediaCalls.length, 1, "备稿要真的走生图");
-  assert.equal(app.reviewRequests.length, 1, "备出来的稿也要过审图");
+  // 带图的模型请求现在有两种：审图与“这张画的是什么”（2026-11-27）。分开数。
+  const captionCalls = app.reviewRequests.filter((req) => JSON.stringify(req.messages ?? "").includes("用一句话说清这张图里有什么"));
+  assert.equal(captionCalls.length, 1, "备稿成功后会补一句画面描述");
+  assert.equal(app.reviewRequests.length - captionCalls.length, 1, "备出来的稿也要过审图");
   const list = app.store.getPendingShares(AGENT);
   assert.equal(list.length, 1);
   assert.equal(list[0].kind, "photo");

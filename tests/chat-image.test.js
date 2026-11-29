@@ -35,7 +35,9 @@ test("伙伴档位区分主动发图意愿，不设发满指标；参考照和�
     assert.match(prompt, /不按固定轮数或随机抽签塞图/);
     assert.match(prompt, /避免重复/);
     assert.match(prompt, /必须self=true/); assert.match(prompt, /一次最多一张/);
-    assert.match(prompt, /配文只随成功的图片一起发/);
+    assert.match(prompt, /配文只随成功的图片一起发|照片随后会自己来/);
+    // 2026-11-27：生图改委托制，这一轮不等图，照片随后单独发来。
+    assert.match(prompt, /这一轮不会等你出图/);
     return prompt;
   });
   assert.equal(new Set(prompts).size, 3);

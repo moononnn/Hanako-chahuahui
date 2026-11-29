@@ -31,7 +31,7 @@ import {
 import { hasPalette, isPaletteDone, normalizePalette, paletteToText } from "./lib/palette.js";
 import { createAvatarReader, looksLikeImage, toBytes } from "./lib/avatar.js";
 import { registerTavernImportService, renderImportedPersona } from "./lib/character-import.js";
-import { buildSystemPrompt, buildTeaseText, identityBlock, replyChoiceBlock, searchToolText, shouldQuietClose, threadToMessages, VOICE_REQUEST_TEXT } from "./lib/prompt.js";
+import { buildSystemPrompt, buildTeaseText, identityBlock, PAGE_TOOL_TEXT, replyChoiceBlock, searchToolText, shouldQuietClose, threadToMessages, VOICE_REQUEST_TEXT } from "./lib/prompt.js";
 import { selectMemesForAgent, markMemeUsed, formatMemePrompt } from "./lib/meme-pool.js";
 import { buildAmbientContextText, buildDaybookText, buildFestivalResponseText, daybookAvailable, daybookEntry, daybookHash, daybookQueryTopics, periodNoteDecision, previousAssistantBeforeUser, readDaybook, readDaybookVerbose, shouldUseDaybook } from "./lib/daybook.js";
 // 茶话会自己的一天（2026-10-31）：天气与节日不借拾光记，自己查自己记。
@@ -98,6 +98,8 @@ import {
 } from "./lib/memory.js";
 import { dailySpec, isProfileIdentitySafe, profileSpec, runSummary, segmentSpec } from "./lib/summarize.js";
 import { buildWorkfeedText, normalizeWorkEvent, recentWorkActivity } from "./lib/workfeed.js";
+import { SELF_APPEARANCE_FILE, normalizeAppearance, selfAppearancePrompt, selfAppearanceVisionHint } from "./lib/self-appearance.js";
+import { createWorkBusy, noteWorkBusyEnd, noteWorkBusyStart, workBusyDelay, workBusyJustFinished, workBusyLevel, workBusyPrompt } from "./lib/work-busy.js";
 import { addFeed, normalizeFeed } from "./lib/feed.js";
 import {
   addPartnerFeed,
@@ -174,6 +176,7 @@ import {
   newsFetchDue,
   newsQueryFor,
   newsQuotaAvailable,
+  newsShareBubble,
   newsShareLimit,
   newsText,
   newsTopicFor,
@@ -205,6 +208,17 @@ import { normalizeVideoBook, makeVideoCandidate, addVideoCandidate, nextVideoCan
   hasVideoShareLink, selectVideoResults } from "./lib/video-sharing.js";
 import { findPreviousSearchContext, filterRelevantSearchResults, isChatSearchCandidate, isFreshEnough, searchForChat } from "./lib/chat-search.js";
 import { SEARCH_TOOL, SEARCH_TOOL_NAME, TOOL_EMPTY_TEXT, TOOL_UNSAFE_TEXT, formatToolResults, sanitizeToolQuery } from "./lib/search-tool.js";
+import {
+  OPEN_PAGE_TOOL,
+  OPEN_PAGE_TOOL_NAME,
+  SUBMIT_TEST_TOOL,
+  SUBMIT_TEST_TOOL_NAME,
+  createPageTools,
+  firstUrlIn,
+  hasPendingTest,
+  takePendingShot,
+  urlsInText,
+} from "./lib/web-page.js";
 import {
   createSearchSession,
   engineAllowsUndated,
@@ -512,19 +526,61 @@ import {
   listHostImageProviders,
   mimeOfImageBytes,
 } from "./lib/host-image.js";
-import { normalizeImageTier, chatImagePrompt, parseChatImage, pickPhotoShare, pickPhotoOpportunity, pickReasonPhoto, hasImagePromise, photoSharePrompt, streetViewPhotoPrompt, shouldDegradePhotoShare, photoShareBlockers, imageSceneExclusions } from "./lib/chat-image.js";
+import { normalizeImageTier, chatImagePrompt, parseChatImage, pickPhotoShare, pickPhotoOpportunity, pickReasonPhoto, hasImagePromise, photoSharePrompt, streetViewPhotoPrompt, shouldDegradePhotoShare, photoShareBlockers, imageSceneExclusions, registerDevImageTier, IMAGE_TIERS, GLOBAL_IMAGE_LIMITS } from "./lib/chat-image.js";
+// 今日穿搭（2026-11-26）：一天一套，跨天作废；只负责状态与提示词，不另开生图通道。
+import { readTodayLook, shouldShareOutfit, outfitPhotoPrompt, outfitConsistencyHint, apparelContextText } from "./lib/outfit.js";
 import { createImageQuota } from "./lib/image-quota.js";
+// 此刻能拍的具体画面（2026-11-27）：发图窗口与候选拍图。
+import {
+  buildPhotoCandidates,
+  buildProactiveCandidates,
+  formatPhotoCandidates,
+  hasExplicitPhotoAsk,
+  resolvePhotoPick,
+  shouldOfferPhotoWindow,
+} from "./lib/photo-candidates.js";
+// 生图委托（2026-11-27）：这一轮不等图，图在后台拍，好了再单独发一条。
+import {
+  COMMISSION_CAP,
+  commissionCaptionText,
+  commissionOpeningText,
+  commissionStillValid,
+} from "./lib/photo-commission.js";
 import { imageReviewPrompt, parseImageReviewVerdict, shouldRepaintAfterReview } from "./lib/image-review.js";
 import {
   PENDING_SHARE_BACKOFF_MS,
   PENDING_SHARE_CAP,
   PENDING_SHARE_FILL_GAP_MS,
+  PENDING_SHARE_PHOTO_CAP,
+  PENDING_SHARE_STICKER_CAP,
+  PENDING_PHOTO_NUDGE_LINE,
   dropStalePendingShares,
   formatPendingShareCandidates,
+  imageCaptionPrompt,
   pendingSharePrompt,
+  pendingStockNudge,
   pickPendingShareSource,
+  selectPendingShareCandidates,
+  shouldStockOutreach,
   stickerDraftPrompt,
 } from "./lib/pending-shares.js";
+import {
+  CLOSET_OWN_ID,
+  CLOSET_STYLES,
+  closetFirstPrompt,
+  closetIsOwn,
+  closetRedoPrompt,
+  closetStyleOf,
+  closetSummary,
+  normalizeCloset,
+} from "./lib/closet.js";
+import {
+  normalizeUserProfile,
+  parseUserProfileVision,
+  userAppearanceVisionHint,
+  userProfileBrief,
+  userProfileVisionPrompt,
+} from "./lib/user-profile.js";
 import {
   normalizeReferenceUse,
   pickReferenceUseSources,
@@ -632,6 +688,13 @@ function describeError(error) {
 // 默认不启用精简；本地试点赋值在发布时剥离，不扫描伙伴清单扩范围。
 let compactReplyPilotId = "";
 
+// 本机生图测试档位是否挂上（空串就是没挂；公开构建里永远是空串）。
+// 单独留一个变量而不写档位名，是为了公开源码扫描时不出现那个字面量。
+let devImageTierActive = "";
+// 调试入口总开关对外的一个只读影子：公开构建里恒为 false，页面据此隐藏那几个入口。
+// 开关本身只在下面成对的构建标记里赋值，公开构建剥完就只剩这个恒假的影子。
+let devToolsFlag = false;
+
 // __CHAHUAHUI_DEV_ONLY__
 /**
  * 内测入口总开关。
@@ -644,6 +707,7 @@ let compactReplyPilotId = "";
  * 不该暴露给只是装着玩的人（数据与流程上看，它们对普通使用者也毫无意义）。
  */
 const DEV_TOOLS = true;
+devToolsFlag = true;
 // CHF-20261012-01~04：仅本地普通回复试点；设为空字符串即可回旧版。
 compactReplyPilotId = DEV_TOOLS ? "hanako" : "";
 let localDevHooks = null;
@@ -653,6 +717,14 @@ if (DEV_TOOLS && fs.existsSync(new URL("./lib/dev-video-diagnose.js", import.met
 }
 if (DEV_TOOLS && fs.existsSync(new URL("./lib/local-dev.js", import.meta.url))) {
   localDevHooks = await import("./lib/local-dev.js");
+}
+// 本机生图测试档位：数值在本机私有模块里，公开构建没有这个文件和这段调用。
+// 发布前若发现 test 档进了包，按 PUBLISHING.md「红线与坑」拦下（见 AGENTS.md 同名一节）。
+if (DEV_TOOLS && fs.existsSync(new URL("./lib/dev-image-tier.js", import.meta.url))) {
+  try {
+    const { DEV_IMAGE_TIER } = await import("./lib/dev-image-tier.js");
+    if (registerDevImageTier(DEV_IMAGE_TIER)) devImageTierActive = DEV_IMAGE_TIER.id;
+  } catch { /* 私有模块形状不对就当没有这个档位，不影响正常生图 */ }
 }
 // __CHAHUAHUI_DEV_ONLY_END__
 
@@ -667,6 +739,11 @@ export function apply(ctx) {
   try { registerUsageQuery(ctx); }
   catch { ctx.logger?.error?.("[chahuahui] 用量查询工具注册失败，其余功能继续装载"); }
   const diagnostics = createDiagnostics(ctx.dataDir);
+  // 电脑那边手上有没有活（2026-11-28）：宿主每一轮开工与收尾的事件配对推断。
+  // 只存在内存里：重启后回到“手上没事”，比带着一个过期的“忙”强。
+  let workBusy = createWorkBusy();
+  // 本机测试档位真的挂上了才记一条：发布构建里这个变量是空串，不会落这条。
+  if (devImageTierActive) diagnostics({ event: "image.dev-tier.active", tier: devImageTierActive, global: GLOBAL_IMAGE_LIMITS[devImageTierActive] });
   // 宿主账本只记到「茶话会」这一层，伙伴这一维由我们自己补：
   // 每次发模型请求都会报一个 requestId 过来，落到 usage-calls.json。
   setUsageObserver((entry) => {
@@ -693,9 +770,18 @@ export function apply(ctx) {
       fetchImpl: (url, options) => ctx.network.fetch(url, options),
     });
   } catch { /* 街景缓存不可写不影响聊天 */ }
+  // 今日穿搭（2026-11-26）：读今天这套；日期对不上、形状坏了或运行账读不到，都当「今天还没定」。
+  // 这一层不能抛：一件衣服读不出来，不该把整张照片或整条回复卡住。
+  const todayLookOf = (agentId, at = new Date()) => {
+    try { return readTodayLook(store.getProactiveState(agentId)?.todayLook, dayKey(at)); }
+    catch { return null; }
+  };
+
   function imagePartnerView(agentId) {
     return { ok: true, tier: store.getPartnerSettings(agentId).imageTier, globalTier: store.getGlobalSettings().imageTier,
       usage: imageQuota?.usage(agentId) ?? null,
+      // 可用档位由后端给：公开版只有四档，本机开发模式多一个测试档。
+      tiers: [...IMAGE_TIERS],
       ...((imageQuotaError || chatImageServiceError) ? { quotaError: (imageQuotaError || chatImageServiceError).message } : {}),
       reference: imageReferences.view(agentId) };
   }
@@ -1072,6 +1158,11 @@ export function apply(ctx) {
       imageModel,
       imageRatios: HOST_IMAGE_RATIOS,
       imageQualities: HOST_IMAGE_QUALITIES,
+      // 生图档位由后端给：公开版只有四档，本机开发模式会多一个测试档。
+      // 测试档的数值只在本机出现，页面不硬编码它，免得数字跟着源码一起发布。
+      imageTiers: [...IMAGE_TIERS],
+      imageTierLimits: { ...GLOBAL_IMAGE_LIMITS },
+      devTools: devToolsFlag,
       // 搜索增强：Key 不回传页面，只给「存没存」「这个月用了多少次」。
       searchEnhancement: {
         engine: global.searchEnhancement?.engine || "bing",
@@ -1626,7 +1717,7 @@ export function apply(ctx) {
   }
 
   /** 先决定并合成；成功前不往聊天记录里落伙伴消息，避免文字先闪出来。 */
-  async function prepareVoice(agentId, text, { currentTurnId = null, triggerMessageId = null, kind = "reply", hasPhoto = false } = {}) {
+  async function prepareVoice(agentId, text, { currentTurnId = null, triggerMessageId = null, kind = "reply", hasPhoto = false, busy = false } = {}) {
     if (hasPhoto) return { reason: "photo" };
     const globalSettings = store.getGlobalSettings();
     const rawPartnerSettings = store.getPartnerSettings(agentId);
@@ -1655,6 +1746,8 @@ export function apply(ctx) {
       text,
       voicePolicy,
       requested,
+      // 电脑那边还在忙：更容易选语音，长话不用一行行打。
+      busy,
     });
     if (!decision.ok) {
       store.setProactiveState(agentId, nextTextRuntime(runtime));
@@ -2111,7 +2204,7 @@ export function apply(ctx) {
       const stored = readAttachment(id, agentId);
       if (!stored?.data || String(stored.description ?? "").trim()) continue;
       try {
-        const done = await describeImageWithFallback(ref, stored, "");
+        const done = await describeImageWithFallback(ref, stored, "", { appearance: await visionIdentityHint(agentId) });
         if (!done?.note) continue;
         recordAttachmentDescription(id, { ...splitVisionNote(done.note), via: done.via });
         described += 1;
@@ -2137,7 +2230,7 @@ export function apply(ctx) {
         const vision = globalVision();
         const ref = (vision.model && vision.status === "verified") ? vision.model : await chatModelRefOf(agentId);
         if (!ref) return;
-        const described = await describeImageWithFallback(ref, stored, said);
+        const described = await describeImageWithFallback(ref, stored, said, { appearance: await visionIdentityHint(agentId) });
         if (!described?.note) return;
         recordAttachmentDescription(attachmentId, { ...splitVisionNote(described.note), via: described.via });
       } catch (error) {
@@ -2768,6 +2861,117 @@ export function apply(ctx) {
    * 二次检查开着的时候，得先有配好并验过的识图模型。
    * 没有就不画：画出来也没人审，白花一次生图额度。
    */
+  // 「关于我」的存储位置：一份设置 + 一张可选的形象图（2026-11-27）。
+  const userProfileDir = path.join(ctx.dataDir, "v2", "user-profile");
+  // 衣橱：每个风格一张参考图，图存在盘上，账存在设置里。
+  const closetDir = path.join(ctx.dataDir, "v2", "closet");
+  const closetBusy = new Set();
+  // 后台画失败的原因先记着，前端轮询时能看到；下一次开画就清掉。
+  const closetErrors = new Map();
+
+  function closetStatus() {
+    const base = closetSummary(readCloset());
+    // 「用我这身」不是生成出来的：有形象图就能用，没传就不摆这一格。
+    const hasPhoto = Boolean(findUserPhotoFile());
+    const index = base.styles.findIndex((row) => row.id === CLOSET_OWN_ID);
+    if (index >= 0) {
+      if (hasPhoto) base.styles[index] = { ...base.styles[index], ready: true, own: true };
+      else base.styles.splice(index, 1);
+    }
+    if (base.active === CLOSET_OWN_ID && !hasPhoto) base.active = "";
+    return { ...base, generating: [...closetBusy], errors: Object.fromEntries(closetErrors) };
+  }
+
+  function readCloset() {
+    return normalizeCloset(store.getGlobalSettings().closet);
+  }
+
+  function findClosetFile(styleId) {
+    if (!fs.existsSync(closetDir)) return null;
+    const name = fs.readdirSync(closetDir).find((row) => row.startsWith(`${styleId}.`));
+    return name ? path.join(closetDir, name) : null;
+  }
+
+  /** 她传的那张形象图（只存一张）。衣橱拿它定画风，不拿它画人。 */
+  function findUserPhotoFile() {
+    if (!fs.existsSync(userProfileDir)) return null;
+    const name = fs.readdirSync(userProfileDir).find((row) => row.startsWith("photo."));
+    return name ? path.join(userProfileDir, name) : null;
+  }
+
+  function writeClosetFile(styleId, bytes, mimeType) {
+    fs.mkdirSync(closetDir, { recursive: true });
+    // 一个风格只留一张：重做就顶掉旧的，不在盘上越积越多。
+    for (const name of fs.readdirSync(closetDir)) {
+      if (name.startsWith(`${styleId}.`)) { try { fs.unlinkSync(path.join(closetDir, name)); } catch { /* 删不掉不挡事 */ } }
+    }
+    const ext = mimeType === "image/jpeg" ? "jpg" : mimeType === "image/webp" ? "webp" : "png";
+    const target = path.join(closetDir, `${styleId}.${ext}`);
+    fs.writeFileSync(target, bytes);
+    return target;
+  }
+
+  function readUserProfile() {
+    const settings = store.getGlobalSettings();
+    const profile = normalizeUserProfile(settings.userProfile);
+    // 称呼只有一份，就是「聊天显示」里那个 userNameOverride（2026-11-27）。
+    // 这里只把它的值带出来显示，不往 userProfile 里存第二份。
+    profile.nickname = String(settings.userNameOverride ?? "").trim().slice(0, 24);
+    return profile;
+  }
+
+  /**
+   * 读她的形象图，把能看出来的那几项填好。
+   *
+   * 跟审图、备稿写画面描述用的是同一个识图模型，不另找通道。
+   * 没配、没验过、调用失败一律返回 null：那就退回手填，不拦着存图。
+   */
+  async function describeUserPhoto({ bytes, mimeType } = {}) {
+    if (!bytes?.length) return null;
+    const vision = globalVision();
+    const ref = normalizeModelRef(vision.model);
+    if (!ref || vision.status !== "verified") return null;
+    const requestId = `chahuahui_profile_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+    try {
+      const raw = await withModelDeadline(ctx, {
+        requestId, timeoutMs: 30_000, operation: "profile-vision", diagnostics,
+        run: async () => {
+          const response = await ctx.models.stream({
+            requestId, provider: ref.provider, model: ref.model,
+            messages: [{ role: "user", content: [
+              { type: "text", text: userProfileVisionPrompt() },
+              { type: "image", mimeType: mimeType ?? detectImageType(bytes), data: bytes.toString("base64") },
+            ] }],
+            maxTokens: 260, temperature: 0,
+          });
+          return typeof response?.text === "function" ? await response.text() : "";
+        },
+      });
+      let text = "";
+      for (const line of String(raw).split(/\r?\n/u)) {
+        try {
+          const row = JSON.parse(line);
+          if (row.type === "error") throw new Error(row.message || "识图模型调用失败");
+          if (row.type === "text-delta") text += String(row.delta ?? "");
+          if (row.type === "done" && !text && Array.isArray(row.assistant?.content)) {
+            text = row.assistant.content.filter((part) => part?.type === "text").map((part) => part.text).join("");
+          }
+        } catch (error) {
+          if (error instanceof SyntaxError) continue;
+          throw error;
+        }
+      }
+      const patch = parseUserProfileVision(text);
+      diagnostics({ event: "profile.vision.done", filled: Boolean(patch) });
+      return patch;
+    } catch (error) {
+      diagnostics({ event: "profile.vision.failed", error: describeError(error) });
+      return null;
+    } finally {
+      try { await ctx.models.cancel(requestId); } catch { /* 取消失败不影响结果 */ }
+    }
+  }
+
   function imageReviewReady(agentId) {
     const vision = globalVision();
     const ref = normalizeModelRef(vision.model);
@@ -2830,6 +3034,61 @@ export function apply(ctx) {
   }
 
   /**
+   * 给备稿补一句画面描述（2026-11-27）。
+   *
+   * 为什么要有：照片存下来的 description 是来源原文（网页文本），拿它当描述
+   * 等于没说。模型在候选里看到「豆瓣小组」四个字，根本判断不了这张能不能接上话。
+   *
+   * 用同一个已配好的识图模型，只换提示词；没配、没验过、调用失败一律返回空串，
+   * 不另找通道，也不因为少一句描述就把稿子丢掉。
+   */
+  async function describeGeneratedImage(agentId, { bytes, mimeType } = {}) {
+    if (!imageReviewReady(agentId) || !bytes) return "";
+    const vision = globalVision();
+    const ref = normalizeModelRef(vision.model);
+    if (!ref || !ref.provider || !ref.model) return "";
+    const requestId = `chahuahui_caption_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+    try {
+      const raw = await withModelDeadline(ctx, {
+        requestId, timeoutMs: 30_000, operation: "image-caption", diagnostics,
+        run: async () => {
+          const response = await ctx.models.stream({
+            requestId, provider: ref.provider, model: ref.model,
+            messages: [{ role: "user", content: [
+              { type: "text", text: imageCaptionPrompt() },
+              { type: "image", mimeType: mimeType ?? detectImageType(bytes), data: bytes.toString("base64") },
+            ] }],
+            maxTokens: 90, temperature: 0,
+          });
+          return typeof response?.text === "function" ? await response.text() : "";
+        },
+      });
+      let text = "";
+      for (const line of String(raw).split(/\r?\n/u)) {
+        try {
+          const row = JSON.parse(line);
+          if (row.type === "error") throw new Error(row.message || "识图模型调用失败");
+          if (row.type === "text-delta") text += String(row.delta ?? "");
+          if (row.type === "done" && !text && Array.isArray(row.assistant?.content)) {
+            text = row.assistant.content.filter((part) => part?.type === "text").map((part) => part.text).join("");
+          }
+        } catch (error) {
+          if (error instanceof SyntaxError) continue;
+          throw error;
+        }
+      }
+      const caption = String(text).replace(/\s+/g, " ").replace(/^["“”「」]+|["“”「」]+$/g, "").trim().slice(0, 120);
+      diagnostics({ event: "pending-share.caption", agentId, ok: Boolean(caption), chars: caption.length });
+      return caption;
+    } catch (error) {
+      diagnostics({ event: "pending-share.caption.failed", agentId, error: describeError(error) });
+      return "";
+    } finally {
+      try { await ctx.models.cancel(requestId); } catch (error) { diagnostics({ event: "models.cancel.failed", error: describeError(error) }); }
+    }
+  }
+
+  /**
    * 落盘前的二次检查：不合格就最多重画一次，第二张也要审；仍不合格就不落附件。
    *
    * 返回 { bytes, stale }：bytes 为空表示这张不发（文字照发）；
@@ -2861,7 +3120,7 @@ export function apply(ctx) {
     }
     // 独立预占：重画是另一次生成，照原额度记一次。
     let reservation2 = null;
-    try { reservation2 = imageQuota.reserve(agentId); }
+    try { reservation2 = imageQuota.reserve(agentId, "review-repaint"); }
     catch (error) { diagnostics({ event: "image.review.repaint.failed", agentId, error: describeError(error) }); }
     if (!reservation2) return { bytes: null, stale: false };
     let settled2 = false;
@@ -2885,7 +3144,7 @@ export function apply(ctx) {
     }
   }
 
-  async function prepareChatImage(agentId, request, { stillCurrent = () => true, signal = null, street = null, illustration = null, sticker = null, pendingDraft = false } = {}) {
+  async function prepareChatImage(agentId, request, { stillCurrent = () => true, signal = null, street = null, illustration = null, sticker = null, pendingDraft = false, purpose = "chat" } = {}) {
     if (!request) return { attachment: null, fallback: "" };
     if (!stillCurrent() || signal?.aborted) return { attachment: null, stale: true };
     if (!imageQuota?.available(agentId)) return { attachment: null, fallback: "这会儿先不拍，陪你聊会儿。" };
@@ -2904,7 +3163,7 @@ export function apply(ctx) {
     }
     const streetScene = street;
     let reservation;
-    try { reservation = imageQuota.reserve(agentId); }
+    try { reservation = imageQuota.reserve(agentId, purpose); }
     catch (error) {
       imageQuotaError = new Error("生图次数账本无法保存，聊天生图已暂停，请检查数据目录权限和剩余空间后重载应用");
       imageQuota = null;
@@ -2933,7 +3192,9 @@ export function apply(ctx) {
           ...(streetScene ? [streetScene.path] : []),
         ];
       const generationInput = {
-        prompt: sticker || streetScene || illustration ? prefix : [prefix, request.prompt].join("\n"),
+        // 今日穿搭：普通自拍把当天这套缀在后面，同一场上下午画出来的衣服才对得上。
+        prompt: sticker || streetScene || illustration ? prefix : [prefix, request.prompt,
+          request.self ? outfitConsistencyHint(todayLookOf(agentId)) : ""].filter(Boolean).join("\n"),
         referencePaths, provider: choice.provider || undefined, model: choice.model || undefined,
       };
       const stillValid = () => stillCurrent() && !signal?.aborted
@@ -2945,6 +3206,20 @@ export function apply(ctx) {
       // 成功就算一次，即便等待期间旧稿作废或附件写入失败。
       imageQuota.settle(reservation, "success");
       settled = true;
+      // 额度归因（2026-11-26）：哪个用途吃掉这张图，诊断里能直接数出来。
+      diagnostics({ event: "chat.image.used", agentId, purpose });
+      // 今日穿搭落库（2026-11-26）：模型拍穿搭时顺带交的那一套，当天后面所有自拍都读它。
+      // 已经在今天定过的直接覆盖：她说「换一套」时模型下一张自然会带新的。
+      // 写不进去只影响后面的一致性，不能把这张已经画好的图丢了。
+      if (request.outfit) {
+        try {
+          const at = new Date().toISOString();
+          store.setProactiveState(agentId, { todayLook: { date: dayKey(new Date()), look: request.outfit, at, photoAt: at } });
+          diagnostics({ event: "outfit.look.saved", agentId, chars: request.outfit.length });
+        } catch (error) {
+          diagnostics({ event: "outfit.look.save.failed", agentId, error: describeError(error) });
+        }
+      }
       const changed = reference && imageReferences.view(agentId).currentId !== reference.id;
       if (!stillCurrent() || signal?.aborted || changed || store.getGlobalSettings().imageTier === "off" || store.getPartnerSettings(agentId).imageTier === "off") return { attachment: null, stale: true };
       if (streetScene && !fs.existsSync(streetScene.path)) return { attachment: null, stale: true };
@@ -3014,6 +3289,139 @@ export function apply(ctx) {
   }
 
   /**
+   * 生图委托：这一轮不等图，图转到后台去拍。
+   *
+   * 现场生图要十几秒到一分钟，挂在回复回合里等于让那条消息干等；而模型知道要等，
+   * 干脆就不写标记了（实机近两日 60 次机会 59 次没写）。委托制把两件事拆开：
+   * 这一轮照常回话，画面的活登记下来交给后台；拍好了再作为一条新消息送出去。
+   *
+   * 返回值跟 prepareChatImage 同形，好让调用方不用改：没有附件，只有一句先发的话。
+   */
+  async function commissionPhoto(agentId, request, { caption = "", scene = null, meta = null } = {}) {
+    if (!request) return { attachment: null, fallback: "" };
+    // 额度不够就别登记：登记了却拍不成，她那边只会等一张不来的图。
+    if (!imageQuota?.available(agentId)) return { attachment: null, fallback: "这会儿先不拍，陪你聊会儿。" };
+    const rows = store.getPhotoCommissions(agentId);
+    const open = rows.filter((row) => row.status === "pending");
+    if (open.length >= COMMISSION_CAP) {
+      diagnostics({ event: "photo.commission.skipped", agentId, reason: "too-many-open" });
+      return { attachment: null, fallback: "这会儿排队拍不下了，先聊着。" };
+    }
+    let referenceId = "";
+    try { referenceId = imageReferences.view(agentId).currentId ?? ""; } catch { referenceId = ""; }
+    const id = `commission_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+    const row = {
+      id,
+      status: "pending",
+      prompt: String(request.prompt ?? "").slice(0, 4000),
+      self: Boolean(request.self),
+      outfit: request.outfit ?? "",
+      caption: String(caption ?? "").slice(0, 200),
+      referenceId,
+      // 系统定好的画面（真实街景自拍、城市插画、今日穿搭）：后台要照原样重建。
+      scene: scene ? {
+        kind: String(scene.kind ?? ""),
+        ...(scene.street ? { street: scene.street } : {}),
+        ...(scene.illustration ? { illustration: scene.illustration } : {}),
+      } : null,
+      // 由头与分类：图是随后才送到的，但这条消息当初属于哪一类、是哪一场照片，
+      // 得跟着图一起过去，不能因为晚了一步就丢掉。
+      meta: meta && typeof meta === "object" ? {
+        proactiveKind: String(meta.proactiveKind ?? ""),
+        proactiveExpression: String(meta.proactiveExpression ?? ""),
+        ...(meta.photoScene ? { photoScene: meta.photoScene } : {}),
+        ...(meta.streetView ? { streetView: meta.streetView } : {}),
+        ...(meta.cityIllustration ? { cityIllustration: meta.cityIllustration } : {}),
+      } : null,
+      createdAt: new Date().toISOString(),
+    };
+    try { store.savePhotoCommissions(agentId, [...rows, row]); }
+    catch (error) {
+      diagnostics({ event: "photo.commission.save.failed", agentId, error: describeError(error) });
+      return { attachment: null, fallback: "" };
+    }
+    diagnostics({ event: "photo.commission.opened", agentId, id, self: row.self, scene: row.scene?.kind ?? "", hasIllustration: Boolean(row.scene?.illustration), hasStreet: Boolean(row.scene?.street) });
+    // 后台跑，不等它：这一轮的消息不能被一张图拖住。
+    void runPhotoCommission(agentId, id);
+    const promise = hasImagePromise(row.caption);
+    return { attachment: null, fallback: commissionOpeningText({ caption: row.caption, hasPromise: promise }), commission: row };
+  }
+
+  /**
+   * 后台把委托拍完。
+   *
+   * 拍成了就作为一条新消息发出去（她之前那一轮已经说过话了，这张是随后送到的）；
+   * 没拍成不硬凑，也不再补一条解释：她已经知道了，没必要拿失败去打扰。
+   */
+  async function runPhotoCommission(agentId, id) {
+    const rows = store.getPhotoCommissions(agentId);
+    const row = rows.find((entry) => entry.id === id);
+    if (!row || row.status !== "pending") return;
+    const settle = (status, extra = {}) => {
+      try {
+        const current = store.getPhotoCommissions(agentId);
+        store.savePhotoCommissions(agentId, current.map((entry) => (entry.id === id ? { ...entry, status, ...extra } : entry)));
+      } catch (error) {
+        diagnostics({ event: "photo.commission.settle.failed", agentId, id, error: describeError(error) });
+      }
+    };
+    try {
+      const scene = row.scene || null;
+      const prepared = await prepareChatImage(agentId, { prompt: row.prompt, self: row.self, outfit: row.outfit }, {
+        purpose: scene?.kind === "street" ? "street"
+          : scene?.kind === "illustration" ? "illustration"
+            : scene?.kind === "outfit" ? "outfit" : "commission",
+        street: scene?.kind === "street" ? scene.street : null,
+        illustration: scene?.kind === "illustration" ? scene.illustration : null,
+        stillCurrent: () => commissionStillValid(row, {
+          referenceId: imageReferences.view(agentId)?.currentId ?? "",
+          // 全局或伙伴任一档位关掉，这张就不该再拍：档位是她的开关，不是我的。
+          tier: store.getGlobalSettings().imageTier === "off" || store.getPartnerSettings(agentId).imageTier === "off"
+            ? "off" : store.getPartnerSettings(agentId).imageTier,
+        }),
+      });
+      if (!prepared.attachment) {
+        settle("failed");
+        diagnostics({ event: "photo.commission.failed", agentId, id, reason: prepared.fallback || "unavailable" });
+        return;
+      }
+      const promise = hasImagePromise(row.caption);
+      const text = commissionCaptionText({ caption: row.caption, hasPromise: promise });
+      const bubbles = [text, "[图片]"].filter(Boolean);
+      const meta = row.meta || null;
+      const stored = appendPartnerMessage(agentId, {
+        role: "assistant",
+        text,
+        bubbles,
+        attachment: { ...prepared.attachment, description: row.prompt },
+        proactive: true,
+        form: "word",
+        proactiveKind: meta?.proactiveKind || "photo-commission",
+        // 这条一定是照片消息：即便当初没抽中照片机会、她自己要发的，也是照片。
+        proactiveExpression: meta?.proactiveExpression || "photo",
+        ...(meta?.photoScene ? { photoScene: meta.photoScene } : { photoScene: { source: "commission", prompt: row.prompt } }),
+        ...(meta?.streetView ? { streetView: meta.streetView } : {}),
+        ...(meta?.cityIllustration ? { cityIllustration: meta.cityIllustration } : {}),
+      });
+      settle("sent", { attachmentId: prepared.attachment.id });
+      // 街景自拍真的发出去了才记账（委托是在后台送到的，记账也得跟到这里）：
+      // 一天最多一张，不记就等于没有冷却，会连着发。
+      if (scene?.kind === "street" && scene.street) {
+        const st = scene.street;
+        store.setProactiveState(agentId, {
+          streetView: { usedAt: new Date().toISOString(), city: st.city, lifeCityCode: st.lifeCityCode, title: st.scene?.title ?? "", placeEvidence: st.scene?.placeEvidence ?? "" },
+        });
+        diagnostics({ event: "proactive.streetview.sent", agentId, city: st.city, title: st.scene?.title ?? "", license: st.scene?.license ?? "" });
+        streetViewLibrary?.release({ city: st.city, lifeCityCode: st.lifeCityCode, agentId });
+      }
+      diagnostics({ event: "photo.commission.delivered", agentId, id, messageId: stored?.id ?? null });
+    } catch (error) {
+      settle("failed");
+      diagnostics({ event: "photo.commission.failed", agentId, id, error: describeError(error) });
+    }
+  }
+
+  /**
    * 彻底删除一位伙伴时，把他在聊天里发过的图片附件也带走。
    * 附件的属主写在同名 .json 里，按属主扫一遍就行，不用反查聊天记录。
    */
@@ -3036,7 +3444,7 @@ export function apply(ctx) {
     return removed;
   }
 
-  async function describeImage(modelRef, attachment, context = "") {
+  async function describeImage(modelRef, attachment, context = "", { appearance = "" } = {}) {
     const ref = normalizeModelRef(modelRef);
     if (!ref || !attachment?.data) throw new Error("识图模型不可用");
     const requestId = `chahuahui_image_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
@@ -3050,7 +3458,7 @@ export function apply(ctx) {
         timeoutMs: 90_000,
         operation: "vision",
         diagnostics,
-        run: () => describeImageOnce(ref, attachment, requestId, context),
+        run: () => describeImageOnce(ref, attachment, requestId, context, appearance),
       });
     } finally {
       try {
@@ -3068,12 +3476,12 @@ export function apply(ctx) {
    * 先看宿主那条备用通道能不能看图——能看就让它看，总比让 ta 收一张“没能看清”强。
    * 只有备用通道也看不了（模型只吃文字、或者它也挂了），才轮到界面提示。
    */
-  async function describeImageWithFallback(modelRef, attachment, context = "") {
+  async function describeImageWithFallback(modelRef, attachment, context = "", { appearance = "" } = {}) {
     const ref = normalizeModelRef(modelRef);
     if (!ref || !attachment?.data) throw new Error("识图模型不可用");
     let firstError = null;
     try {
-      return { note: await describeImage(ref, attachment, context), via: `${ref.provider}/${ref.model}` };
+      return { note: await describeImage(ref, attachment, context, { appearance }), via: `${ref.provider}/${ref.model}` };
     } catch (error) {
       firstError = error;
     }
@@ -3087,7 +3495,7 @@ export function apply(ctx) {
     diagnostics({ event: "vision.fallback.try", kind });
     let note = "";
     try {
-      note = await describeImageViaUtility(attachment);
+      note = await describeImageViaUtility(attachment, appearance);
     } catch (error) {
       diagnostics({ event: "vision.fallback.failed", kind, error: describeError(error) });
       throw firstError;
@@ -3114,7 +3522,7 @@ export function apply(ctx) {
       const stored = readAttachment(row.attachment.id, agentId);
       if (!stored?.data) continue;
       try {
-        const described = await describeImageWithFallback(vision.model, stored, row.text);
+        const described = await describeImageWithFallback(vision.model, stored, row.text, { appearance: await visionIdentityHint(agentId) });
         if (described.note) {
           store.patchMessage(agentId, row.id, { visionNote: described.note, visionVia: described.via });
           const split = splitVisionNote(described.note);
@@ -3130,11 +3538,11 @@ export function apply(ctx) {
   }
 
   /** 借宿主备用通道识图：它不能指定模型，用的就是目录里宿主当前那个。 */
-  async function describeImageViaUtility(attachment) {
+  async function describeImageViaUtility(attachment, appearance = "") {
     const prepared = await prepareVisionFrames(attachment);
-    const prompt = prepared.animated
+    const prompt = (prepared.animated
       ? `请用简洁中文描述这张动图：以下 ${prepared.parts.length} 张图按时间顺序截取自同一个 GIF。请综合前后变化理解完整动作和梗，再补上主要对象、氛围、可见文字。只输出图片说明。`
-      : "请用简洁中文描述这张图片：主要对象、动作、氛围、可见文字；不确定的内容请标明不确定。只输出图片说明。";
+      : "请用简洁中文描述这张图片：主要对象、动作、氛围、可见文字；不确定的内容请标明不确定。只输出图片说明。") + appearance;
     const requestId = `chahuahui_vision_fallback_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
     try {
       const utility = await withModelDeadline(ctx, {
@@ -3169,7 +3577,7 @@ export function apply(ctx) {
     }
   }
 
-  async function describeImageOnce(ref, attachment, requestId, context = "") {
+  async function describeImageOnce(ref, attachment, requestId, context = "", appearance = "") {
     // 动图先在本地抽帧：只把 GIF 原样丢给模型的话，它解码出来的是静止的一帧，
     // 动作过程和梗全丢。抽成几张按时间顺序排好的 PNG，它才读得出"动起来"是什么。
     const prepared = await prepareVisionFrames(attachment);
@@ -3181,7 +3589,7 @@ export function apply(ctx) {
     const formatLine = "\n按这个格式回答，不要多余的话：\n【标题】十五字以内，能让她一眼认出是哪张图\n【描述】两三句：主要对象、动作、氛围，以及图上看得见的文字（照抄原文，看不清就写看不清）";
     const visionPrompt = (prepared.animated
       ? `请用简洁中文描述这张动图：以下 ${prepared.parts.length} 张图按时间顺序截取自同一个 GIF（原动画共 ${prepared.totalFrames} 帧）。请综合前后变化理解完整动作和梗，不要只描述第一帧。不确定的内容请标明不确定。`
-      : "请用简洁中文描述这张图片。不确定的内容请标明不确定。") + saidLine + formatLine;
+      : "请用简洁中文描述这张图片。不确定的内容请标明不确定。") + appearance + saidLine + formatLine;
     // 预算给“思考 + 描述”合计：思考很重的模型（如 MiniMax M3.1 Flash）会把 500 吃光、正文留空。
     // 拿到空正文就只在同一路把预算翻倍重试一次，不换模型也不换通道。
     const base = prepared.animated ? 3600 : 2400;
@@ -3443,6 +3851,40 @@ export function apply(ctx) {
     diagnostics,
     ttlMs: AVATAR_TTL_MS,
   });
+
+  // ─────────────────── 她自己的样子 ───────────────────
+  //
+  // 2026-11-28：她发了一张给自己做的猫耳帽插画，伙伴只夸衣服、没认出是自己，
+  // 她只好主动问「看出来这个是你了不」。
+  // 根因是材料缺一块：识图没人告诉它本人长什么样，聊天提示词里也只有人设没有长相。
+  // Hana 那边有现成的一份外观摘要（agents/<id>/appearance-summary.json），这里读它。
+  const SELF_APPEARANCE_TTL_MS = 10 * 60 * 1000;
+  const selfAppearanceCache = new Map();
+
+  async function selfAppearanceOf(agentId) {    const id = String(agentId ?? "");
+    if (!id) return "";
+    const hit = selfAppearanceCache.get(id);
+    if (hit && Date.now() - hit.at < SELF_APPEARANCE_TTL_MS) return hit.summary;
+    let summary = "";
+    // 茶话会自己导入的角色没有 Hana 的 agents 目录，读不到就当没有，不报错。
+    if (!store.localPartner(id)) {
+      const file = path.join(agentsRoot, id, SELF_APPEARANCE_FILE);
+      try { summary = normalizeAppearance(await readResourceText(file)); }
+      catch (error) { summary = ""; }
+    }
+    selfAppearanceCache.set(id, { at: Date.now(), summary });
+    return summary;
+  }
+
+  /**
+   * 识图时给模型的身份线索：这个伙伴自己长什么样，加上她（聊天的那个人）长什么样。
+   * 两边都是动漫风少女，只给一边的话，识图分不清画的是谁。
+   */
+  async function visionIdentityHint(agentId) {
+    const selfText = await selfAppearanceOf(agentId);
+    const herProfile = normalizeUserProfile(store.getGlobalSettings().userProfile);
+    return [selfAppearanceVisionHint(selfText), userAppearanceVisionHint(herProfile)].filter(Boolean).join("");
+  }
 
   /** agentId → { at, yuan }：头像那条路上要问「这位是什么缘」，卡个时间下限别每次都去敲宿主。 */
   const YUAN_TTL_MS = 10 * 60 * 1000;
@@ -4552,7 +4994,9 @@ export function apply(ctx) {
       diagnostics({ event: "proactive.photo.skipped", agentId, reason: "image-disabled" });
       photoShare = null;
     }
-    const imagePromptText = chatImagePrompt({ enabled: imageEnabled, hasReference: Boolean(photoReferenceId), tier: store.getPartnerSettings(agentId).imageTier, shareOnly: Boolean(photoShare) });
+    // 今日穿搭（2026-11-26）：当天定过的那套，任何自拍都要穿它，不能同一个白天换两次衣服。
+    const todayLook = todayLookOf(agentId)?.look ?? "";
+    const imagePromptText = chatImagePrompt({ enabled: imageEnabled, hasReference: Boolean(photoReferenceId), tier: store.getPartnerSettings(agentId).imageTier, shareOnly: Boolean(photoShare), todayLook });
     // 旧图候选：主动开口时也能翻自己以前发过的图与收藏，不只生图那一条路。
     const proactiveKeyword = keywordTokens(String([...store.getThread(agentId).messages].reverse().find((row) => row.role === "user")?.text ?? ""));
     const playContext = oldImageContext(agentId, { keyword: proactiveKeyword, learn: false });
@@ -4571,15 +5015,50 @@ export function apply(ctx) {
     // 身份或城市变了：旧稿当场作废，不留在队列里。
     if (pendingShares.length !== store.getPendingShares(agentId).length) store.savePendingShares(agentId, pendingShares);
     const pendingShareIds = new Map(pendingShares.map((row) => [row.attachmentId, row.kind]));
-    const pendingShareText = formatPendingShareCandidates(pendingShares);
+    // 存货主动（2026-11-27）：这一轮是专程来送图的，候选放宽、指令提到最前。
+    const isStockOutreach = reason?.kind === "stock";
+    const stockPick = selectPendingShareCandidates(pendingShares, { keyword: proactiveKeyword, limit: isStockOutreach ? 4 : 3 });
+    const pendingShareText = formatPendingShareCandidates(stockPick.rows);
+    const stockLead = isStockOutreach
+      ? [
+        "【这一轮就为了一张存货】你手上有几张早先备好的图一直没送出去。这一轮是专程来把其中一张给她看的。",
+        "挑最贴她最近状态、或贴得上你们最近那句话的那张，配一句自然的话，用 [旧图:{\"id\":\"img_xxx\",\"as\":\"image\"}] 挂上。",
+        "不要说成刚刚拍的，也不要向她提库存、存货、备稿这类系统词。",
+        "真的一张都对不上，就写普通文字，不用硬发。",
+      ].join("\n")
+      : "";
+    // 存货积压提醒（2026-11-27）：库存不拿出来用，备了也是白备。
+    // 只陈述事实（多少张、最老几天、备不进新的），发不发仍由它自己定。
+    const pendingStockText = pendingStockNudge(pendingShares);
+    if (pendingStockText) diagnostics({ event: "pending-share.stock.nudge", agentId, count: pendingShares.length, full: pendingShares.length >= PENDING_SHARE_CAP });
     // 照片依据真到模型手上：上下文里没有那两行，就把这段最近聊天明写进照片提示词。
     // 街景自拍换一套提示词：这一轮要的是「人在真实的街上拍的这张」。
     const streetView = photoShare?.source === "street" ? photoShare.street ?? null : null;
     const cityIllustration = photoShare?.source === "city-illustration" ? photoShare.illustration ?? null : null;
+    const isOutfitShare = photoShare?.source === "outfit";
+    // 候选画面（2026-11-28）：主动这一轮也让她挑编号，不用现场发明画面。
+    // 系统已经定好画面的那几种（真实街景自拍、城市插画、今日穿搭）：画面不用她写，
+    // 挑一下表示「就这张」就行。
+    const proactivePhotoCandidates = photoShare
+      ? buildProactiveCandidates({
+        streetScene: streetView, illustration: cityIllustration, look: photoShare.look ?? "", todayLook,
+        userText: photoContext?.userText ?? "", assistantText: photoContext?.assistantText ?? "",
+        city: effectiveCityFor(agentId)?.city ?? "", hasReference: Boolean(photoReferenceId), limit: 3,
+        maskNames: [partnerName, USER_NAME].filter(Boolean),
+        // 想你了这类只给能出本人的画面；静物空景跟“想你”配不上。
+        selfOnly: photoShare?.selfOnly === true,
+      })
+      : [];
     const photoShareText = streetView
       ? streetViewPhotoPrompt({ city: streetView.city })
       : cityIllustration ? cityIllustrationPrompt(cityIllustration, { self: Boolean(photoReferenceId) })
-        : photoShare ? photoSharePrompt({ hasReference: Boolean(photoReferenceId), context: photoContextKnown ? null : photoContext, standalone: !photoContext }) : "";
+        // 今日穿搭：这一轮要的是「今天穿的这身」，拍法靠局部和随手拍。
+        : isOutfitShare ? outfitPhotoPrompt({ look: photoShare.look ?? null, hasReference: Boolean(photoReferenceId) })
+          : photoShare ? photoSharePrompt({ hasReference: Boolean(photoReferenceId), context: photoContextKnown ? null : photoContext, standalone: !photoContext, todayLook, candidates: proactivePhotoCandidates }) : "";
+    const lockedCandidateText = (streetView || cityIllustration || isOutfitShare) && proactivePhotoCandidates.length
+      ? formatPhotoCandidates(proactivePhotoCandidates, { locked: true })
+      : "";
+    const photoShareTextFull = [photoShareText, lockedCandidateText].filter(Boolean).join("\n\n");
     if (photoShare) diagnostics({ event: "proactive.photo.context", agentId, inHistory: photoContextKnown, age: photoContext ? Date.now() - Date.parse(photoContext.at ?? "") : null });
     let raw = "";
     try {
@@ -4593,7 +5072,18 @@ export function apply(ctx) {
           globalRef: store.getGlobalSettings().model, agentRef: await agentDefaultModel(agentId) });
         if ((shareableVideo || videoLoginNotice) && (!videoPartnerEnabled(agentId) || threadStamp(agentId) !== videoStamp || focusCompanion.active()
           || (shareableVideo && !videoQuota()))) return { ok: false, reason: "video-stale" };
-        const systemPrompt = withNamePlate([spec.systemPrompt, places, badgeHint, imagePromptText, photoShareText, oldImageText, pendingShareText].filter(Boolean).join("\n\n"), partnerName);
+        // 照片机会抽中了：把“这轮就是发图”放到提示词最前。
+    // 之前只靠中段那段“可以考虑发图”，后面还紧跟着一句“不必硬凑”，
+    // 模型基本都选了省事的那条（2026-11-27 实机：四次机会一次标记都没写）。
+    const photoLead = photoShare
+      ? [
+        "【这一轮你决定给她看点什么】照片机会已经抽中，这一轮可以发一张照片，不是必须。",
+        "照片在后台拍，拍好了会作为另一条消息发到她那儿：你这一轮就开口说话，别假装照片已经到了。",
+        "话里给这张图留个位置：说清你为什么现在想给她看（刚看到什么、正在做什么、忽然想到谁），让图和话是一件事。留不出这个位置，就别发图，只说文字。",
+        "要发图就把标记写出来（挑上面一个编号就写 [生图:{\"pick\":编号}]，或者自己写画面）；定不出来才退回普通文字。",
+      ].join("\n")
+      : "";
+    const systemPrompt = withNamePlate([photoLead, stockLead, spec.systemPrompt, places, badgeHint, imagePromptText, photoShareTextFull, oldImageText, pendingShareText, pendingStockText].filter(Boolean).join("\n\n"), partnerName);
         const generate = async (prompt, userText, maxTokens, options = {}) => (await generateReply(ctx, {
           systemPrompt: prompt,
           messages: options.messages ?? [...proactiveMessages, { role: "user", content: userText }], diagnostics, maxTokens,
@@ -4625,7 +5115,17 @@ export function apply(ctx) {
     const oldImage = parseOldImageProtocol(extractSharedPlay(raw, playContext.book, [], []).text);
     const chatPhoto = parseChatImage(oldImage.text);
     // 旧图与生图撞上时旧图优先：只要出现过旧图标记（哪怕是坏的），这一轮就不生图。
-    const photoRequest = oldImage.status !== "none" ? null : chatPhoto.request;
+    // 她挑的是候选编号：画面由系统按这一轮的候选表补齐；编号对不上就当她没挑。
+    let photoRequest = oldImage.status !== "none" ? null : chatPhoto.request;
+    if (photoRequest?.pick) {
+      const picked = resolvePhotoPick(photoRequest, proactivePhotoCandidates);
+      if (!picked) {
+        diagnostics({ event: "chat.image.pick.invalid", agentId, source: "proactive", pick: photoRequest.pick });
+        photoRequest = null;
+      } else {
+        photoRequest = picked;
+      }
+    }
     diagnostics({ event: "chat.image.parsed", agentId, source: "proactive", status: chatPhoto.status });
     diagnostics({ event: "chat.oldimage.parsed", agentId, source: "proactive", status: oldImage.status });
     // 旧图这一关先过：坏协议、发不出去的旧图，整轮安全收手——
@@ -4745,7 +5245,43 @@ export function apply(ctx) {
         return { ok: false, reason: "clarity-skipped" };
       }
     }
-    const replyText = marker.keyword ? [text, `[表情:${marker.keyword}]`].filter(Boolean).join("\n") : text;
+    // 委托（2026-11-28）：主动发消息也不等图。
+    // 她这一轮先开口（正文里不出现“给你看看”这类空头承诺），照片在后台拍，
+    // 拍好了随后作为另一条消息送到。
+    let commissioned = null;
+    if (photoRequest) {
+      const photoScene = streetView
+        ? { kind: "street", street: { city: streetView.city, lifeCityCode: streetView.lifeCityCode, referenceId: photoReferenceId, path: streetView.path, scene: streetView.scene } }
+        : cityIllustration ? { kind: "illustration", illustration: cityIllustration }
+          : isOutfitShare ? { kind: "outfit" }
+            : null;
+      diagnostics({ event: "proactive.photo.commission.scene", agentId, photoShareSource: String(photoShare?.source ?? ""), hasCityIllustration: Boolean(cityIllustration), hasStreetView: Boolean(streetView), isOutfitShare: Boolean(isOutfitShare) });
+      commissioned = await commissionPhoto(agentId, photoRequest, {
+        caption: String(text ?? "").trim(),
+        // 系统定好的画面（真实街景自拍、城市插画、今日穿搭）原样带过去，后台照它重建。
+        scene: photoScene,
+        // 由头与分类跟着图一起过去：图是随后才送到，但这条当初属于哪一类不能丢。
+        meta: {
+          proactiveKind: kind,
+          proactiveExpression: photoShare ? "photo" : "",
+          photoScene: streetView ? { key: photoShare?.key ?? "", source: "street", city: streetView.city }
+            : cityIllustration ? { key: photoShare?.key ?? "", source: "city-illustration", city: cityIllustration.city }
+              : photoShare ?? null,
+          streetView: streetView ? {
+            city: streetView.city, title: streetView.scene?.title ?? "", author: streetView.scene?.author ?? "",
+            license: streetView.scene?.license ?? "", licenseName: streetView.scene?.licenseName ?? "",
+            licenseUrl: streetView.scene?.licenseUrl ?? "", descriptionUrl: streetView.scene?.descriptionUrl ?? "",
+          } : null,
+          cityIllustration: cityIllustration ? { city: cityIllustration.city, title: cityIllustration.title, url: cityIllustration.url, label: "城市插画" } : null,
+        },
+      });
+    }
+    const commissionedText = commissioned?.commission
+      ? commissionOpeningText({ caption: String(text ?? "").trim(), hasPromise: hasImagePromise(text) })
+      : (photoRequest && hasImagePromise(text) ? String(commissioned?.fallback ?? "") : "");
+    const replyText = marker.keyword
+      ? [commissionedText || text, `[表情:${marker.keyword}]`].filter(Boolean).join("\n")
+      : (commissionedText || text);
     const composed = await composeBubbles(agentId, replyText, {
       maxBubbles: 4,
       history: store.getThread(agentId).messages,
@@ -4776,9 +5312,13 @@ export function apply(ctx) {
     }
     // 新闻的稿子发出去之前再核一遍：配额、伙伴开关、这条是不是还在池子里。
     // 跟视频同一个道理——中间可能已经过了一轮，天也可能已经换了。
-    if (shareableNews?.localKey) {
+    if (shareableNews?.url) {
       if (!text) return { ok: false, reason: "news-empty" };
-      bubbles = [...bubbles.filter(bubble => !/https?:\/\//iu.test(bubble)).slice(0, 3), `出处：${shareableNews.url}`];
+      // 出处一律由系统附：提示词里就说了「链接不用你写」，模型于是不写标题也不写链接。
+      // 原来只有同城发现会附，普通资讯就成了一段没头没尾的吐槽（2026-11-28 实机：
+      // 她只看到一句「这话摆得也太直了」，根本不知道在说哪件事）。
+      const kept = bubbles.filter(bubble => !/https?:\/\//iu.test(bubble)).slice(0, 3);
+      bubbles = [...kept, newsShareBubble(shareableNews)].filter(Boolean);
       if (bubbles.length < 2) return { ok: false, reason: "news-empty" };
     }
     if (shareableNews && (!localNewsCurrent(shareableNews, agentId) || !newsQuota() || !store.getProactiveState(agentId).newsBook
@@ -4829,13 +5369,17 @@ export function apply(ctx) {
     };
     // 先过正文、去重和语义关再花额度。失败不投递空头配文，也不重试原生图请求。
     // 旧图与生图撞上时旧图优先：不真的生图。
-    const preparedImage = await prepareChatImage(agentId, photoRequest, { stillCurrent: photoStillCurrent, street: streetView, illustration: cityIllustration });
+    // 委托模式下这里不再同步等图：图在后台拍，主动消息先发。
+    const preparedImage = commissioned
+      ? { attachment: null, fallback: "", stale: false }
+      : await prepareChatImage(agentId, null, { stillCurrent: photoStillCurrent, street: streetView, illustration: cityIllustration, purpose: streetView ? "street" : cityIllustration ? "illustration" : isOutfitShare ? "outfit" : "proactive" });
     if (preparedImage.stale) return { ok: false, reason: "stale" };
     // 生图没成：已经写好的正文若本身就是完整一段、也没预告这张图，就当普通主动发出去；
     // 说过「给你看看」这类空头承诺的仍旧整条不发（2026-11-23）。
+    // 委托已经登记的除外：她这一轮先开口，图随后自己来。
     const textOnlyAfterImage = Boolean(photoRequest) && !preparedImage.attachment
-      && Boolean(String(text ?? "").trim()) && !hasImagePromise(text);
-    if (photoRequest && !preparedImage.attachment && !textOnlyAfterImage) return { ok: false, reason: "image-unavailable" };
+      && Boolean(String(replyText ?? "").trim()) && !hasImagePromise(replyText);
+    if (photoRequest && !preparedImage.attachment && !textOnlyAfterImage && !commissioned?.commission) return { ok: false, reason: "image-unavailable" };
     if (textOnlyAfterImage) diagnostics({ event: "proactive.photo.text-only", agentId });
     const replyAttachment = preparedImage.attachment ?? oldImagePrepared.attachment ?? null;
     let preparedVoice = await prepareVoice(agentId, text, { kind: "proactive", hasPhoto: Boolean(replyAttachment) });
@@ -6104,6 +6648,17 @@ export function apply(ctx) {
         // 下面的“非兴趣不带兴趣素材”会把素材整条吞掉，结果就是搜回来的东西全白攒了。
         && !video
         && !news;
+      // 存货主动（2026-11-27）：手上有几张照片一直没发出去，就给它一次专门的开口机会。
+      // 以前它只是挂在别的主动消息后面当附注，她不聊相关话题、或主动本来就少，这一块就等于没写。
+      // 条件：照片积压到提醒线、距上次为存货开口至少 12 小时、这一轮本来就能开口。
+      // 发存货不耗生图额度（挂的是早就备好的图），所以这里不查额度。
+      const stockPhotoCount = store.getPendingShares(agentId).filter((row) => row.kind === "photo").length;
+      const stockOutreach = Boolean(reasonEligible)
+        && shouldStockOutreach({
+          photos: stockPhotoCount,
+          lastAt: store.getProactiveState(agentId).stockOutreach?.at ?? null,
+          now: now.getTime(),
+        });
       const reasonPick = (
         // __CHAHUAHUI_DEV_ONLY__
         devForceInterest === agentId
@@ -6117,6 +6672,10 @@ export function apply(ctx) {
         // 非兴趣由头会把种子整条吞掉（非兴趣不带兴趣素材），交错就白算了。
         reasonEligible && mixPlan?.prefer === "interest" && (seed || discovery)
           ? { reason: { kind: "interest" }, candidates: [], basis: null, temperament: null }
+          :
+        // 存货积压了：这轮就专程把那张图送出去，不再抓関係式由头。
+        stockOutreach
+          ? { reason: { kind: "stock" }, candidates: [], basis: null, temperament: null }
           :
         reasonEligible
           ? pickReason({
@@ -6132,6 +6691,10 @@ export function apply(ctx) {
           : { reason: null, candidates: [], basis: null, temperament: null }
       );
       const reason = reasonPick.reason;
+      if (reason?.kind === "stock") {
+        store.setProactiveState(agentId, { stockOutreach: { at: now.toISOString(), photos: stockPhotoCount } });
+        diagnostics({ event: "proactive.stock.selected", agentId, photos: stockPhotoCount });
+      }
       if (reason && reason.kind !== "interest") {
         diagnostics({
           event: "proactive.reason",
@@ -6163,7 +6726,8 @@ export function apply(ctx) {
       // 照片是表达候选，不另造联系动机；只占普通关系式落点，不抢素材或机动消息。
       // 依据看照片专用那份 photoContext：ta 中间主动说过几句，不该把最近那轮面对面聊天抹掉。
       // photoRecent3 / photoSceneUsed / photoEnabled / photoOpportunity 都在上面算过（优先机会要用）。
-      const photoBlocked = !reasonEligible || greetingOnly || Boolean(seed || discovery);
+      // 存货主动这一轮专程发旧图：不要再抽一张新拍的，两个会抢同一个消息位。
+      const photoBlocked = !reasonEligible || greetingOnly || Boolean(seed || discovery) || stockOutreach;
       // 由头照片（2026-11-23）：由头先站住，照片只是这轮的表达方式。
       // 以前照片只认最近那轮面对面聊天，没聊过的日子一张都发不出来；这里只补“由头在、聊天依据不在”这一种。
       // 落点、间隔、日上限、静默时段、额度全在别处；带图后最近三句也算近期发过，不会连着刷。
@@ -6210,8 +6774,21 @@ export function apply(ctx) {
         blocked: photoBlocked,
         recentPhoto: photoRecent3 || photoSceneUsed,
       })) && !photoBlocked && photoSceneKey ? { key: photoSceneKey, source: "scene" } : null;
+      // 「想你了」这类由头只配得上她本人出镜的画面：静物空景替不了人（2026-11-28）。
+      // 没有参考照就出不了本人，这一轮干脆不发图，别让一句想你了后面跟着一瓶花。
+      const onlySelfPhoto = reasonForSend?.kind === "affection";
+      if (photoShare && onlySelfPhoto) {
+        let hasSelfReference = false;
+        try { hasSelfReference = Boolean(imageReferences.current(agentId)?.id); } catch { /* 没参考照就出不了本人 */ }
+        if (!hasSelfReference) {
+          photoShare = null;
+          diagnostics({ event: "proactive.photo.skipped", agentId, reason: "affection-needs-self-no-reference" });
+        } else {
+          photoShare = { ...photoShare, selfOnly: true };
+        }
+      }
       let cityIllustration = null;
-      if (photoShare && partnerCity.illustrations === true) {
+      if (photoShare && partnerCity.illustrations === true && !onlySelfPhoto) {
         const localCity = activeCityDiscovery(agentId);
         let hasReference = false;
         try { hasReference = Boolean(imageReferences.current(agentId)?.id); } catch { /* 没角色参考照就沿用普通照片候选 */ }
@@ -6251,6 +6828,17 @@ export function apply(ctx) {
           } else {
             diagnostics({ event: "proactive.streetview.pending", agentId, city: lifeCity });
           }
+        }
+      }
+      // 今日穿搭抽签（2026-11-26）：街景与城市插画都没占住这一轮、且本来就是普通情景照，
+      // 今天又定过这一套、还没拍过，就把这张换成「今天这身」。确定条件，不再抽签。
+      if (photoShare && photoShare.source === "scene") {
+        let hasOutfitReference = false;
+        try { hasOutfitReference = Boolean(imageReferences.current(agentId)?.id); } catch { /* 没参考照就不走穿搭 */ }
+        const look = todayLookOf(agentId, now);
+        if (shouldShareOutfit({ enabled: photoEnabled, hasReference: hasOutfitReference, sentToday: Boolean(look?.photoAt), look })) {
+          photoShare = { key: photoSceneKey, source: "outfit", look };
+          diagnostics({ event: "proactive.outfit.selected", agentId, tier: settings.imageTier });
         }
       }
       const form = photoShare || publicEvent || todoHere || videoLoginNotice
@@ -6312,7 +6900,13 @@ export function apply(ctx) {
       const stamp = threadStamp(agentId);
       const sent = await withAutonomousLane(agentId, () => withGlobalAutonomousLane(async () => {
         if (hasReplyInFlight(agentId) || threadStamp(agentId) !== stamp) return { ok: false, reason: "reply-in-flight" };
-        const finalGate = autonomousGateNow(agentId, "proactive", { todoReminder: todoHere, freeOfQuota: Boolean(publicEvent) });
+        const finalGate = autonomousGateNow(agentId, "proactive", {
+          todoReminder: todoHere,
+          freeOfQuota: Boolean(publicEvent),
+          // 图片通道（2026-11-27）：存货积压时专程送图，不占主动消息的日上限和间隔。
+          // 它自己的节奏由 shouldStockOutreach 管（照片够、距上次 12 小时）。
+          imageChannel: reasonForSend?.kind === "stock",
+        });
         if (!finalGate.ok) return { ok: false, reason: finalGate.reason, gateBlocked: true };
         // 这一轮到底有没有把那段由头带出去：只有真带了才记「今天说过了」，
         // 否则被 farewell 或夜间例外占掉的那一轮会把待办默默标记为已说过，今天不再来。
@@ -7141,11 +7735,26 @@ export function apply(ctx) {
       cityIllustration: partnerCity.illustrations === true && partnerCity.discoveries === true,
       sourceStates: pendingShareSourceStates(metas, messages) });
     if (list.length !== stored.length) store.savePendingShares(agentId, list);
-    if (list.length >= PENDING_SHARE_CAP) return { prepared: 0, reason: "full" };
+    // 两类分开算库存（2026-11-27）：照片是一次性的，表情可以反复用，不能互相挤名额。
+    const photoCount = list.filter((row) => row.kind === "photo").length;
+    const stickerCount = list.filter((row) => row.kind === "sticker").length;
+    const photoFull = photoCount >= PENDING_SHARE_PHOTO_CAP;
+    const stickerFull = stickerCount >= PENDING_SHARE_STICKER_CAP;
+    if (photoFull && stickerFull) return { prepared: 0, reason: "full" };
     // 审图不可用就不备：没人审的稿不算库存。
     if (global.imageReviewEnabled !== true || !imageReviewReady(agentId)) return { prepared: 0, reason: "no-review" };
     if (!chatImageServiceReady) return { prepared: 0, reason: "image-service-unavailable" };
     if (imageQuota?.available(agentId) !== true) return { prepared: 0, reason: "no-quota" };
+    // 备稿不能把当天的额度吃到见底（2026-11-27）：库存是给聊天和主动出图打底的，
+    // 抢在前头把额度用光，反而让真正该发的那一刻发不出图。至少给当场留一半。
+    const quotaNow = imageQuota?.usage(agentId) ?? null;
+    if (quotaNow) {
+      const globalLeft = quotaNow.globalLimit - quotaNow.globalUsed - quotaNow.globalPending;
+      const partnerLeft = quotaNow.partnerLimit - quotaNow.partnerUsed - quotaNow.partnerPending;
+      const globalFloor = Math.max(2, Math.ceil(quotaNow.globalLimit / 2));
+      const partnerFloor = Math.max(1, Math.ceil(quotaNow.partnerLimit / 2));
+      if (globalLeft < globalFloor || partnerLeft < partnerFloor) return { prepared: 0, reason: "reserve" };
+    }
     const state = store.getProactiveState(agentId);
     const pendingState = state.pendingShares && typeof state.pendingShares === "object" ? state.pendingShares : {};
     const filledAt = Date.parse(String(pendingState.lastFilledAt ?? "") || "") || 0;
@@ -7176,11 +7785,22 @@ export function apply(ctx) {
       ...pickReferenceUseSources({ metas, agentId, hasBytes: (id) => !usedSources.includes(id) && fs.existsSync(attachmentPath(id)) })
         .map((row) => ({ id: row.id, title: row.title, action: row.description, said: "", kind: "attachment", path: attachmentPath(row.id) })),
     ];
-    const stickerCount = list.filter((row) => row.kind === "sticker").length;
-    const photoCount = list.filter((row) => row.kind === "photo").length;
-    const wantSticker = stickerCount <= photoCount && Boolean(referenceId) && stickerCandidates.length > 0;
+    const stickerCountInList = list.filter((row) => row.kind === "sticker").length;
+    const photoCountInList = list.filter((row) => row.kind === "photo").length;
+    // 表情那格满了就只能备照片；照片满了就优先补表情。
+    const wantSticker = !stickerFull && Boolean(referenceId) && stickerCandidates.length > 0
+      && (photoFull || stickerCountInList <= photoCountInList);
     // 没有出处就没有稿：宁可队列空着。
-    if (!wantSticker && !source) return { prepared: 0, reason: "no-source" };
+    // 街景自拍也算一种出处：她自己的照片，背景是她这座城市的真实街景。
+    const streetEntry = !photoFull && referenceId
+      ? (() => {
+        const consent = normalizeStreetViewConsent(partnerCity.streetView);
+        const blockers = lifeCityBlockers({ lifeCity: city, lifeCityStreetView: partnerCity.streetView });
+        if (!consent || blockers.length) return null;
+        return streetViewLibrary?.peek({ city, lifeCityCode: cityCode, agentId }) ?? null;
+      })()
+      : null;
+    if (!wantSticker && !source && !streetEntry) return { prepared: 0, reason: "no-source" };
     const itemId = `pending_${now.getTime().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
     const draftCurrent = () => {
       const current = store.getGlobalSettings();
@@ -7203,6 +7823,7 @@ export function apply(ctx) {
       // 图一只管动作（她发过的那张表情），图二只管当前角色（参考照）。顺序不能反。
       const prepared = await prepareChatImage(agentId, { prompt: stickerDraftPrompt(), self: true }, {
         pendingDraft: true,
+        purpose: "sticker",
         stillCurrent: () => draftCurrent() && stickerSourceStillAllowed(agentId, action),
         sticker: {
           path: action.path, title: action.title,
@@ -7249,12 +7870,60 @@ export function apply(ctx) {
       diagnostics({ event: "pending-share.prepared", agentId, kind: item.kind, sourceKind: item.sourceKind, sourceId: action.id });
       return { prepared: 1, reason: "ok" };
     }
+    // 街景自拍（2026-11-27）：她自己的照片，不是照着新闻画出来的画面。
+    // 存货里最该有这一类：她在自己这座城市的真实街景里拍一张，随时能拿出来发。
+    if (!wantSticker && streetEntry) {
+      const street = {
+        city,
+        lifeCityCode: cityCode,
+        referenceId,
+        path: streetEntry.path,
+        scene: streetEntry.scene,
+      };
+      const prepared = await prepareChatImage(agentId, { prompt: streetViewPhotoPrompt({ city }), self: true }, {
+        pendingDraft: true,
+        purpose: "street",
+        stillCurrent: draftCurrent,
+        street,
+      });
+      if (!prepared.attachment) {
+        store.setProactiveState(agentId, { pendingShares: { ...pendingState, lastFailedAt: now.toISOString() } });
+        diagnostics({ event: "pending-share.failed", agentId, reason: "generate" });
+        return { prepared: 0, reason: "generate-failed" };
+      }
+      const item = {
+        id: itemId,
+        kind: "photo",
+        attachmentId: prepared.attachment.id,
+        title: `${city}·${streetEntry.scene?.title ?? "街景"}`,
+        description: streetViewPhotoPrompt({ city }),
+        visual: await (async () => {
+          try {
+            const bytes = fs.readFileSync(attachmentPath(prepared.attachment.id));
+            return await describeGeneratedImage(agentId, { bytes, mimeType: detectImageType(bytes) });
+          } catch { return ""; }
+        })(),
+        sourceKind: "street",
+        sourceTitle: streetEntry.scene?.title ?? "",
+        sourceUrl: streetEntry.scene?.descriptionUrl ?? "",
+        city,
+        cityCode,
+        referenceId,
+        self: true,
+        createdAt: now.toISOString(),
+      };
+      store.savePendingShares(agentId, [...store.getPendingShares(agentId), item]);
+      store.setProactiveState(agentId, { pendingShares: { ...pendingState, lastFilledAt: now.toISOString() } });
+      diagnostics({ event: "pending-share.prepared", agentId, kind: item.kind, sourceKind: item.sourceKind });
+      return { prepared: 1, reason: "ok" };
+    }
     const self = Boolean(referenceId);
     const illustration = source.sourceKind === "city-illustration"
       ? { city, title: source.title, snippet: source.snippet, url: source.url }
       : null;
     const prepared = await prepareChatImage(agentId, { prompt: pendingSharePrompt({ source, city, self }), self }, {
       pendingDraft: true,
+      purpose: "draft",
       stillCurrent: draftCurrent,
       illustration,
     });
@@ -7269,6 +7938,14 @@ export function apply(ctx) {
       attachmentId: prepared.attachment.id,
       title: source.title,
       description: source.snippet,
+      // 画面描述（2026-11-27）：存一句「这张画的是什么」，候选里才好接上话；
+      // 没配识图、调用失败就给空串，退回用标题，不影响这张稿。
+      visual: await (async () => {
+        try {
+          const bytes = fs.readFileSync(attachmentPath(prepared.attachment.id));
+          return await describeGeneratedImage(agentId, { bytes, mimeType: detectImageType(bytes) });
+        } catch { return ""; }
+      })(),
       sourceKind: source.sourceKind,
       sourceTitle: source.title,
       sourceUrl: source.url,
@@ -7830,6 +8507,8 @@ export function apply(ctx) {
       signal: latestUserSignal(threadMessages),
       silenceRounds: stickerSilenceRounds(threadMessages),
       nudgesToday: nudgeState.count,
+      // 玩起来这一路单独记额度，不然她每损一句就提醒一次。
+      playToday: nudgeState.play,
       userName: USER_NAME,
     });
     const stickerNudgeText = stickerNudge.text;
@@ -7964,6 +8643,24 @@ export function apply(ctx) {
     const webSearchTool = offerSearchTool
       ? createWebSearchTool({ agentId, partnerName: partner?.name ?? agentId })
       : null;
+    // 她贴了链接：给一个「打开看看」的工具（2026-11-28）。
+    // 没有链接时不给，跟搜索工具同一个道理：手里没东西可点，挂个空工具只会招它乱调。
+    // 设置里关掉这一项就一律不给：这是给别人留的尾巴，不是我自己说了算。
+    const linkOpenEnabled = store.getGlobalSettings().linkOpenEnabled !== false;
+    const pageTools = linkOpenEnabled && (firstUrlIn(String(latestUser?.text ?? "")) || hasPendingTest(agentId))
+      ? createPageTools({
+        agentId,
+        fetcher: typeof ctx.network?.fetch === "function" ? ctx.network.fetch.bind(ctx.network) : null,
+        // 临时档要落在 App 自己能写的目录：App 进程的写权限只到自己那份 app-data。
+        profileRoot: path.join(ctx.dataDir, "page-profile"),
+        onEvent: (row) => diagnostics(row),
+        // 只能开她真发过的链接。窗口里往前数几条，把她贴过的地址集齐。
+        allowedUrls: windowed
+          .filter((row) => row?.role === "user" && !row.recalled)
+          .slice(-8)
+          .flatMap((row) => urlsInText(row.text)),
+      })
+      : null;
     // 手里有还没讲过的发现时，普通聊天也允许 ta 自然带出来。
     // 只有“这轮压根没拿到外部材料”时才给：有新料还拿旧料凑，反而像没在听。
     const heldAt = new Date();
@@ -8018,17 +8715,72 @@ export function apply(ctx) {
     if (imageEnabled) {
       try { hasImageReference = Boolean(imageReferences.current(agentId)); } catch { /* 坏参考照不能变成陌生脸 */ }
     }
-    const imagePromptText = chatImagePrompt({ enabled: imageEnabled, hasReference: hasImageReference, tier: store.getPartnerSettings(agentId).imageTier });
+    // 发图窗口（2026-11-27）：只在话题真该有图的那几轮，才给她发图的机会。
+    // 每轮都问她同一道题，她很快会学会敷衍；判断集中起来，她反而想得起来。
+    const partnerImageTier = store.getPartnerSettings(agentId).imageTier;
+    const lastAssistantText = String([...threadMessages].reverse()
+      .find((row) => row?.role === "assistant" && !row.recalled)?.text ?? "");
+    const recentPhotoSent = [...threadMessages].reverse().slice(0, 4)
+      .some((row) => row?.attachment?.id && !row.recalled);
+    const photoWindowOpen = shouldOfferPhotoWindow({
+      enabled: imageEnabled,
+      userText: String(latestUser?.text ?? ""),
+      assistantText: lastAssistantText,
+      tier: partnerImageTier,
+      recentPhoto: recentPhotoSent,
+      explicitAsk: hasExplicitPhotoAsk(latestUser?.text),
+    });
+    // 候选画面：把「此刻真能拍的」摆好，她只挑编号，不必现场发明画面。
+    const photoCandidates = photoWindowOpen
+      ? buildPhotoCandidates({
+        userText: String(latestUser?.text ?? ""),
+        assistantText: lastAssistantText,
+        todayLook: todayLookOf(agentId)?.look ?? "",
+        hasReference: hasImageReference,
+        limit: 3,
+        // “小花”里的“花”会被当成她手边真有一朵花，配出一张跟话题无关的图。
+        maskNames: [partner?.name ?? agentId, USER_NAME].filter(Boolean),
+      })
+      : [];
+    diagnostics({ event: "chat.image.window", agentId, open: photoWindowOpen, candidates: photoCandidates.length });
+    const imagePromptText = chatImagePrompt({
+      enabled: imageEnabled, hasReference: hasImageReference, tier: partnerImageTier,
+      todayLook: todayLookOf(agentId)?.look ?? "", candidates: photoCandidates, windowOpen: photoWindowOpen,
+    });
     // 旧图候选：这位伙伴手边的旧图与收藏，只给一小把，不把整个图库塞进去。
     const oldImageKeyword = keywordTokens(String(threadMessages.find((row) => row.id === replyTargetId)?.text ?? ""));
     const playContext = oldImageContext(agentId, { keyword: oldImageKeyword });
     const oldImageText = playContext.text;
+    // 备稿存货（2026-11-27）：聊天里也能拿出来用。以前只有主动轮次能取，
+    // 一天就那么几条主动，库存根本清不掉。
+    // 只给这一轮用得上的：命中当前这句话的优先，一条都不命中就只给最老一张。
+    const chatPendingShares = store.getPendingShares(agentId);
+    const chatStockText = pendingStockNudge(chatPendingShares);
+    const chatPendingPick = selectPendingShareCandidates(chatPendingShares, { keyword: oldImageKeyword, limit: 2 });
+    const chatPendingText = [formatPendingShareCandidates(chatPendingPick.rows), chatStockText].filter(Boolean).join("\n\n");
+    if (chatStockText) diagnostics({ event: "pending-share.stock.reply", agentId, count: chatPendingShares.length, matched: chatPendingPick.matched });
+    // 轮换：这一轮露过面的挪到队尾，下次就轮到别的。不另存时间戳，顺序就是账。
+    if (chatPendingPick.rows.length) {
+      const pickedIds = new Set(chatPendingPick.rows.map((row) => row.id));
+      const alreadyTail = chatPendingShares.slice(-chatPendingPick.rows.length).every((row) => pickedIds.has(row.id));
+      if (!alreadyTail) {
+        store.savePendingShares(agentId, [
+          ...chatPendingShares.filter((row) => !pickedIds.has(row.id)),
+          ...chatPendingShares.filter((row) => pickedIds.has(row.id)),
+        ]);
+      }
+    }
     // 气泡：两边各穿什么、她最近换没换。聊天里也让它知道，不然她问「你看我换了没」会答得很木。
     const chatHerSkin = syncHerSkin(agentId);
+    // 电脑那边手上还有活吗（2026-11-28）：同一个人两条线，忙的时候这边话短、长话改语音。
+    const busyLevel = workBusyLevel(workBusy);
+    if (busyLevel !== "idle") diagnostics({ event: "work.busy.reply", agentId, level: busyLevel });
     const systemPromptBase = buildSystemPrompt({
       ruleProfile: agentId === compactReplyPilotId ? "compact-v1" : "legacy",
       partnerId: agentId,
       partnerName: partner?.name ?? agentId,
+      // 你自己长什么样：她给你做的图，认得出那是你。
+      selfAppearanceText: selfAppearancePrompt(await selfAppearanceOf(agentId)),
       // 聊天这一头开名字兜底：分享版里“没写过人设”的伙伴很常见，
       // 宁可提示词里只有名字，也不能让 ta 光着上场、顺手捡上下文里别人的名字。
       personaText: renderPersona(persona, { partnerName: partner?.name ?? agentId, userName: USER_NAME, nameFallback: true }),
@@ -8055,6 +8807,8 @@ export function apply(ctx) {
         plan: null,
         herName: USER_NAME,
       }),
+      // 今日穿搭（2026-11-26）：让她知道自己今天穿着什么，被人评价时接得住。
+      apparelText: apparelContextText(todayLookOf(agentId)?.look, USER_NAME),
       searchText: chatSearch.context,
       // 她这一轮递了一个视频过来：材料摆在她那句话旁边。
       videoText,
@@ -8062,6 +8816,8 @@ export function apply(ctx) {
       // 让它能自己发起一次（以前它只有张嘴的份儿）。
       // 后台已经拿到材料的那一轮不给：一份材料够了，别两边各搜一次。
       searchToolText: chatSearch.context ? "" : searchToolText(agentId === compactReplyPilotId ? "compact-v1" : "legacy"),
+      // 链接工具真给了才讲纪律：没给却说“你会开链接”也是骗人。
+      pageToolText: pageTools ? PAGE_TOOL_TEXT : "",
       discoveryText: heldDiscovery ? heldDiscoveryText(heldDiscovery) : "",
       userRhythmText: rhythmText,
       // 徽章那段每轮重算：它得告诉 ta「你现在戴着什么」，静态块做不到。
@@ -8078,18 +8834,22 @@ export function apply(ctx) {
       teaseText: teaseTextFor(agentId, knowing),
       // 她玩过的那几手：给样本不给台词。空池就不给，不占字数。
       memeText: memeTextFor(agentId),
+      // 电脑那边手上还有活：话短、别展开、长话改语音、偶尔一处笔误再补一条。
+      // 刚忙完那一下也要给一句收尾，否则前面那些短回复会被读成冷淡。
+      workBusyText: workBusyPrompt(busyLevel, { justFinished: workBusyJustFinished(workBusy) }),
       userName: USER_NAME,
     });
-    const systemPrompt = [systemPromptBase, oldImageText].filter(Boolean).join("\n\n");
+    const systemPrompt = [systemPromptBase, userProfileBrief(readUserProfile()), oldImageText, chatPendingText].filter(Boolean).join("\n\n");
     // 只记体积和档位，不记私聊原文；字符数不是实际 token 用量。
     diagnostics({ event: "reply.prompt.profile", agentId, profile: agentId === compactReplyPilotId ? "compact-v1" : "legacy", systemChars: systemPrompt.length });
     // 只记「提醒了没、为什么提醒」，提醒后有没有真动，看 sticker.reply 那条的 marker/sent。
     if (stickerNudge.kind) {
       const today = new Date();
       diagnostics({ event: "sticker.nudge", agentId, kind: stickerNudge.kind, silenceRounds: stickerSilenceRounds(threadMessages) });
-      // 沉默兜底一天只提一次；信号触发不记账，它跟着她给的时机走，不设额度。
-      if (stickerNudge.kind === "silence") {
-        store.setPartnerSettings(agentId, { stickerNudge: bumpNudgeState(nudgeState, dayKey(today)) });
+      // 沉默兜底一天两次、玩起来的时机一天两次，各记各的账；
+      // 她递图、笑完落地这两路跟着她给的时机走，不记账也不设额度。
+      if (stickerNudge.kind === "silence" || stickerNudge.kind === "play") {
+        store.setPartnerSettings(agentId, { stickerNudge: bumpNudgeState(nudgeState, dayKey(today), stickerNudge.kind) });
       }
     }
     // 表情包进上下文不能只剩"[表情]"两个字：从本地翻出标签，把"她发的是哪张"说成人话。
@@ -8133,6 +8893,7 @@ export function apply(ctx) {
     const readVideoTool = createReadVideoTool({ agentId, signal });
     const chatTools = [];
     if (offerSearchTool) chatTools.push(SEARCH_TOOL);
+    if (pageTools) chatTools.push(OPEN_PAGE_TOOL, SUBMIT_TEST_TOOL);
     if (videoShelf.length) chatTools.push(READ_VIDEO_TOOL);
     // 翻旧图的工具只在「她真的发过图」或「这位伙伴手边还收着图」时才给：
     // 一张都没发过时挂个空工具，只会招 ta 乱调。消息滚出聊天记录后只剩收藏，
@@ -8147,6 +8908,8 @@ export function apply(ctx) {
         if (payload?.name === READ_VIDEO_TOOL_NAME) return readVideoTool(payload);
         if (payload?.name === IMAGE_TOOL_NAME && findImageTool) return findImageTool(payload);
         if (payload?.name === SEARCH_TOOL_NAME && webSearchTool) return webSearchTool(payload);
+        if (payload?.name === OPEN_PAGE_TOOL_NAME && pageTools) return pageTools.openPage(payload);
+        if (payload?.name === SUBMIT_TEST_TOOL_NAME && pageTools) return pageTools.submitTest(payload);
         return { isError: true, text: "这个工具不存在。就用手上已有的东西说话。" };
       }
       : null;
@@ -8320,10 +9083,26 @@ export function apply(ctx) {
     }
     // 同一轮里旧图与生图撞上：旧图优先，不真的生图（生图要花钱，也不能两张图一起发）。
     // 只要出现过旧图标记（哪怕是坏的），这一轮就不生图。
-    const photoRequest = oldImage.status !== "none" ? null : chatPhoto.request;
-    const preparedImage = await prepareChatImage(agentId, photoRequest, {
-      signal, stillCurrent: () => (!isCurrent || isCurrent()) && targetStillLive() && !superseded()?.superseded,
-    });
+    let photoRequest = oldImage.status !== "none" ? null : chatPhoto.request;
+    // 她挑的是候选编号：画面由系统按这一轮的候选表补齐。
+    // 编号对不上就当她没挑——这一轮不出图，也不糊一个假画面上去。
+    if (photoRequest?.pick) {
+      const picked = resolvePhotoPick(photoRequest, photoCandidates);
+      if (!picked) {
+        diagnostics({ event: "chat.image.pick.invalid", agentId, pick: photoRequest.pick });
+        photoRequest = null;
+      } else {
+        photoRequest = picked;
+      }
+    }
+    // 生图不在这一轮等：登记成委托，图转到后台去拍，拍好了再单独发一条。
+    // 这一轮只回话，所以这条消息不会因为一张图干等一两分钟。
+    const preparedImage = photoRequest
+      ? await commissionPhoto(agentId, photoRequest, { caption: cleanedText })
+      : await prepareChatImage(agentId, null, {
+        purpose: "chat",
+        signal, stillCurrent: () => (!isCurrent || isCurrent()) && targetStillLive() && !superseded()?.superseded,
+      });
     if (preparedImage.stale) return { ok: false, reason: "stale", generationMs: Date.now() - startedAt };
     if (preparedImage.fallback) cleanedText = preparedImage.fallback;
     const replyText = marker.keyword && !preparedImage.fallback
@@ -8358,7 +9137,21 @@ export function apply(ctx) {
         touchAttachment(oldImagePrepared.meta);
       }
     }
-    const replyAttachment = preparedImage.attachment ?? oldImagePrepared.attachment ?? null;
+    // 刚做完测试：把那张结果图挂到这条回复上（2026-11-28）。
+    // 只看一眼、取一次：不能拿上一轮那张图反复发。
+    let testShotAttachment = null;
+    if (!preparedImage.attachment && !oldImagePrepared.attachment) {
+      const shot = takePendingShot(agentId);
+      if (shot) {
+        try {
+          testShotAttachment = saveAttachment({ name: "测试结果.png", mimeType: "image/png", data: shot.base64, agentId });
+          diagnostics({ event: "chat.test.shot", agentId, bytes: testShotAttachment.size });
+        } catch (error) {
+          diagnostics({ event: "chat.test.shot.failed", agentId, error: describeError(error) });
+        }
+      }
+    }
+    const replyAttachment = preparedImage.attachment ?? oldImagePrepared.attachment ?? testShotAttachment ?? null;
     if (bubbles.length === 0 && !replyAttachment) {
       const staleEmpty = supersededResult("empty");
       if (staleEmpty) return staleEmpty;
@@ -8392,11 +9185,19 @@ export function apply(ctx) {
     }
 
     if (isCurrent && !isCurrent()) return { ok: false, reason: "stale", generationMs };
+    // 忙的时候这条要拖一会儿才发：像抽空摸一下手机，回完就回去看。
+    // 拖在路上而不是生成前：她那边看到的是“正在输入”多等一会儿，不是转圈半天才开始。
+    const busyDelay = workBusyDelay(workBusyLevel(workBusy));
+    if (busyDelay > 0) {
+      await new Promise((resolve) => setTimeout(resolve, busyDelay));
+      if (isCurrent && !isCurrent()) return { ok: false, reason: "stale", generationMs };
+    }
     let preparedVoice = await prepareVoice(agentId, cleanedText, {
       hasPhoto: Boolean(replyAttachment),
       kind: "reply",
       currentTurnId: currentMessageId || replyTargetId || repliedTo || "",
       triggerMessageId: replyTargetId,
+      busy: workBusyLevel(workBusy) !== "idle",
     });
     if (preparedVoice?.reason === "cancelled") return { ok: false, reason: "stale", generationMs };
     if (preparedVoice?.reason === "stale") {
@@ -8689,7 +9490,7 @@ export function apply(ctx) {
     });
   }
 
-  function autonomousGateNow(agentId, kind = "proactive", { ignoreSleep = false, todoReminder = false, freeOfQuota = false } = {}) {
+  function autonomousGateNow(agentId, kind = "proactive", { ignoreSleep = false, todoReminder = false, freeOfQuota = false, imageChannel = false } = {}) {
     if (focusCompanion.active()) return { ok: false, reason: 'focus', now: new Date() };
     const now = new Date();
     const settings = store.getPartnerSettings(agentId);
@@ -8706,6 +9507,7 @@ export function apply(ctx) {
         ignoreSleep,
         todoReminder,
         freeOfQuota,
+        imageChannel,
       }),
       contactPolicy,
       now,
@@ -11030,7 +11832,7 @@ export function apply(ctx) {
               text: visionUnavailableNotice("unknown", (await listPartners().catch(() => [])).find((row) => row.id === agentId)?.name ?? "") };
           } else {
             try {
-              const described = await describeImageWithFallback(vision.model, attachment, text);
+              const described = await describeImageWithFallback(vision.model, attachment, text, { appearance: await visionIdentityHint(agentId) });
               visionNote = described.note;
               visionVia = described.via;
               // 标题 + 描述绑到附件上：往后靠时间和内容找图靠的就是这两样。
@@ -12411,6 +13213,188 @@ export function apply(ctx) {
 
       // 聊天里的一张图收进表情包：装了表情包就递过去（它自己会认图），顺手在茶话会留一张；
       // 没装 / 没启用 / 递不过去就只留茶话会这边，不打扰她。
+      // ── 关于我（2026-11-27）：她自己的那份最小设定 ──
+      // 全局一份，所有伙伴共用：她是同一个人。照片单独存，不进设置本体。
+      app.get("/profile", (c) => c.json({ ok: true, profile: readUserProfile() }));
+      app.post("/profile", async (c) => {
+        try {
+          const body = await c.req.json();
+          const current = readUserProfile();
+          const patch = body?.profile && typeof body.profile === "object" ? body.profile : body;
+          const next = normalizeUserProfile({ ...current, ...(patch ?? {}) });
+          // 照片只能走 /profile/photo，不跟着这次提交被覆盖掉。
+          next.photo = current.photo;
+          next.photoAt = current.photoAt;
+          next.updatedAt = new Date().toISOString();
+          // 称呼不在这里存第二份：它写回 userNameOverride，跟「聊天显示」那个是同一个。
+          next.nickname = "";
+          const settingsPatch = { userProfile: next };
+          if (typeof patch?.nickname === "string") settingsPatch.userNameOverride = patch.nickname.trim().slice(0, 24);
+          store.setGlobalSettings(settingsPatch);
+          return c.json({ ok: true, profile: readUserProfile() });
+        } catch (cause) { return error(c, cause); }
+      });
+      // 传一张她的形象图：存下来，顺带让识图模型把能看出来的那几项填好。
+      // 填好的东西只是建议，她改不改以她最后保存的为准。
+      app.post("/profile/photo", async (c) => {
+        try {
+          const body = await c.req.json();
+          const data = body?.image?.data;
+          if (typeof data !== "string" || !data) throw new Error("没有收到图片");
+          const raw = data.replace(/^data:image\/(?:png|jpeg|jpg|gif|webp);base64,/u, "");
+          if (!raw || raw.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/u.test(raw)) throw new Error("图片数据格式不正确");
+          const bytes = Buffer.from(raw, "base64");
+          if (!bytes.length) throw new Error("图片是空的");
+          if (bytes.length > 10 * 1024 * 1024) throw new Error("图片太大了，单张上限 10MB");
+          const mimeType = detectImageType(bytes);
+          const ext = mimeType === "image/png" ? "png" : mimeType === "image/webp" ? "webp" : mimeType === "image/gif" ? "gif" : "jpg";
+          fs.mkdirSync(userProfileDir, { recursive: true });
+          // 只留一张：换了新图，旧的当场作废，不会在盘上越积越多。
+          for (const name of fs.readdirSync(userProfileDir)) {
+            if (name.startsWith("photo.") && name !== `photo.${ext}`) {
+              try { fs.unlinkSync(path.join(userProfileDir, name)); } catch { /* 删不掉不挡事 */ }
+            }
+          }
+          fs.writeFileSync(path.join(userProfileDir, `photo.${ext}`), bytes);
+          const profile = normalizeUserProfile({
+            ...readUserProfile(),
+            photo: true,
+            photoAt: new Date().toISOString(),
+            updatedAt: new Date().toISOString(),
+          });
+          store.setGlobalSettings({ userProfile: profile });
+          const patch = await describeUserPhoto({ bytes, mimeType });
+          diagnostics({ event: "profile.photo.saved", bytes: bytes.length, vision: Boolean(patch) });
+          return c.json({ ok: true, profile, patch });
+        } catch (cause) { return error(c, cause); }
+      });
+      // 取回那张图：只读本地这一张，不列目录、不外链。
+      app.get("/profile/photo", (c) => {
+        try {
+          const name = fs.existsSync(userProfileDir)
+            ? fs.readdirSync(userProfileDir).find((row) => row.startsWith("photo."))
+            : null;
+          if (!name) return c.json({ ok: false, error: { message: "还没有图" } }, 404);
+          const ext = path.extname(name).slice(1).toLowerCase();
+          const mime = ext === "png" ? "image/png" : ext === "webp" ? "image/webp" : ext === "gif" ? "image/gif" : "image/jpeg";
+          return c.body(fs.readFileSync(path.join(userProfileDir, name)), 200, { "content-type": mime, "cache-control": "no-store" });
+        } catch (cause) { return error(c, cause); }
+      });
+      app.delete("/profile/photo", (c) => {
+        try {
+          if (fs.existsSync(userProfileDir)) {
+            for (const name of fs.readdirSync(userProfileDir)) {
+              if (name.startsWith("photo.")) { try { fs.unlinkSync(path.join(userProfileDir, name)); } catch { /* 同上 */ } }
+            }
+          }
+          const profile = normalizeUserProfile({ ...readUserProfile(), photo: false, photoAt: "", updatedAt: new Date().toISOString() });
+          store.setGlobalSettings({ userProfile: profile });
+          return c.json({ ok: true, profile });
+        } catch (cause) { return error(c, cause); }
+      });
+
+      // ── 她的衣橱（2026-11-27）──
+      // 九档风格，每套一张参考图。图是锚，文字只是第一版的配方。
+      app.get("/closet", (c) => c.json({ ok: true, closet: closetStatus() }));
+      app.get("/closet/:styleId/image", (c) => {
+        try {
+          const style = closetStyleOf(c.req.param("styleId"));
+          if (!style) return c.json({ ok: false, error: { message: "没有这个风格" } }, 404);
+          const file = findClosetFile(style.id);
+          if (!file) return c.json({ ok: false, error: { message: "这套还没定下来" } }, 404);
+          const ext = path.extname(file).slice(1).toLowerCase();
+          const mime = ext === "jpg" ? "image/jpeg" : ext === "webp" ? "image/webp" : "image/png";
+          return c.body(fs.readFileSync(file), 200, { "content-type": mime, "cache-control": "no-store" });
+        } catch (cause) { return error(c, cause); }
+      });
+      // 第一次生成：只画衣服、不画人。重做：带旧图当参考，只改她点名的那一处。
+      app.post("/closet/:styleId/generate", async (c) => {
+        const style = closetStyleOf(c.req.param("styleId"));
+        if (!style) return c.json({ ok: false, error: { message: "没有这个风格" } }, 404);
+        // 这一格用的是现成的图，没有东西可画。
+        if (closetIsOwn(style.id)) return c.json({ ok: false, error: { message: "这一格用的是你现成的图，不用生成" } }, 400);
+        if (closetBusy.has(style.id)) return c.json({ ok: false, error: { message: "这套还在画，别急着点" } }, 409);
+        const body = await c.req.json().catch(() => ({}));
+        const change = String(body?.change ?? "").trim().slice(0, 200);
+        closetBusy.add(style.id);
+        closetErrors.delete(style.id);
+        // 生图动辄一分钟，宿主那条路由等不了那么久——超时只会回一个 Internal Server Error，
+        // 图其实在后台画完了（2026-11-27 实机碰上过）。所以这里立刻放手，前端轮询看结果。
+        void (async () => {
+          try {
+            const current = readCloset();
+            const ready = current.styles[style.id]?.image === true;
+            const old = ready ? findClosetFile(style.id) : null;
+            const gender = readUserProfile().gender;
+            // 传了形象图就让它定画风：否则衣橱里是照片风，往后跟二次元的她拼不到一起。
+            // 它只进参考图，提示词里写死了“只学画风、不画图里那个人”。
+            const photoFile = findUserPhotoFile();
+            const styleRef = Boolean(photoFile);
+            // 第一次也能带她自己写的要求：不写才全靠这一档的配方。
+            const prompt = ready
+              ? closetRedoPrompt(style.id, { change, gender, styleRef })
+              : closetFirstPrompt(style.id, { gender, wish: change, styleRef });
+            const choice = normalizeImageModelPatch(store.getGlobalSettings().imageModel);
+            const result = await generateViaHost(ctx, {
+              prompt,
+              referencePaths: [...(old ? [old] : []), ...(photoFile ? [photoFile] : [])],
+              ratio: "1:1",
+              quality: "auto",
+              provider: choice.provider || undefined,
+              model: choice.model || undefined,
+            });
+            const mimeType = mimeOfImageBytes(result.bytes);
+            writeClosetFile(style.id, result.bytes, mimeType);
+            const next = normalizeCloset({
+              ...current,
+              active: current.active || style.id,
+              styles: {
+                ...current.styles,
+                [style.id]: { image: true, prompt: prompt.slice(0, 400), at: new Date().toISOString() },
+              },
+            });
+            store.setGlobalSettings({ closet: next });
+            diagnostics({ event: "closet.generated", style: style.id, first: !ready, bytes: result.bytes.length });
+          } catch (cause) {
+            closetErrors.set(style.id, String(cause?.message ?? cause).slice(0, 200));
+            diagnostics({ event: "closet.generate.failed", style: style.id, error: describeError(cause) });
+          } finally { closetBusy.delete(style.id); }
+        })();
+        return c.json({ ok: true, pending: true, closet: closetStatus() }, 202);
+      });
+      app.post("/closet/active", async (c) => {
+        try {
+          const body = await c.req.json().catch(() => ({}));
+          const style = closetStyleOf(body?.styleId);
+          const current = readCloset();
+          // 生成过的风格，或者「用我这身」且确实传了图，才能当今天穿
+          const usable = style && (closetIsOwn(style.id)
+            ? Boolean(findUserPhotoFile())
+            : current.styles[style.id]?.image === true);
+          if (!style || !usable) {
+            return c.json({ ok: false, error: { message: "这套还没定下来，先生成一张" } }, 400);
+          }
+          const next = normalizeCloset({ ...current, active: style.id });
+          store.setGlobalSettings({ closet: next });
+          return c.json({ ok: true, closet: closetStatus() });
+        } catch (cause) { return error(c, cause); }
+      });
+      app.delete("/closet/:styleId", (c) => {
+        try {
+          const style = closetStyleOf(c.req.param("styleId"));
+          if (!style) return c.json({ ok: false, error: { message: "没有这个风格" } }, 404);
+          if (closetIsOwn(style.id)) return c.json({ ok: false, error: { message: "这一格用的是你那张图，要删改去上面那张形象图" } }, 400);
+          const current = readCloset();
+          const styles = { ...current.styles };
+          delete styles[style.id];
+          const next = normalizeCloset({ ...current, active: current.active === style.id ? "" : current.active, styles });
+          store.setGlobalSettings({ closet: next });
+          const file = findClosetFile(style.id);
+          if (file) { try { fs.unlinkSync(file); } catch { /* 删不掉不挡事 */ } }
+          return c.json({ ok: true, closet: closetStatus() });
+        } catch (cause) { return error(c, cause); }
+      });
+
       app.post("/library/collect-sticker", async (c) => {
         try {
           const body = await c.req.json();
@@ -13638,6 +14622,8 @@ export function apply(ctx) {
       (event, sessionPath) => {
         const type = String(event?.type ?? "");
         if (type === "turn_start") {
+          // 电脑那边开工了：这条与下面的 message_end 配对，就是“此刻手上有没有活”。
+          workBusy = noteWorkBusyStart(workBusy, { sessionPath, at: Date.now() });
           if (sessionPath) {
             const changed = notifyState.activeSessionPath !== sessionPath;
             notifyState.activeSessionPath = sessionPath;
@@ -13649,6 +14635,8 @@ export function apply(ctx) {
           return;
         }
         if (type === "message_end") {
+          // 先记收尾，再管 workfeed：工作联动关着也不代表“忙”这个状态可以不解除。
+          workBusy = noteWorkBusyEnd(workBusy, { sessionPath, at: Date.now() });
           // 联动关了就一条都不收（她说不想让伙伴知道电脑那边的事，那就真的不知道）
           if (!workfeedOn()) return;
           const entry = normalizeWorkEvent(event, sessionPath);
@@ -14373,6 +15361,23 @@ export function apply(ctx) {
           );
           // 只回一个开关：收藏夹里那份快照（含全文）不跟着出去
           return { favorite: data.favorite === true };
+        }
+        // 手机上长按图片/表情收进表情包（2026-11-27）：跟桌面右键走同一个接口，
+        // 不另开一份实现。自制表情本质就是一张附件图，所以 attachmentId 直接能用。
+        if (op === "mobile.sticker.collect") {
+          const agentId = mobilePartner(payload);
+          const attachmentId = String(payload?.attachmentId ?? "").trim();
+          if (!attachmentId) throw new Error("参数不对");
+          const data = await viaRoutes("/library/collect-sticker", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ agentId, attachmentId }),
+          });
+          return {
+            collected: data?.ok === true,
+            forwarded: data?.forwarded ?? null,
+            duplicate: data?.duplicate === true,
+          };
         }
         // ── 回合状态：手机等回复时轮询这一条 ──
         if (op === "mobile.turn.get") {

@@ -451,6 +451,27 @@ test("伙伴语音只接受短的整轮回复，长回复不机械切音频", ()
   assert.equal(shouldGenerateVoice({ ...base, text: "我马上回来找你哈。" }).ok, true);
 });
 
+test("忙的时候更愿意发语音，但不越过额度、冷却与连发护栏", () => {
+  const base = {
+    globalSettings: { voiceEnabled: true },
+    partnerSettings: { enabled: true, voiceId: "female-shaonv", tier: "often" },
+    runtime: {},
+  };
+  // 同一个随机值：不忙时落到概率外，忙时落进去。
+  const roll = () => 0.28;
+  assert.equal(shouldGenerateVoice({ ...base, text: "我手边这个快弄完了。", random: roll }).ok, false);
+  assert.equal(shouldGenerateVoice({ ...base, text: "我手边这个快弄完了。", random: roll, busy: true }).ok, true);
+  // 护栏照旧：额度用完、刚发过、上一条就是语音，忙也不能破。
+  const now = new Date();
+  const todayKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  const spent = { ...base, runtime: { voiceDay: todayKey, voiceSentToday: 99, lastVoiceAt: now.toISOString() } };
+  assert.equal(shouldGenerateVoice({ ...spent, text: "我手边这个快弄完了。", random: roll, busy: true }).reason, "daily-limit");
+  const justNow = { ...base, runtime: { lastVoiceAt: new Date().toISOString() } };
+  assert.equal(shouldGenerateVoice({ ...justNow, text: "我手边这个快弄完了。", random: roll, busy: true }).reason, "cooldown");
+  const prevVoice = { ...base, runtime: { consecutiveVoiceReplies: 1 } };
+  assert.equal(shouldGenerateVoice({ ...prevVoice, text: "我手边这个快弄完了。", random: roll, busy: true }).reason, "consecutive");
+});
+
 test("明确点播绕过主动语音开关、关系限制、额度、冷却与连续发送护栏", () => {
   const result = shouldGenerateVoice({
     globalSettings: { voiceEnabled: false },

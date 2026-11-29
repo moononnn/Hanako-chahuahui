@@ -88,6 +88,17 @@ const ndjson = (text) => [
 const hasImagePart = (request) => (request?.messages ?? []).some((row) => Array.isArray(row?.content)
   && row.content.some((part) => part?.type === "image"));
 
+/** 委托在后台跑：等它自己到终态（送到或作废），再看盘上结果。 */
+async function waitCommission(app) {
+  for (let i = 0; i < 800; i++) {
+    const rows = fs.readFileSync(`${app.dataDir}/v2/diagnostics.jsonl`, "utf8").trim().split("\n")
+      .filter(Boolean).map((line) => JSON.parse(line));
+    if (rows.some((row) => row.event === "photo.commission.delivered" || row.event === "photo.commission.failed")) return;
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+  throw new Error("等待委托终态超时");
+}
+
 async function boot(t, {
   review = true, verdicts = ["pass"], vision = true, partnerImageTier = "normal", quotaSpent = 0,
   cancelOnReview = false, cancelAfterRepaint = false, answer = PHOTO,
@@ -162,8 +173,8 @@ async function boot(t, {
     const verdict = verdicts[Math.min(reviewIndex, verdicts.length - 1)];
     reviewIndex += 1;
     if (cancelOnReview) {
-      // 审图期间来了新消息：这一轮已经作废。
-      app.store.appendMessage(AGENT, { role: "user", text: "我刚回了一句", at: new Date().toISOString() });
+      // 审图期间把生图档位关掉：这一张就此作废，也不该再重画。
+      await app.request("PUT", "/settings/global", { json: { imageTier: "off" } });
     }
     return { text: async () => ndjson(verdict) };
   };
@@ -222,14 +233,14 @@ test("人物出镜的图走另一条固定意图，同样不转交模型原话",
   assert.equal(text.includes(CHAT_LINE), false);
 });
 
-test("重画回来后这一轮已作废：不再发第二次审图", OPTIONS, async t => {
-  const app = await boot(t, { verdicts: ["reject"], cancelAfterRepaint: true });
+test("委托期间来了新消息也不作废：照常重画一次，第二张审过才落附件", OPTIONS, async t => {
+  const app = await boot(t, { verdicts: ["reject", "pass"] });
   await app.tick();
+  await waitCommission(app);
   assert.equal(app.mediaCalls.length, 2, "重画过一次");
-  assert.equal(app.reviewRequests.length, 1, "作废之后不再审第二次");
-  assert.equal(app.photos().length, 0);
-  assert.equal(app.attachments().length, 0);
-  assert.equal(reopenThread(app.dataDir, AGENT).filter(row => row.proactive).length, 0);
+  assert.equal(app.reviewRequests.length, 2, "第二张也要审");
+  assert.equal(app.photos().length, 1, "第二张过了，图随后送到");
+  assert.equal(app.attachments().length, 2, "只落一份附件（图片 + 元数据）");
 });
 
 test("响应读取也受期限约束：text() 在 withModelDeadline 的 run 里", () => {
@@ -245,6 +256,7 @@ test("响应读取也受期限约束：text() 在 withModelDeadline 的 run 里"
 test("明确 reject：重画一次，第二张过了才落附件；被判坏的那张不落盘", OPTIONS, async t => {
   const app = await boot(t, { verdicts: ["reject", "pass"] });
   await app.tick();
+  await waitCommission(app);
   assert.equal(app.mediaCalls.length, 2, "重画一次");
   assert.equal(app.reviewRequests.length, 2, "第二张也要审");
   assert.equal(app.photos().length, 1);
@@ -253,14 +265,15 @@ test("明确 reject：重画一次，第二张过了才落附件；被判坏的�
   assert.equal(usage.partnerUsed, 2, "两次生成各记一次原额度");
 });
 
-test("两张都坏：不落附件、不发空头配文，盘上不留图", OPTIONS, async t => {
+test("两张都坏：不落附件、不补带图消息，盘上不留图", OPTIONS, async t => {
   const app = await boot(t, { verdicts: ["reject", "reject"] });
   await app.tick();
+  await waitCommission(app);
   assert.equal(app.mediaCalls.length, 2);
   assert.equal(app.reviewRequests.length, 2);
   assert.equal(app.photos().length, 0);
   assert.equal(app.attachments().length, 0, "被判坏的两张都不留在盘上");
-  assert.equal(reopenThread(app.dataDir, AGENT).filter(row => row.proactive).length, 0);
+  assert.equal(reopenThread(app.dataDir, AGENT).filter(row => row.proactive && row.attachment).length, 0);
   const usage = (await app.request("GET", `/image/partner/${AGENT}`)).body.usage;
   assert.equal(usage.partnerUsed, 2, "两次生成照旧记额度，失败不额外放大");
 });
@@ -287,12 +300,13 @@ test("额度用完：明确 reject 也不重画", OPTIONS, async t => {
   assert.equal(app.attachments().length, 0);
 });
 
-test("审图期间这一轮被取消：整条作罢，不落附件也不重画", OPTIONS, async t => {
+test("审图期间把生图档位关掉：整条作罢，不落附件也不重画", OPTIONS, async t => {
   const app = await boot(t, { verdicts: ["reject"], cancelOnReview: true });
   await app.tick();
-  assert.equal(app.mediaCalls.length, 1, "取消后不再重画");
+  await waitCommission(app);
+  assert.equal(app.mediaCalls.length, 1, "档位关掉后不再重画");
   assert.equal(app.reviewRequests.length, 1);
   assert.equal(app.photos().length, 0);
   assert.equal(app.attachments().length, 0);
-  assert.equal(reopenThread(app.dataDir, AGENT).filter(row => row.proactive).length, 0);
+  assert.equal(reopenThread(app.dataDir, AGENT).filter(row => row.proactive && row.attachment).length, 0);
 });

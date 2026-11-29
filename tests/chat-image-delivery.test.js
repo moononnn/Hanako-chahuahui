@@ -9,7 +9,7 @@ const source = fs.readFileSync(new URL("../index.js", import.meta.url), "utf8");
 const start = source.indexOf("  async function prepareChatImage(");
 const code = source.slice(start, source.indexOf("\n  function removeAttachment", start));
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jhAAAAABJRU5ErkJggg==", "base64");
-function setup(t, generate = async () => ({ bytes: PNG })) {
+function setup(t, generate = async () => ({ bytes: PNG }), extra = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "chahuahui-photo-delivery-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const global = { imageTier: "normal" }, partner = { imageTier: "less" };
@@ -23,6 +23,9 @@ function setup(t, generate = async () => ({ bytes: PNG })) {
     reviewedImageBytes: async (_agentId, { bytes }) => ({ bytes, stale: false }),
     saveAttachment: input => { saved.push(input); return { id: "img_result", data: PNG }; },
     recordAttachmentDescription() {}, diagnostics() {}, describeError: error => ({ message: error.message }),
+    // 今日穿搭（2026-11-26）：这一层在本用例里当「今天还没定」，只验投递与额度本身。
+    todayLookOf: () => null, dayKey: () => "2026-11-26", outfitConsistencyHint: () => "",
+    ...extra,
   };
   const prepare = new Function(...Object.keys(deps), `return (${code.trim()});`)(...Object.values(deps));
   return { global, partner, imageQuota, calls, saved, prepare, changeReference(value) { reference = value; } };
@@ -85,4 +88,26 @@ test("聊天接线把纯图作为正常回复保存，关闭也会剥离幻觉�
   assert.match(source, /bubbles.length === 0 && !replyAttachment/);
   assert.match(source, /attachment: replyAttachment/);
   assert.match(source, /parseStickerMarker\(parseChatImage\(parseOldImageProtocol\(rawText\).text\).text\)/);
+});
+test("拍穿搭时把那一套落进今日这身，当天后续自拍按它穿", async t => {
+  const looks = [];
+  const s = setup(t, undefined, {
+    store: {
+      getGlobalSettings: () => ({ imageTier: "normal" }),
+      getPartnerSettings: () => ({ imageTier: "less" }),
+      setProactiveState: (agentId, patch) => looks.push({ agentId, ...patch }),
+    },
+    outfitConsistencyHint: look => (look?.look ? `你今天穿的是：${look.look}。` : ""),
+    todayLookOf: () => (looks[0]?.todayLook ? { look: looks[0].todayLook.look } : null),
+  });
+  const out = await s.prepare("one", { prompt: "镜前自拍", self: true, outfit: "米白开衫 + 灰蓝直筒裤" });
+  assert.equal(out.attachment.id, "img_result");
+  assert.equal(looks.length, 1, "模型交回的 outfit 要落库");
+  assert.equal(looks[0].todayLook.look, "米白开衫 + 灰蓝直筒裤");
+  assert.ok(looks[0].todayLook.photoAt, "同一天里已经拍过这套，后面不再当穿搭照");
+  // 落库后当天再出镜：提示词自动缀上这一套。
+  s.partner.imageTier = "more"; // 额度放宽，单验「当天后续自拍会不会穿这身」
+  const later = await s.prepare("one", { prompt: "再拍一张", self: true });
+  assert.equal(later.attachment.id, "img_result");
+  assert.match(s.calls.at(-1).prompt, /米白开衫 \+ 灰蓝直筒裤/);
 });

@@ -46,17 +46,28 @@ async function waitUntil(testFn) {
   for (let i = 0; i < 800; i++) { if (testFn()) return; await new Promise(resolve => setTimeout(resolve, 5)); }
   throw new Error("等待测试工作启动超时");
 }
-test("真主动调度：纯图沿既有消息通路保存并通知，只生成一次，额度与普通聊天共用", OPTIONS, async t => {
+// 委托是后台跑的：图什么时候到（或作废）看它自己的终态，不看主动消息什么时候发完。
+function commissionEnded(app) {
+  return () => fs.readFileSync(`${app.dataDir}/v2/diagnostics.jsonl`, "utf8").trim().split("\n")
+    .filter(Boolean).map(line => JSON.parse(line))
+    .some(row => row.event === "photo.commission.delivered" || row.event === "photo.commission.failed");
+}
+test("真主动调度：主动消息先开口，图随后单独送到，只生成一次，额度与普通聊天共用", OPTIONS, async t => {
   const app = await boot(t);
   const result = await app.tick();
   assert.equal(result.status, 200);
   assert.equal(app.mediaCalls.length, 1, JSON.stringify(result.body));
   const [message] = app.photos(); assert.ok(message);
-  assert.equal(message.text, "[图片]"); assert.equal(message.proactiveKind, "proactive");
+  assert.match(message.text, /拍好了|给你看看/, "图随后单独送到，配文是「拍好了」那一类");
+  assert.equal(message.proactiveKind, "proactive");
   assert.equal(JSON.stringify(message).includes("[生图:"), false);
   assert.equal((await app.request("GET", `/attachment/${AGENT}/${message.attachment.id}`)).status, 200);
   const usage = (await app.request("GET", `/image/partner/${AGENT}`)).body.usage;
   assert.equal(usage.partnerUsed, 1); assert.equal(usage.globalUsed, 1); assert.equal(usage.partnerPending, 0);
+  // 这一轮先回的是一句话，不带图，也不等图。
+  const spoken = reopenThread(app.dataDir, AGENT).filter(row => row.proactive && !row.attachment);
+  assert.equal(spoken.length, 1, "主动消息先到，图随后");
+  assert.doesNotMatch(String(spoken[0].text ?? ""), /给你看看/);
   const prompt = app.prompts.find(req => req.systemPrompt.includes("【聊天照片】"))?.systemPrompt;
   assert.match(prompt, /【发图意愿：适中】/, "主动分享也按伙伴档位，不取全局少一些");
   assert.doesNotMatch(prompt, /【发图意愿：少一些】/);
@@ -68,6 +79,8 @@ test("真主动调度：纯图沿既有消息通路保存并通知，只生成�
   const diagnostics = fs.readFileSync(`${app.dataDir}/v2/diagnostics.jsonl`, "utf8").trim().split("\n").map(line => JSON.parse(line));
   assert.ok(diagnostics.some(row => row.event === "chat.image.offered" && row.source === "proactive" && row.enabled));
   assert.ok(diagnostics.some(row => row.event === "chat.image.parsed" && row.status === "valid"));
+  assert.ok(diagnostics.some(row => row.event === "photo.commission.opened"));
+  assert.ok(diagnostics.some(row => row.event === "photo.commission.delivered"));
   assert.ok(app.serviceCalls.some(row => row.type === "app:chahuahui/chat-image-generate"));
   assert.ok(app.emittedAppEvents.some(row => row.type === "partner-message-arrived" && row.payload.messageId === message.id));
 });
@@ -195,7 +208,7 @@ test("生活照片候选不能把近期发过的同一画面重新生成", OPTIO
   assert.equal(app.mediaCalls.length, 0);
   assert.equal(app.photos().length, 0);
 });
-test("生活照片选中后生成期间有新消息，图和配文一起作废，成功仍计次", OPTIONS, async t => {
+test("生活照片选中后生成期间有新消息，图仍会送到（委托已经答应过），成功仍计次", OPTIONS, async t => {
   const app = await boot(t, { answer: `窗边这杯给你看一眼。${PHOTO}` });
   let finish;
   app.ctx.media.getTask = () => new Promise(resolve => { finish = resolve; });
@@ -204,8 +217,8 @@ test("生活照片选中后生成期间有新消息，图和配文一起作废�
   app.store.appendMessage(AGENT, { role: "user", text: "我又想到一件事", at: time(0) });
   finish({ status: "completed" });
   await pending;
-  assert.equal(app.photos().length, 0);
-  assert.equal(reopenThread(app.dataDir, AGENT).filter(row => row.proactive).length, 0);
+  await waitUntil(commissionEnded(app));
+  assert.equal(app.photos().length, 1, "委托已经答应过，图照送");
   assert.equal((await app.request("GET", `/image/partner/${AGENT}`)).body.usage.partnerUsed, 1);
 });
 test("聊天模型路由仅覆盖普通主动，提醒与回访保留原通道", () => {
@@ -274,20 +287,30 @@ test("未选外貌参考时，主动自拍不能生成陌生脸", OPTIONS, async
   const app = await boot(t, { answer: '[生图:{"prompt":"我靠着窗拿咖啡","self":true}]' });
   await app.tick(); assert.equal(app.mediaCalls.length, 0); assert.equal(app.photos().length, 0);
 });
-test("慢生图期间不落配文，成功时图文一起落库，不并发语音", OPTIONS, async t => {
+test("慢生图期间先落一句话，成功时另起一条带图消息落库，不并发语音", OPTIONS, async t => {
   const app = await boot(t, { answer: `窗边这杯咖啡的拉花歪得像个小土豆，给你瞅瞅。${PHOTO}` });
   let finish;
   app.ctx.media.getTask = () => new Promise(resolve => { finish = resolve; });
   const pending = app.tick(); await waitUntil(() => finish);
-  assert.equal(reopenThread(app.dataDir, AGENT).filter(row => row.proactive).length, 0);
-  finish({ status: "completed" }); await pending;
-  const [message] = app.photos(); assert.ok(message); assert.match(message.text, /小土豆/); assert.equal(message.voice, undefined);
+  await pending;
+  const spoken = reopenThread(app.dataDir, AGENT).filter(row => row.proactive);
+  assert.equal(spoken.length, 1, "先落一句话，不带图");
+  assert.equal(spoken[0].attachment, undefined);
+  finish({ status: "completed" });
+  await waitUntil(commissionEnded(app));
+  const [message] = app.photos(); assert.ok(message);
+  // 原文是空头承诺（“给你瞅瞅”），所以补发那条说的是“拍好了”，不是承诺。
+  assert.match(message.text, /拍好了|给你看看/);
+  assert.equal(message.voice, undefined);
 });
-test("失败只结算这一次，不自动重试、不发送声称已出图的配文", OPTIONS, async t => {
+test("失败只结算这一次，不自动重试，也不补一条声称出图的配文", OPTIONS, async t => {
   const app = await boot(t, { answer: `窗边这杯咖啡的拉花歪得像个小土豆，给你瞅瞅。${PHOTO}` });
   app.ctx.media.getTask = async () => ({ status: "failed", error: "测试失败" });
   await app.tick(); assert.equal(app.mediaCalls.length, 1); assert.equal(app.photos().length, 0);
-  assert.equal(reopenThread(app.dataDir, AGENT).filter(row => row.proactive).length, 0);
+  const spoken = reopenThread(app.dataDir, AGENT).filter(row => row.proactive);
+  assert.equal(spoken.length, 1, "只有那一句先开口的话");
+  assert.equal(spoken[0].attachment, undefined, "没拍出来就不补带图的消息");
+  assert.doesNotMatch(String(spoken[0].text ?? ""), /给你瞅瞅/, "空头承诺不能发出去");
   const usage = (await app.request("GET", `/image/partner/${AGENT}`)).body.usage;
   assert.equal(usage.partnerUsed, 0); assert.equal(usage.partnerPending, 0);
 });
@@ -300,22 +323,39 @@ test("自拍生成期间切换参考照，不把旧外貌照片发出去，成�
   const pending = app.tick(); await waitUntil(() => finish);
   await app.request("PUT", `/image/reference/${AGENT}`, { json: { referenceId: two } });
   finish({ status: "completed" }); await pending;
+  await waitUntil(commissionEnded(app));
   assert.equal(app.photos().length, 0); assert.equal(app.mediaCalls.length, 1);
   const usage = (await app.request("GET", `/image/partner/${AGENT}`)).body.usage;
   assert.equal(usage.partnerUsed, 1); assert.equal(usage.partnerPending, 0);
 });
-test("等待期间新消息或关闭生图/主动开关，都不投递过期照片；已成功生成仍计数", OPTIONS, async t => {
-  for (const change of ["message", "imageOff", "proactiveOff", "partnerOff"]) {
+test("等待期间关闭生图档位，不投递过期照片；已成功生成仍计数", OPTIONS, async t => {
+  for (const change of ["imageOff"]) {
+    await t.test(change, async t => {
+      const app = await boot(t); let finish;
+      app.ctx.media.getTask = () => new Promise(resolve => { finish = resolve; });
+      const pending = app.tick(); await waitUntil(() => finish);
+      if (change === "imageOff") await app.request("PUT", "/settings/global", { json: { imageTier: "off" } });
+      finish({ status: "completed" }); await pending;
+      await waitUntil(commissionEnded(app));
+      assert.equal(app.photos().length, 0); assert.equal(app.mediaCalls.length, 1);
+      const usage = (await app.request("GET", `/image/partner/${AGENT}`)).body.usage;
+      assert.equal(usage.partnerUsed, 1); assert.equal(usage.partnerPending, 0);
+    });
+  }
+});
+test("委托已经答应过：新消息、关掉主动开关都不影响那张图送到", OPTIONS, async t => {
+  for (const change of ["message", "proactiveOff", "partnerOff"]) {
     await t.test(change, async t => {
       const app = await boot(t); let finish;
       app.ctx.media.getTask = () => new Promise(resolve => { finish = resolve; });
       const pending = app.tick(); await waitUntil(() => finish);
       if (change === "message") app.store.appendMessage(AGENT, { role: "user", text: "我又发了新话", at: time(0) });
-      else if (change === "imageOff") await app.request("PUT", "/settings/global", { json: { imageTier: "off" } });
       else if (change === "proactiveOff") await app.request("PUT", "/settings/global", { json: { rhythmProactiveEnabled: false } });
       else await app.request("PUT", `/settings/partner/${AGENT}`, { json: { proactiveEnabled: false } });
       finish({ status: "completed" }); await pending;
-      assert.equal(app.photos().length, 0); assert.equal(app.mediaCalls.length, 1);
+      await waitUntil(commissionEnded(app));
+      assert.equal(app.photos().length, 1, "答应过的事要做到");
+      assert.equal(app.mediaCalls.length, 1);
       const usage = (await app.request("GET", `/image/partner/${AGENT}`)).body.usage;
       assert.equal(usage.partnerUsed, 1); assert.equal(usage.partnerPending, 0);
     });

@@ -208,6 +208,7 @@
   <div class="image-lightbox" id="image-lightbox" hidden role="dialog" aria-modal="true" aria-label="查看图片">
     <button class="image-lightbox-close" id="image-lightbox-close" type="button" aria-label="关闭图片预览">×</button>
     <img id="image-lightbox-image" alt="图片预览">
+    <p class="image-lightbox-hint" id="image-lightbox-hint">滚轮缩放 · 拖动看局部 · 双击复位</p>
   </div>
 
   <!-- 认识 ta：没完成初步认识的伙伴不能开始聊。性格是这应用的魂，得先一起聊过一遍。 -->
@@ -2227,8 +2228,17 @@
       el.input.classList.toggle("is-multiline", el.input.value.includes("\n"));
       const fromHeight = el.input.getBoundingClientRect().height;
       updateComposerStack(); // 先定排布，再按最终排版量高度
-      el.input.style.height = "0px";
-      el.input.style.height = `${el.input.scrollHeight}px`;
+      if (el.input.value.trim()) {
+        el.input.style.height = "0px";
+        // 先落一次布局再量：不强制回流的话，有的引擎会拿上一帧的高度当底线，
+        // 框就一路撑大、再也缩不回去（2026-11-27）。
+        void el.input.offsetHeight;
+        el.input.style.height = `${el.input.scrollHeight}px`;
+      } else {
+        // 空框不留 inline 高度：交还给 CSS 的 min-height（正好一行），
+        // 这是唯一不会在空状态下留一个大框的写法。
+        el.input.style.height = "";
+      }
       // 行数变了（包括换排导致的重排）让高度自己走过去，不硬跳一下
       const toHeight = el.input.getBoundingClientRect().height;
       if (inputHeightAnim) { inputHeightAnim.cancel(); inputHeightAnim = null; }
@@ -3321,7 +3331,11 @@
         event.preventDefault();
         const agentId = current;
         const stickerId = sticker.dataset.chatSticker;
-        imageCollectMenu.replaceChildren(stickerMenuButton("同步纠正到表情包", async () => {
+        imageCollectMenu.replaceChildren(
+          // 伙伴发来的表情：自制的那几张本质就是一张附件图，右键就能顺手收进表情包应用（2026-11-27）。
+          // 图库里本来就有的那几张不在附件里，收了会报“不在了”，不会弄脏图库。
+          stickerMenuButton("收进表情包", () => void collectChatImage(agentId, stickerId)),
+          stickerMenuButton("同步纠正到表情包", async () => {
           closeImageCollectMenu();
           try {
             const preview = await api("POST", "library/sticker-correction", { agentId, stickerId });
@@ -3343,7 +3357,8 @@
             imageCollectMenu.hidden = false;
             placeImageCollectMenu(event);
           } catch (error) { setStatus(`没同步：${error.message}`); }
-        }));
+          }),
+        );
         imageCollectMenu.hidden = false;
         placeImageCollectMenu(event);
         return;
@@ -5297,13 +5312,62 @@
     function closeImageLightbox() {
       el.imageLightbox.hidden = true;
       el.imageLightboxImage.removeAttribute("src");
+      resetLightboxView();
     }
 
     function showImageLightbox(src, alt = "图片预览") {
       if (!src) return;
+      resetLightboxView();
       el.imageLightboxImage.src = src;
       el.imageLightboxImage.alt = alt;
       el.imageLightbox.hidden = false;
+    }
+
+    /*
+     * 看大图：滚轮缩放、按住拖动看局部、双击复位、手机上双指捻合。
+     *
+     * 只动 transform，不改图片自身的尺寸：原图像素一直是原图像素，
+     * 放大看的时候才不至于糊成一块。
+     */
+    const lightboxView = { scale: 1, x: 0, y: 0, drag: null, pinch: null };
+    const LIGHTBOX_MAX_SCALE = 6;
+
+    function applyLightboxView() {
+      const { scale, x, y } = lightboxView;
+      el.imageLightboxImage.style.transform = `translate(${x}px, ${y}px) scale(${scale})`;
+      el.imageLightbox.classList.toggle("is-zoomed", scale > 1.01);
+    }
+
+    function resetLightboxView() {
+      lightboxView.scale = 1;
+      lightboxView.x = 0;
+      lightboxView.y = 0;
+      lightboxView.drag = null;
+      lightboxView.pinch = null;
+      if (el.imageLightboxImage) {
+        el.imageLightboxImage.style.transition = "";
+        applyLightboxView();
+      }
+    }
+
+    /** 以屏幕上某一点为锚点缩放：锚点底下那块像素不动，跟看图软件一个手感。 */
+    function zoomLightboxAt(clientX, clientY, factor) {
+      if (el.imageLightbox.hidden) return;
+      const next = Math.min(LIGHTBOX_MAX_SCALE, Math.max(1, lightboxView.scale * factor));
+      if (Math.abs(next - lightboxView.scale) < 0.001) return;
+      const box = el.imageLightboxImage.getBoundingClientRect();
+      // 缩放以元素中心为原点，所以变换后的中心 = 原中心 + 平移量；减掉平移才是原中心。
+      const cx = box.left + box.width / 2 - lightboxView.x;
+      const cy = box.top + box.height / 2 - lightboxView.y;
+      const ratio = next / lightboxView.scale;
+      lightboxView.x = (clientX - cx) - ((clientX - cx) - lightboxView.x) * ratio;
+      lightboxView.y = (clientY - cy) - ((clientY - cy) - lightboxView.y) * ratio;
+      lightboxView.scale = next;
+      if (next <= 1.001) {
+        lightboxView.x = 0;
+        lightboxView.y = 0;
+      }
+      applyLightboxView();
     }
 
     /**
@@ -5647,6 +5711,70 @@
     el.imageLightbox.addEventListener("click", (event) => {
       if (event.target === el.imageLightbox) closeImageLightbox();
     });
+    // 滚轮缩放：一格一格推，十几像素到几十像素都换算成同一个手感。
+    el.imageLightbox.addEventListener("wheel", (event) => {
+      if (el.imageLightbox.hidden) return;
+      event.preventDefault();
+      zoomLightboxAt(event.clientX, event.clientY, Math.exp(-event.deltaY * 0.0016));
+    }, { passive: false });
+    // 放大之后按住就能拖，看局部；没放大时按下不动，不抢双击。
+    el.imageLightboxImage.addEventListener("pointerdown", (event) => {
+      if (lightboxView.scale <= 1.01 || event.button !== 0) return;
+      event.preventDefault();
+      lightboxView.drag = { id: event.pointerId, x: event.clientX, y: event.clientY, ox: lightboxView.x, oy: lightboxView.y };
+      try { el.imageLightboxImage.setPointerCapture(event.pointerId); } catch { /* 拿不到捕获也不影响拖动 */ }
+      el.imageLightboxImage.style.transition = "none";
+    });
+    el.imageLightboxImage.addEventListener("pointermove", (event) => {
+      const drag = lightboxView.drag;
+      if (!drag || drag.id !== event.pointerId) return;
+      lightboxView.x = drag.ox + (event.clientX - drag.x);
+      lightboxView.y = drag.oy + (event.clientY - drag.y);
+      applyLightboxView();
+    });
+    const endLightboxDrag = (event) => {
+      if (!lightboxView.drag || lightboxView.drag.id !== event.pointerId) return;
+      lightboxView.drag = null;
+      el.imageLightboxImage.style.transition = "";
+    };
+    el.imageLightboxImage.addEventListener("pointerup", endLightboxDrag);
+    el.imageLightboxImage.addEventListener("pointercancel", endLightboxDrag);
+    // 双击：没放大就放大到两倍（以双击处为中心），已经放大就复原。
+    el.imageLightboxImage.addEventListener("dblclick", (event) => {
+      event.preventDefault();
+      if (lightboxView.scale > 1.01) resetLightboxView();
+      else zoomLightboxAt(event.clientX, event.clientY, 2);
+    });
+    // 手机：两指捻合缩放。
+    el.imageLightbox.addEventListener("touchstart", (event) => {
+      if (el.imageLightbox.hidden || event.touches.length !== 2) return;
+      const [a, b] = event.touches;
+      lightboxView.pinch = { dist: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY), scale: lightboxView.scale };
+    }, { passive: true });
+    el.imageLightbox.addEventListener("touchmove", (event) => {
+      const pinch = lightboxView.pinch;
+      if (!pinch || event.touches.length !== 2 || !pinch.dist) return;
+      const [a, b] = event.touches;
+      const dist = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+      if (!dist) return;
+      event.preventDefault();
+      const target = Math.min(LIGHTBOX_MAX_SCALE, Math.max(1, pinch.scale * (dist / pinch.dist)));
+      zoomLightboxAt((a.clientX + b.clientX) / 2, (a.clientY + b.clientY) / 2, target / lightboxView.scale);
+    }, { passive: false });
+    el.imageLightbox.addEventListener("touchend", (event) => {
+      if (event.touches.length < 2) lightboxView.pinch = null;
+    });
+    // 聊天里的图（伙伴发的、她发的、旧图复用的）点一下就看大图。
+    // 用捕获阶段，先于“点气泡打开往返对话”那一步，不然图上一点就先弹菜单去了。
+    el.stream.addEventListener("click", (event) => {
+      const img = event.target.closest?.("img.message-image");
+      if (!img) return;
+      const src = img.currentSrc || img.getAttribute("src") || "";
+      if (!src) return;
+      event.preventDefault();
+      event.stopPropagation();
+      showImageLightbox(src, img.alt || "图片预览");
+    }, true);
     window.addEventListener("keydown", (event) => {
       if (event.key === "Escape" && !el.imageLightbox.hidden) closeImageLightbox();
     });
