@@ -103,12 +103,15 @@ import { createWorkBusy, noteWorkBusyEnd, noteWorkBusyStart, workBusyDelay, work
 import { addFeed, normalizeFeed } from "./lib/feed.js";
 import {
   addPartnerFeed,
+  buildFeedHint,
   detectFeedSignal,
   feedAssetText,
   FEED_SCAN_LIMIT,
   gateFeed,
+  gateFeedLike,
   isFeedableTarget,
   noteFeed,
+  parseFeedMarker,
   pickFeedAsset,
 } from "./lib/partner-feed.js";
 import { parseFactsResult } from "./lib/facts.js";
@@ -5847,6 +5850,51 @@ export function apply(ctx) {
   }
 
   /**
+   * 回话时顺手点一下。
+   *
+   * 巡检那条问的是「她半天没接，ta 补个我还在」；这条是正常回话时顺手在她那句上点一下，
+   * 所以不设「已经回过就别点」那道门——那句话本来就被回过了，这正是它要覆盖的场景。
+   * 两条共用同一套硬规矩：只挂她真读过、没撤回、还没被点过的那句。
+   */
+  function commitFeedLike(agentId, messageId) {
+    if (!messageId) return null;
+    if (store.getPartnerSettings(agentId).partnerFeedEnabled === false) return null;
+    const now = new Date();
+    // 这一轮本来就是照着她这句话回的，读水位理应盖到这儿。
+    // 不先盖，下面那道「没读过就不挂」的检查会把刚回完的一轮也挡掉。
+    store.markUserMessagesRead(agentId, now.toISOString(), { throughId: messageId });
+    const target = store.getThread(agentId).messages.find((row) => row.id === messageId);
+    if (!target || !isFeedableTarget(target) || target.partnerFeed?.items?.length) {
+      diagnostics({ event: "feed.like.skip", agentId, reason: "target-not-feedable", messageId });
+      return null;
+    }
+    const state = store.getProactiveState(agentId).partnerFeedLiked ?? null;
+    const gate = gateFeedLike({ state, now });
+    if (!gate.ok) {
+      diagnostics({ event: "feed.like.skip", agentId, reason: gate.reason, messageId });
+      return null;
+    }
+    const knowing = store.getKnowing(agentId);
+    const assets = feedAssetText({
+      hobbies: knowing.hobbies,
+      palette: knowing.palette,
+      topics: store.getTopicBook(agentId)?.topics ?? [],
+    });
+    const emoji = pickFeedAsset({ assetText: assets, agentId, recent: state?.recent ?? [] });
+    if (!emoji) return null;
+    const nextFeed = addPartnerFeed(target.partnerFeed, emoji, {
+      at: now.toISOString(),
+      kind: "liked",
+      reason: "她说的话里有我接住的东西",
+    });
+    const updated = store.patchMessage(agentId, messageId, { partnerFeed: nextFeed });
+    if (!updated) return null;
+    store.setProactiveState(agentId, { partnerFeedLiked: noteFeed({ ...(state ?? {}), lastEmoji: emoji }, now) });
+    diagnostics({ event: "feed.liked", agentId, emoji, messageId });
+    return emoji;
+  }
+
+  /**
    * 催这一下：说什么、要不要说，全看ta自己。
    * 代码只管把处境摆给ta、把「催了几次」记住。
    */
@@ -8805,6 +8853,17 @@ export function apply(ctx) {
     // 电脑那边手上还有活吗（2026-11-28）：同一个人两条线，忙的时候这边话短、长话改语音。
     const busyLevel = workBusyLevel(workBusy);
     if (busyLevel !== "idle") diagnostics({ event: "work.busy.reply", agentId, level: busyLevel });
+    // 顺手点一下（2026-11-29）：只在她那句真挂得住、今天也还有额度时，才把这段给她。
+    // 额度用完就不提——提示词里天天挂着一条做不了的动作，比不提更像在催。
+    const feedLikeTarget = replyTargetId
+      ? store.getThread(agentId).messages.find((row) => row?.id === replyTargetId)
+      : null;
+    const feedText = store.getPartnerSettings(agentId).partnerFeedEnabled !== false
+      && gateFeedLike({ state: store.getProactiveState(agentId).partnerFeedLiked ?? null }).ok
+      && Boolean(feedLikeTarget && feedLikeTarget.role === "user" && !feedLikeTarget.recalled)
+      && !feedLikeTarget?.partnerFeed?.items?.length
+      ? buildFeedHint()
+      : "";
     const systemPromptBase = buildSystemPrompt({
       ruleProfile: agentId === compactReplyPilotId ? "compact-v1" : "legacy",
       partnerId: agentId,
@@ -8821,6 +8880,7 @@ export function apply(ctx) {
       // 只给聊天这条回复路；主动联系那条路不是被对方否定之后的场合，不需要承接。
       stanceText,
       stickerText,
+      feedText,
       stickerNudgeText,
       timeText,
       daybookText,
@@ -9103,11 +9163,14 @@ export function apply(ctx) {
     const badgeLessRaw = badgeMarker.found
       ? [badgeMarker.before, badgeMarker.after].filter(Boolean).join("\n")
       : chatPhoto.text;
-    const marker = parseStickerMarker(badgeLessRaw);
+    // 顺手点一下的标记先摘下来：它是动作，不是话。
+    // 不管这轮有没有额度都摘：额度用完了只是不点，留在气泡里就成了协议残片。
+    const feedMarker = parseFeedMarker(badgeLessRaw);
+    const marker = parseStickerMarker(feedMarker.text);
     // 清洗会去掉表情标记，但分条器还需要它来挑图；先取出关键词，清洗正文后再放回规范写法。
     const markerlessRaw = marker.keyword
       ? [marker.before, marker.after].filter(Boolean).join("\n")
-      : badgeLessRaw;
+      : feedMarker.text;
     let cleanedText = cleanVoice(markerlessRaw, "voice");
     if (isNoReply(cleanedText)) {
       const staleSilent = supersededResult("silent");
@@ -9281,6 +9344,9 @@ export function apply(ctx) {
     };
     const stored = appendPartnerMessage(agentId, reply, preparedVoice, replaceMessageId);
     if (!stored) return { ok: false, reason: "message-missing", generationMs };
+    // 顺手点一下：她这句里有我接住的东西，回完话顺手在她那条上点一下。
+    // 改稿重发的旧轮不重复点；额度、已读、同一条不重复都由 commitFeedLike 挡。
+    if (feedMarker.found && !replaceMessageId) commitFeedLike(agentId, replyTargetId);
     commitPlay(stored.id);
     if (memoryFeedback.updates.length) {
       store.commitMemoryFeedback(agentId, memoryFeedback.updates, stored.id);

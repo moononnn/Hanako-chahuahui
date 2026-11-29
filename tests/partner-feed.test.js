@@ -5,15 +5,18 @@ import {
   FEED_SCAN_LIMIT,
   PARTNER_FEED_MAX_PER_DAY,
   addPartnerFeed,
+  buildFeedHint,
   detectFeedSignal,
   feedAssetText,
   formatPartnerFeed,
   gateFeed,
+  gateFeedLike,
   hitInterest,
   isFeedableTarget,
   lifeDay,
   noteFeed,
   normalizePartnerFeed,
+  parseFeedMarker,
   pickFeedAsset,
 } from "../lib/partner-feed.js";
 
@@ -304,4 +307,33 @@ test("配了随机源就用随机", () => {
   }
   assert.ok(seen.size >= 1);
   assert.ok([...seen].every((emoji) => ["🍰", "☕"].includes(emoji)));
+});
+
+test("回话时顺手点一下走另一本账，不跟沉默补位互相挤占", () => {
+  const now = new Date("2026-11-29T14:00:00.000Z");
+  // 沉默补位今天已经用完两次，顺手点一下照样有额度：两件事时机不同，不该互相吃额度
+  const silentUsedUp = { day: "2026-11-29", count: PARTNER_FEED_MAX_PER_DAY, lastAt: "2026-11-29T13:00:00.000Z" };
+  assert.equal(gateFeed({ state: silentUsedUp, now }).ok, false);
+  assert.equal(gateFeedLike({ state: null, now }).ok, true);
+  // 它自己也有上限与间隔
+  assert.equal(gateFeedLike({ state: { day: "2026-11-29", count: 2, lastAt: "2026-11-29T10:00:00.000Z" }, now }).ok, false);
+  assert.equal(gateFeedLike({ state: { day: "2026-11-29", count: 1, lastAt: "2026-11-29T13:00:00.000Z" }, now }).ok, false);
+  assert.equal(gateFeedLike({ state: { day: "2026-11-29", count: 1, lastAt: "2026-11-29T11:00:00.000Z" }, now }).ok, true);
+});
+
+test("顺手点一下的标记摘干净，正文里的「投喂」两个字不动", () => {
+  assert.deepEqual(parseFeedMarker("这句真好\n[投喂]"), { found: true, text: "这句真好" });
+  assert.equal(parseFeedMarker("[投喂:🍵]\n说得好").text, "说得好");
+  assert.equal(parseFeedMarker("【投喂】").found, true);
+  assert.equal(parseFeedMarker("这句真好").found, false);
+  // 没带括号的「投喂」是正文，不能当协议摘掉
+  assert.equal(parseFeedMarker("你投喂过它了").text, "你投喂过它了");
+  // 段与段之间别因为标记被压成一团
+  assert.equal(parseFeedMarker("第一句\n\n[投喂]\n\n最后一句").text, "第一句\n\n最后一句");
+});
+
+test("顺手点一下的提示词写清这是动作不是话", () => {
+  const hint = buildFeedHint();
+  assert.match(hint, /\[投喂\]/);
+  assert.match(hint, /少见才值钱/);
 });

@@ -134,7 +134,10 @@ test("伙伴投喂：撤回的 message 不进模型上下文", () => {
   assert.match(app, /recalled: true,\s*\n\s*recalledAt: new Date\(\)\.toISOString\(\),\s*\n\s*\/\/ 撤回的消息上不该还挂着她递的小东西\s*\n\s*partnerFeed: null,/);
   const prompt = fs.readFileSync(new URL("../lib/prompt.js", import.meta.url), "utf8");
   assert.match(prompt, /replyTimes\.some\(\(replyAt\) => replyAt <= fedAt\)/, "回复早于投喂时，模型上下文也不能把它说成没接话");
-  assert.match(prompt, /const partnerFeedText = row\.recalled \? "" : formatPartnerFeed\(visibleFeed\)/);
+  assert.match(prompt, /const feedLines = row\.recalled \? \[\] : \[/, "撤回的消息不进模型上下文");
+  // 顺手点一下（回话时贴的那一下）按它自己的说法注入，不套「没有要接话」那句。
+  assert.match(prompt, /顺手点了一下/);
+  assert.match(prompt, /String\(item\?\.kind \?\? ""\) === "liked"/, "两种投喂在上下文里分开说");
 });
 
 test("伙伴投喂：集中在主设置的「主动联系」里挑伙伴，伙伴页不再单开一个开关", () => {
