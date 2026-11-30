@@ -11276,11 +11276,11 @@ export function apply(ctx) {
           const result = await searchSongs(ctx.network, { keyword, offset, limit, cookie });
           return c.json({ ok: true, ...result, hasCookie: Boolean(cookie) });
         } catch (error) {
-          diagnostics({ event: "music.search.failed", keyword, error: describeError(error).slice(0, 240) });
+          diagnostics({ event: "music.search.failed", keyword, error: describeError(error) });
           return c.json({
             ok: false,
             error: {
-              message: describeError(error),
+              message: describeError(error).message,
               cooldown: Boolean(error?.cooldown),
               retryAfterMs: Number(error?.retryAfterMs) || 0,
             },
@@ -11296,8 +11296,8 @@ export function apply(ctx) {
           const result = await fetchLyric(ctx.network, { id, cookie });
           return c.json({ ok: true, ...result });
         } catch (error) {
-          diagnostics({ event: "music.lyric.failed", id, error: describeError(error).slice(0, 240) });
-          return c.json({ ok: false, error: { message: describeError(error), cooldown: Boolean(error?.cooldown) } }, 400);
+          diagnostics({ event: "music.lyric.failed", id, error: describeError(error) });
+          return c.json({ ok: false, error: { message: describeError(error).message, cooldown: Boolean(error?.cooldown) } }, 400);
         }
       });
 
@@ -11308,10 +11308,10 @@ export function apply(ctx) {
           const cookie = await musicCookiePlain();
           const audio = await resolveAudioUrl(ctx.network, { id, cookie });
           // 地址里带时间戳，放久了会失效；界面据此决定要不要重新取。
-          return c.json({ ok: true, url: audio.url, via: audio.via, fresh: urlLooksFresh(audio.url), hasCookie: Boolean(cookie) });
+          return c.json({ ok: true, url: audio.url, via: audio.via, full: audio.full === true, fresh: urlLooksFresh(audio.url), hasCookie: Boolean(cookie) });
         } catch (error) {
-          diagnostics({ event: "music.url.failed", id, error: describeError(error).slice(0, 240) });
-          return c.json({ ok: false, error: { message: describeError(error) } }, 502);
+          diagnostics({ event: "music.url.failed", id, error: describeError(error) });
+          return c.json({ ok: false, error: { message: describeError(error).message } }, 502);
         }
       });
 
@@ -11389,7 +11389,7 @@ export function apply(ctx) {
           });
           return c.json({ ok: true, list });
         } catch (error) {
-          return c.json({ ok: false, error: { message: describeError(error) } }, Number(error?.code) || 400);
+          return c.json({ ok: false, error: { message: describeError(error).message } }, Number(error?.code) || 400);
         }
       });
 
@@ -11421,8 +11421,10 @@ export function apply(ctx) {
       });
 
       /**
-       * 开播某一首。地址和歌词现取不缓存——
-       * 直链里带时间戳，缓存下来的那个明天就是死链。
+       * 开播某一首。
+       *
+       * 只管元信息和歌词，**不在这里取音频地址**。
+       * 音频走 /music/stream 同源代理，原因写在那条路由头上。
        */
       app.get("/music/play", async (c) => {
         const listId = String(c.req.query("listId") ?? "");
@@ -11438,8 +11440,7 @@ export function apply(ctx) {
 
         try {
           const cookie = await musicCookiePlain();
-          // 歌词拿不到不影响放歌，所以分开接，不把两条腿绑在一根线上。
-          const audio = await resolveAudioUrl(ctx.network, { id: track.id, cookie });
+          // 歌词拿不到不影响放歌。
           const lyric = await fetchLyric(ctx.network, { id: track.id, cookie })
             .catch(() => ({ lyric: "", translation: "", roma: "" }));
 
@@ -11453,21 +11454,121 @@ export function apply(ctx) {
             lyricsAt: 0,
           });
 
-          return c.json({
-            ok: true,
-            track,
-            index,
-            total: list.tracks.length,
-            url: audio.url,
-            via: audio.via,
-            fresh: urlLooksFresh(audio.url),
-            hasCookie: Boolean(cookie),
-            lyric,
-          });
+          return c.json({ ok: true, track, index, total: list.tracks.length, lyric, hasCookie: Boolean(cookie) });
         } catch (error) {
-          diagnostics({ event: "music.play.failed", id: track.id, error: describeError(error).slice(0, 240) });
-          return c.json({ ok: false, error: { message: describeError(error) } }, 502);
+          diagnostics({ event: "music.play.failed", id: track.id, error: describeError(error) });
+          return c.json({ ok: false, error: { message: describeError(error).message } }, 502);
         }
+      });
+
+      /**
+       * 音频同源代理。
+       *
+       * 为甚么不直接让 <audio> 去啃外部地址（2026-11-30 实机）：
+       *   · 页面在 iframe 里，外部媒体会被 CSP 的 media-src 拦；
+       *   · 节点给的是 302 跨域跳转，浏览器不该跟的直接不跟，
+       *     表现出来就是 AbortError / NotSupportedError。
+       * 这两条都不是“换个地址”能绕过的。语音那条路一直是同源吐字节的，
+       * 音乐照办——浏览器拿到的就是自己源的东西，不存在跨域这一说。
+       *
+       * 顺带落一层磁盘缓存：同一首第二次就不必再拉网。
+       */
+      app.get("/music/stream", async (c) => {
+        const id = String(c.req.query("id") ?? "").trim();
+        if (!/^\d{1,20}$/u.test(id)) return c.json({ ok: false, error: { message: "歌曲 ID 不对" } }, 400);
+
+        const cacheDir = path.join(ctx.dataDir, "v2", "music-cache");
+        const cacheFile = path.join(cacheDir, `${id}.mp3`);
+        // 这一首是不是完整版：缓存命中时按缓存时那句评语说。
+        let full = null;
+
+        let bytes = null;
+        try {
+          if (fs.existsSync(cacheFile)) bytes = fs.readFileSync(cacheFile);
+        } catch { bytes = null; }
+
+        if (!bytes || !bytes.length) {
+          try {
+            const cookie = await musicCookiePlain();
+            const audio = await resolveAudioUrl(ctx.network, { id, cookie });
+            // 先把候选链记下来：官方到底排没排进来、发没发 cookie，一看就知。
+            diagnostics({
+              event: "music.stream.candidates",
+              id,
+              hasCookie: Boolean(cookie),
+              via: audio.candidates.map((one) => `${one.via}${one.full ? "*" : ""}`).join(","),
+            });
+            let lastError = null;
+            let usedVia = "";
+            let usedFull = false;
+
+            // 官方地址排在最前；它不行才试节点。到底行不行，由这一步说了算。
+            for (const candidate of audio.candidates) {
+              try {
+                const response = await ctx.network.fetch(candidate.url, {
+                  method: "GET",
+                  headers: { "User-Agent": "Mozilla/5.0", Referer: "https://music.163.com" },
+                  timeoutMs: 45000,
+                  maxResponseBytes: 20 * 1024 * 1024,
+                });
+                if (response?.ok === false) throw new Error(`取音频失败，HTTP ${response.status}`);
+                const buffer = Buffer.from(await response.arrayBuffer());
+                if (!buffer.length) throw new Error("取回来的音频是空的");
+                bytes = buffer;
+                usedVia = candidate.via;
+                usedFull = candidate.full === true;
+                break;
+              } catch (error) {
+                lastError = error;
+                diagnostics({
+                  event: "music.stream.candidate.failed",
+                  id,
+                  via: candidate.via,
+                  error: describeError(error),
+                });
+              }
+            }
+
+            if (!bytes || !bytes.length) throw lastError || new Error("每个地址都取不到音频");
+            full = usedFull;
+
+            /*
+             * 只有完整版才落盘。片段一旦缓存下来，就把完整版永久挡在外面了
+             * （实际踩过：先听见了三十秒，之后怎么点都是那三十秒）。
+             */
+            if (usedFull) {
+              try {
+                fs.mkdirSync(cacheDir, { recursive: true });
+                fs.writeFileSync(cacheFile, bytes);
+              } catch { /* 存不下不影响这一次播放 */ }
+            }
+
+            diagnostics({
+              event: "music.stream.ready",
+              id,
+              via: usedVia,
+              full: usedFull,
+              bytes: bytes.length,
+            });
+          } catch (error) {
+            diagnostics({ event: "music.stream.failed", id, error: describeError(error) });
+            return c.json({ ok: false, error: { message: describeError(error).message } }, 502);
+          }
+        }
+
+        return c.body(bytes, 200, {
+          "content-type": "audio/mpeg",
+          /*
+           * no-store，不给浏览器缓存（2026-11-30 实机踩到）：
+           * 上一版写的是 max-age=86400，于是那版三十秒片段被浏览器记了一整天，
+           * 后来怎么点都不再问后端，日志里一次新请求都没有。
+           * 缓存要留在我们自己的磁盘上，而不是浏览器里。
+           */
+          "cache-control": "no-store",
+          "accept-ranges": "bytes",
+          // 1 = 完整版，0 = 试听片段，未知就不发这个头。
+          ...(full === null ? {} : { "x-music-full": full ? "1" : "0" }),
+        });
       });
 
       /**
@@ -12962,7 +13063,7 @@ export function apply(ctx) {
                 status: "failed", testedAt: new Date().toISOString(), error: String(message).slice(0, 300),
               },
             });
-            diagnostics({ event: "audio.test", ok: false, kind, detail: describeError(error).slice(0, 240) });
+            diagnostics({ event: "audio.test", ok: false, kind, detail: describeError(error) });
             return c.json({ ok: false, error: { message } }, 400);
           }
 

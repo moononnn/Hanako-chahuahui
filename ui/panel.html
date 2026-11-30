@@ -19,6 +19,8 @@
   </script>
 </head>
 <body>
+  <!-- 播放器本体放在最外层：它不需要看得见，但不该被任何 hidden 的容器包着。 -->
+  <audio id="music-audio" preload="auto"></audio>
   <div class="shell" id="shell">
     <button class="rail-btn" id="btn-unfold" title="展开伙伴展板" aria-label="展开伙伴展板" hidden>
       <svg class="ico" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
@@ -209,7 +211,6 @@
             <button class="music-ctrl" id="music-next" type="button" aria-label="下一首">›</button>
             <button class="music-ctrl" id="music-hide" type="button" aria-label="收起来">×</button>
           </div>
-          <audio id="music-audio" preload="auto"></audio>
         </div>
         <div class="status-line" id="status" role="status" aria-live="polite"></div>
         <div class="pending-quote" id="pending-quote" hidden>
@@ -1074,6 +1075,21 @@
     let musicTotal = 0;
     let musicReportAt = 0;
     let musicBarStowed = false;
+    /* 同源 blob 地址：换歌时要记得把上一个释放掉，不然缓存里会一直撒着。 */
+    let musicObjectUrl = "";
+    /* 这一条是不是完整版：由 /music/stream 的响应头告诉前端。null = 还不知道。 */
+    let musicIsFull = null;
+    /* 已经由后端代理，节点降级也在后端做；这两个留着只是为了让事件里的保底分支不报错。 */
+    let musicCandidates = [];
+    let musicCandidateAt = 0;
+
+    /**
+     * http 地址在 https 页面里会被当混合内容拦掉，一律升到 https。
+     * 现在音频走同源 blob 了，这个函数只留着给以后直连的地方兜底。
+     */
+    function toPlayableUrl(value) {
+      return String(value ?? "").replace(/^http:\/\//iu, "https://");
+    }
 
     function musicFmtTime(seconds) {
       const total = Math.max(0, Math.floor(Number(seconds) || 0));
@@ -1159,11 +1175,63 @@
         musicTotal = Number(data.total) || 0;
         musicLyricRows = parseLrc(data.lyric?.lyric || "");
         musicBarStowed = false;
-        el.musicAudio.src = data.url;
-        await el.musicAudio.play().catch(() => {});
+        /*
+         * 音频走同源代理，拿成 blob 再交给播放器（2026-11-30 实机踩了两回）：
+         * 直接把外部地址塞给 <audio>，CSP 的 media-src 和跨域 302 会分别报
+         * NotSupportedError 和 AbortError，换多少个地址都一样。
+         */
+        setStatus("正在下载这首歌…");
+        // 顺手挂一个时间戳：上一版的三十秒被浏览器缓过一轮，不换个地址它就咬住不放。
+        const audioRes = await hana.api.fetch(
+          `music/stream?id=${encodeURIComponent(musicTrack.id)}&v=${Date.now()}`,
+          { cache: "no-store" },
+        );
+        if (!audioRes.ok) {
+          let why = `HTTP ${audioRes.status}`;
+          try {
+            const parsed = JSON.parse(await audioRes.text());
+            if (parsed?.error?.message) why = parsed.error.message;
+          } catch { /* 不是 JSON 就用状态码 */ }
+          throw new Error(why);
+        }
+        const blob = await audioRes.blob();
+        if (!blob.size) throw new Error("取回来的音频是空的");
+        // 后端在响应头里说清楚这是完整版还是试听片段。
+        musicIsFull = audioRes.headers.get("x-music-full") === "1" ? true
+          : audioRes.headers.get("x-music-full") === "0" ? false
+            : null;
+        if (musicObjectUrl) URL.revokeObjectURL(musicObjectUrl);
+        musicObjectUrl = URL.createObjectURL(blob);
+        musicCandidates = [];
+        musicCandidateAt = 0;
+        el.musicAudio.src = musicObjectUrl;
         paintMusicBar();
         paintMusicTracks();
         setStatus("");
+        if (musicIsFull === false) setStatus("这一条只有三十秒试听，这首得会员才听得到完整一遍");
+        try {
+          await el.musicAudio.play();
+        } catch (error) {
+          /*
+           * 两种得分开说。NotAllowedError 是自动播放被拦，点一下播放键就行；
+           * NotSupportedError 是「这个地址我根本不认」，再点一百遍也没用。
+           * 混成一句话说，她就会去点那个本来就没用的播放键。
+           */
+          const raw = String(el.musicAudio.src || "");
+          let where = "地址是空的";
+          try {
+            if (raw.startsWith("blob:")) where = "同源 blob";
+            else if (raw) {
+              const parsed = new URL(raw);
+              where = `${parsed.protocol}//${parsed.hostname}`;
+            }
+          } catch { where = "地址不合法"; }
+          if (error?.name === "NotAllowedError") {
+            setStatus("浏览器不让自动播，点一下播放键就能听");
+          } else {
+            setStatus(`这个地址浏览器不认（${error?.name || "播放失败"}，${where}）`);
+          }
+        }
         reportMusicPlayback(true);
       } catch (error) {
         setStatus(`这首没放起来：${error.message}`);
@@ -1404,7 +1472,23 @@
       else paintMusicBar();
     });
     el.musicAudio.addEventListener("error", () => {
-      if (musicTrack) setStatus("这首没响起来，换一首试试。");
+      if (!musicTrack) return;
+      // 节点一个不通就换下一个，不把“这一个挂了”当成“全都挂了”。
+      if (musicCandidateAt + 1 < musicCandidates.length) {
+        musicCandidateAt += 1;
+        el.musicAudio.src = toPlayableUrl(musicCandidates[musicCandidateAt].url);
+        setStatus(`这个节点不通，换下一个…（${musicCandidates[musicCandidateAt].via}）`);
+        void el.musicAudio.play().catch(() => {});
+        return;
+      }
+      // 把媒体错误的编号报出来：1 中断 / 2 网络 / 3 解码 / 4 地址不支持。
+      const code = el.musicAudio.error?.code ?? 0;
+      const hint = code === 4 ? "这个地址放不了"
+        : code === 2 ? "音频拉不下来"
+          : code === 3 ? "解不开这个音频"
+            : "播放器出错了";
+      setStatus(`${hint}（${code || "未知"}）`);
+      void api("POST", "music/playback", { playing: false }).catch(() => {});
     });
 
     function renderEmojiGrid() {
