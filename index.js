@@ -31,7 +31,7 @@ import {
 import { hasPalette, isPaletteDone, normalizePalette, paletteToText } from "./lib/palette.js";
 import { createAvatarReader, looksLikeImage, toBytes } from "./lib/avatar.js";
 import { registerTavernImportService, renderImportedPersona } from "./lib/character-import.js";
-import { buildSystemPrompt, buildTeaseText, identityBlock, PAGE_TOOL_TEXT, replyChoiceBlock, searchToolText, shouldQuietClose, threadToMessages, VOICE_REQUEST_TEXT } from "./lib/prompt.js";
+import { buildSystemPrompt, buildTeaseText, identityBlock, PAGE_TOOL_TEXT, pickVoiceSamples, replyChoiceBlock, searchToolText, shouldQuietClose, threadToMessages, voiceSamplesBlock, VOICE_REQUEST_TEXT } from "./lib/prompt.js";
 import { selectMemesForAgent, markMemeUsed, formatMemePrompt } from "./lib/meme-pool.js";
 import { buildAmbientContextText, buildDaybookText, buildFestivalResponseText, daybookAvailable, daybookEntry, daybookHash, daybookQueryTopics, periodNoteDecision, previousAssistantBeforeUser, readDaybook, readDaybookVerbose, shouldUseDaybook } from "./lib/daybook.js";
 // 茶话会自己的一天（2026-10-31）：天气与节日不借拾光记，自己查自己记。
@@ -9017,6 +9017,9 @@ export function apply(ctx) {
       }),
       // 今日穿搭（2026-11-26）：让她知道自己今天穿着什么，被人评价时接得住。
       apparelText: apparelContextText(todayLookOf(agentId)?.look, USER_NAME),
+      // 口吻样本（2026-11-30）：从 ta 自己更早的发言里抽几句当口气参照。
+      // 只取「跳过最近 24 条」的那批——最近那批正是现在这股冷腔，拿它当样本等于自己跟自己学。
+      voiceSampleText: voiceSamplesBlock(pickVoiceSamples(threadMessages)),
       searchText: chatSearch.context,
       // 她这一轮递了一个视频过来：材料摆在她那句话旁边。
       videoText,

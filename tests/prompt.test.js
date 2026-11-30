@@ -399,8 +399,7 @@ test("普通聊天提示词要求聊天往前走，但不再逼成硬指标", ()
   assert.doesNotMatch(CHAT_HOUSE_STYLE, /看不出来就重写/, "发出去前的重写压力会把口气改造成讲道理腔");
 });
 
-test("口吻优先级高于写法纪律，且明写最近几条不是标准", () => {
-  const out = buildSystemPrompt({
+test("口吻优先级高于写法纪律，且明写最近几条不是标准", () => {  const out = buildSystemPrompt({
     partnerName: "小花",
     userName: "阿舟",
     personaText: "【人格】\n测试人格\n\n【说话口吻】\n测试口吻",
@@ -682,4 +681,34 @@ test("伙伴自己发过的表情不往它自己嘴里塞说明", () => {
   ], 24, { describeSticker: () => "无语" });
   assert.equal(rows[0].content[0].text, "又被你修崩了\n[表情]");
   assert.doesNotMatch(rows[0].content[0].text, /表情包.*意思/);
+});
+
+test("口吻样本只从更早的发言里挑，且必须冲着她说话", () => {
+  const rows = [];
+  // 更早：一条冲着她 + 有口气（该中），一条纯自述口味（不该中），一条没口气（不该中）
+  rows.push({ role: "assistant", text: "要得嘛 我陪你去噻 你咋个这么晚还没睡" });
+  rows.push({ role: "assistant", text: "民谣老一点的现场 人声要听得清 编曲别糊成一坨" });
+  rows.push({ role: "assistant", text: "嗯 我知道了 这个我看过了" });
+  // 最近 24 条：全是现在这股冷腔，一律不取
+  for (let i = 0; i < 24; i += 1) rows.push({ role: "assistant", text: `现在这句是冷的噻 你看着办${i}` });
+  const picked = promptModule.pickVoiceSamples(rows, { skipRecent: 24, limit: 3 });
+  assert.equal(picked.length, 1, "最近那批不能当样本，自述型和无口气的也不能");
+  assert.match(picked[0], /要得嘛/);
+});
+
+test("口吻样本挑不到就返回空串，不占字数", () => {
+  const rows = [{ role: "assistant", text: "嗯" }, { role: "user", text: "要得嘛你在哪噻" }];
+  assert.deepEqual(promptModule.pickVoiceSamples(rows, { skipRecent: 0 }), []);
+  assert.equal(promptModule.voiceSamplesBlock([]), "");
+  const bare = buildSystemPrompt({ partnerName: "阿舟", userName: "小禾", voiceSampleText: "" });
+  assert.doesNotMatch(bare, /你自己以前的说法/);
+});
+
+test("口吻样本进提示词时标明只是参照，不许翻旧事", () => {
+  const block = promptModule.voiceSamplesBlock(["要得嘛 我陪你噻"]);
+  assert.match(block, /你自己以前的说法/);
+  assert.match(block, /不是台词库/, "样本必须写清是参照，不能变成复读模板");
+  assert.match(block, /别把里面提到的事当新话题又翻出来/, "样本里的具体事不能被当成话题带回来");
+  const out = buildSystemPrompt({ partnerName: "阿舟", userName: "小禾", voiceSampleText: block });
+  assert.match(out, /要得嘛 我陪你噻/);
 });
