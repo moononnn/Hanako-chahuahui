@@ -81,6 +81,8 @@ import { createMobileAccess } from "./lib/mobile-access.js";
 import { createInterruptibleComposer, hasNewerUserMessage, isSpeechMessage } from "./lib/turn-window.js";
 import { createThreadRebuildScheduler } from "./lib/rebuild-queue.js";
 import { protectKey, unprotectKey, isProtectedKey, encryptionStatus } from "./lib/crypto.js";
+// 网易云（2026-11-30）：搜索与歌词走官方接口，直链借 Meting 节点。
+import { normalizeMusicConfig, searchSongs, fetchLyric, resolveAudioUrl, fetchAccount, cleanCookie, urlLooksFresh } from "./lib/netease.js";
 import { listBackgrounds, readBackgroundBytes, writeBackground, removeBackgroundFile, normalizeOpacity, normalizeTone, isBackgroundFile, fileTypeOf, detectImageType } from "./lib/background.js";
 import { pruneStickerUsage, recordStickerUsage } from "./lib/sticker-usage.js";
 import {
@@ -205,6 +207,21 @@ import {
 } from "./lib/video-tool.js";
 import { createVideoLogin } from "./lib/video-login.js";
 import { createVideoUnderstanding } from "./lib/video-understanding.js";
+import { createAudioUnderstanding } from "./lib/audio-enhance.js";
+import { createAudioQuota } from "./lib/audio-quota.js";
+// 歌单与播放（2026-11-30）：歌单按人分，播放状态只管「听到哪一句」。
+import { createMusicLists, MAX_TRACKS_PER_LIST } from "./lib/music-lists.js";
+import { createMusicPlayback, DEFAULT_PLAYBACK } from "./lib/music-playback.js";
+import {
+  AUDIO_PRESETS,
+  DEFAULT_AUDIO_PER_DAY,
+  canUnderstandAudio,
+  classifyAudioFailure,
+  describeAudioBytes,
+  globalAudioConfig,
+  normalizeAudioConfig,
+  silentProbeWav,
+} from "./lib/audio-understanding.js";
 import { normalizeVideoBook, makeVideoCandidate, addVideoCandidate, nextVideoCandidate, offerVideoCandidate, recordVideoShare,
   arrangeShareBubbles,
   selectVideoShares, videoRecallText, videoCognitions, applyVideoFeedback, videoShareLimit, videoQuotaAvailable, noteVideoSent, matchVideoStop,
@@ -757,7 +774,15 @@ export function apply(ctx) {
     }
   });
   const videoUnderstanding = createVideoUnderstanding(ctx, { diagnostics });
+  const audioUnderstanding = createAudioUnderstanding(ctx, { diagnostics });
   const store = createStore(ctx.dataDir);
+  // 听音额度按生活日算，上限跟着设置走。她没改过就是默认每天五首。
+  const audioQuota = createAudioQuota(ctx.dataDir, {
+    getMaxPerDay: () => normalizeAudioConfig(store.getGlobalSettings().audioUnderstanding).maxPerDay,
+  });
+  // 歌单（她的 + 每位伙伴的）与播放状态。都落在 app-data 里，跟设置分开。
+  const musicLists = createMusicLists(ctx.dataDir);
+  const musicPlayback = createMusicPlayback(ctx.dataDir);
   const imageReferences = createImageReferences(ctx.dataDir);
   let imageQuota = null;
   let imageQuotaError = null;
@@ -979,6 +1004,16 @@ export function apply(ctx) {
   function globalVision() {
     return globalVisionConfig(store.getGlobalSettings().vision);
   }
+
+  /** 辅助听音也只认全局这一份，跟识图同一条规矩。 */
+  function globalAudio() {
+    return globalAudioConfig(store.getGlobalSettings().audioUnderstanding);
+  }
+
+  /** 听音能不能用，以及能不能再听一首。两个都得成立才会真去听。 */
+  function audioReady() {
+    return canUnderstandAudio(store.getGlobalSettings().audioUnderstanding);
+  }
   // 三档“变没变”：只有真变了才动对应的旧东西，别为了保险把不相干的一并撤掉。
   function cityDiscoveryChanged(before, after) {
     return before.city !== after.city || String(before.code ?? "") !== String(after.code ?? "")
@@ -1166,6 +1201,26 @@ export function apply(ctx) {
       imageModel,
       imageRatios: HOST_IMAGE_RATIOS,
       imageQualities: HOST_IMAGE_QUALITIES,
+      // 辅助听音：Key 只回一个星号；今天听了几首、还剩几首也一并报给她。
+      audioUnderstanding: {
+        ...globalAudio(),
+        apiKey: globalAudio().apiKey ? "********" : "",
+        presets: AUDIO_PRESETS.map(({ id, label, baseUrl, model }) => ({ id, label, baseUrl, model })),
+        keyEncrypted: isProtectedKey(globalAudio().apiKey),
+        quota: audioQuota.usage(),
+        ready: audioReady(),
+        defaultPerDay: DEFAULT_AUDIO_PER_DAY,
+      },
+      // 网易云：cookie 只回星号，昵称存着就直接给她看，不用每次重验。
+      music: {
+        hasCookie: Boolean(global.music?.cookie),
+        cookie: global.music?.cookie ? "********" : "",
+        cookieEncrypted: isProtectedKey(global.music?.cookie),
+        status: global.music?.status || "",
+        nickname: global.music?.nickname || "",
+        checkedAt: global.music?.checkedAt || null,
+        lastError: global.music?.lastError || null,
+      },
       // 生图档位由后端给：公开版只有四档，本机开发模式会多一个测试档。
       // 测试档的数值只在本机出现，页面不硬编码它，免得数字跟着源码一起发布。
       imageTiers: [...IMAGE_TIERS],
@@ -1417,7 +1472,33 @@ export function apply(ctx) {
         });
         if (enhanced.attempted) visualAttemptAvailable = false;
         signal?.throwIfAborted();
-        const materials = enhanced.materials;
+        let materials = enhanced.materials;
+
+        // 听一遍（2026-11-29）：画面只看得到局部，声音能完整听完。两条材料不抢位置。
+        // 额度只数真听到的那次：缓存命中、额度不足、没配好都不扣。
+        if (audioReady()) {
+          const quota = audioQuota.usage();
+          if (!quota.exhausted) {
+            const audioConfig = globalAudio();
+            const audioKey = audioConfig.apiKey ? await unprotectKey(audioConfig.apiKey) : "";
+            if (audioKey) {
+              const heard = await audioUnderstanding.enhance(materials, {
+                config: audioConfig, apiKey: audioKey, cookie,
+                allowNewRequest: true, canContinue: () => !signal?.aborted, signal,
+              });
+              if (heard.reason === "observed") audioQuota.consume(agentId);
+              materials = heard.materials;
+              diagnostics({ event: "chat.tool.video.audio", agentId,
+                heard: materials?.audio?.status === "ok", reason: String(heard.reason ?? "").slice(0, 40),
+                attempted: heard.attempted === true, left: audioQuota.usage().left });
+            } else {
+              diagnostics({ event: "chat.tool.video.audio", agentId, heard: false, reason: "key-unreadable" });
+            }
+          } else {
+            diagnostics({ event: "chat.tool.video.audio", agentId, heard: false, reason: "quota-exhausted" });
+          }
+        }
+        signal?.throwIfAborted();
         diagnostics({ event: "chat.tool.video", agentId, ok: true,
           bvid: materials?.video?.bvid ?? null, readKind: materials?.readKind ?? null,
           hasVisual: materials?.visual?.status === "ok", visualReason: enhanced.reason,
@@ -1470,6 +1551,10 @@ export function apply(ctx) {
 
   const GLOBAL_SETTING_KEYS = new Set([
     "model", "recognitionModel", "ambientModel", "vision", "userNameOverride", "daybookEnabled", "workfeedEnabled",
+    // 辅助听音（2026-11-29）：跟识图、朗读各走各的一条配置，互不顶替。
+    "audioUnderstanding",
+    // 网易云（2026-11-30）：只有一个加密存的 cookie，配了才听得完整。
+    "music",
     "globalGate", "quiet", "actionStyle", "messageAvatars", "messageRefine", "typingIndicator", "myActionTail",
     // 聊天气泡的装扮：换一套壳，认白名单里的那几套。
     "bubbleSkin",
@@ -1506,6 +1591,37 @@ export function apply(ctx) {
 
   function normalizeGlobalSettingsPatch(input) {
     const patch = pickSettingsPatch(input, GLOBAL_SETTING_KEYS, "全局设置");
+    // 辅助听音：这里只清洗形状，Key 由保存路由加密。
+    // 地址或模型一动，之前那次验证就不算数了——不能拿旧绿灯顶着新地址。
+    if (Object.prototype.hasOwnProperty.call(patch, "audioUnderstanding")) {
+      const current = normalizeAudioConfig(store.getGlobalSettings().audioUnderstanding);
+      const incoming = patch.audioUnderstanding && typeof patch.audioUnderstanding === "object" ? patch.audioUnderstanding : {};
+      const next = normalizeAudioConfig({ ...current, ...incoming });
+      next.apiKey = String(incoming.apiKey ?? "");
+      if (next.baseUrl !== current.baseUrl || next.model !== current.model) {
+        next.status = "unverified";
+        next.testedAt = null;
+        next.error = null;
+      }
+      patch.audioUnderstanding = next;
+    }
+    // 网易云（2026-11-30）：cookie 这一格在保存路由里加密，这里只管形状。
+    // 页面上回显的是星号；没改就传回星号，那就当没传，不能把星号当真 cookie 存下来。
+    if (Object.prototype.hasOwnProperty.call(patch, "music")) {
+      const current = normalizeMusicConfig(store.getGlobalSettings().music);
+      const incoming = patch.music && typeof patch.music === "object" ? patch.music : {};
+      const typed = String(incoming.cookie ?? "");
+      const next = normalizeMusicConfig({ ...current, ...incoming });
+      next.cookie = typed === "********" ? current.cookie : typed;
+      if (next.cookie !== current.cookie) {
+        // cookie 一换，上次那个「验过了」就不算数了。
+        next.status = next.cookie ? "saved" : "";
+        next.checkedAt = null;
+        next.lastError = null;
+        next.nickname = "";
+      }
+      patch.music = next;
+    }
     if (Object.prototype.hasOwnProperty.call(patch, "imageTier")) patch.imageTier = normalizeImageTier(patch.imageTier);
     // 生图二次检查：独立开关，只认真布尔，默认关。
     if (Object.prototype.hasOwnProperty.call(patch, "imageReviewEnabled")) patch.imageReviewEnabled = patch.imageReviewEnabled === true;
@@ -11111,6 +11227,275 @@ export function apply(ctx) {
         return next();
       });
 
+      // ── 网易云（2026-11-30）──────────────────────────────
+      //
+      // 三层各管一段：搜索和歌词走官方接口（不要凭据），直链借 Meting 节点。
+      // cookie 只影响「能不能听完整」，不影响搜和取词，所以没填也能把一半跑通。
+
+      /** 解出 cookie 明文；没存或解不开就空串，让下游走试听。 */
+      async function musicCookiePlain() {
+        const config = normalizeMusicConfig(store.getGlobalSettings().music);
+        if (!config.cookie) return "";
+        try {
+          return cleanCookie(await unprotectKey(config.cookie));
+        } catch (error) {
+          diagnostics({ event: "music.cookie.decrypt.failed", error: describeError(error) });
+          return "";
+        }
+      }
+
+      app.get("/music/search", async (c) => {
+        const keyword = String(c.req.query("q") ?? "").trim();
+        const offset = Number(c.req.query("offset") ?? 0);
+        const limit = Number(c.req.query("limit") ?? 30);
+        if (!keyword) return c.json({ ok: false, error: { message: "想听什么？先说个歌名或者歌手" } }, 400);
+        try {
+          const cookie = await musicCookiePlain();
+          const result = await searchSongs(ctx.network, { keyword, offset, limit, cookie });
+          return c.json({ ok: true, ...result, hasCookie: Boolean(cookie) });
+        } catch (error) {
+          diagnostics({ event: "music.search.failed", keyword, error: describeError(error).slice(0, 240) });
+          return c.json({
+            ok: false,
+            error: {
+              message: describeError(error),
+              cooldown: Boolean(error?.cooldown),
+              retryAfterMs: Number(error?.retryAfterMs) || 0,
+            },
+          }, 400);
+        }
+      });
+
+      app.get("/music/lyric", async (c) => {
+        const id = String(c.req.query("id") ?? "").trim();
+        if (!id) return c.json({ ok: false, error: { message: "缺少歌曲 ID" } }, 400);
+        try {
+          const cookie = await musicCookiePlain();
+          const result = await fetchLyric(ctx.network, { id, cookie });
+          return c.json({ ok: true, ...result });
+        } catch (error) {
+          diagnostics({ event: "music.lyric.failed", id, error: describeError(error).slice(0, 240) });
+          return c.json({ ok: false, error: { message: describeError(error), cooldown: Boolean(error?.cooldown) } }, 400);
+        }
+      });
+
+      app.get("/music/url", async (c) => {
+        const id = String(c.req.query("id") ?? "").trim();
+        if (!id) return c.json({ ok: false, error: { message: "缺少歌曲 ID" } }, 400);
+        try {
+          const cookie = await musicCookiePlain();
+          const audio = await resolveAudioUrl(ctx.network, { id, cookie });
+          // 地址里带时间戳，放久了会失效；界面据此决定要不要重新取。
+          return c.json({ ok: true, url: audio.url, via: audio.via, fresh: urlLooksFresh(audio.url), hasCookie: Boolean(cookie) });
+        } catch (error) {
+          diagnostics({ event: "music.url.failed", id, error: describeError(error).slice(0, 240) });
+          return c.json({ ok: false, error: { message: describeError(error) } }, 502);
+        }
+      });
+
+      /**
+       * 存 cookie。**先验再存**：验不过的写进去，只会让她以为已经通了，
+       * 然后去怪「怎么还是只听得到三十秒」。
+       * 传空串是清除，走同一条路。
+       */
+      app.post("/music/cookie", async (c) => {
+        const body = await c.req.json().catch(() => ({}));
+        const typed = cleanCookie(body?.cookie ?? "");
+        const current = normalizeMusicConfig(store.getGlobalSettings().music);
+
+        if (!typed) {
+          store.setGlobalSettings({
+            music: { ...current, cookie: "", status: "", nickname: "", checkedAt: null, lastError: null },
+          });
+          diagnostics({ event: "music.cookie.cleared" });
+          return c.json({ ok: true, music: globalSettingsView().music });
+        }
+
+        try {
+          const account = await fetchAccount(ctx.network, { cookie: typed });
+          if (!account.ok) {
+            const message = account.reason || "这串 cookie 网易云没认";
+            diagnostics({ event: "music.cookie.rejected", detail: account.detail || "", cookieLen: typed.length });
+            store.setGlobalSettings({
+              music: { ...current, lastError: message.slice(0, 300) },
+            });
+            return c.json({ ok: false, error: { message } }, 400);
+          }
+          const stored = await protectKey(typed);
+          store.setGlobalSettings({
+            music: {
+              ...current,
+              cookie: stored || typed,
+              status: "verified",
+              nickname: account.nickname,
+              checkedAt: new Date().toISOString(),
+              lastError: null,
+            },
+          });
+          diagnostics({ event: "music.cookie.saved", nickname: account.nickname });
+          return c.json({ ok: true, music: globalSettingsView().music });
+        } catch (error) {
+          const message = describeError(error);
+          store.setGlobalSettings({ music: { ...current, lastError: message.slice(0, 300) } });
+          diagnostics({ event: "music.cookie.failed", error: message.slice(0, 240) });
+          return c.json({ ok: false, error: { message, cooldown: Boolean(error?.cooldown) } }, 400);
+        }
+      });
+
+      // ── 歌单（2026-11-30）──────────────────────────────
+      //
+      // 歌单是按人分的：agentId 空串是她的，有值是那位伙伴自己的。
+      // 一起听不合并歌单——伙伴加入时按**她的**列表从头放，这是她定的规矩。
+
+      app.get("/music/lists", (c) => {
+        const lists = musicLists.all();
+        // 留一行账：前端说「加了但看不见」的时候，先分清楚是没读到还是没画出来。
+        diagnostics({
+          event: "music.lists.read",
+          lists: lists.length,
+          tracks: lists.reduce((sum, one) => sum + one.tracks.length, 0),
+        });
+        return c.json({ ok: true, lists, playback: musicPlayback.get() });
+      });
+
+      app.post("/music/lists", async (c) => {
+        const body = await c.req.json().catch(() => ({}));
+        try {
+          const list = musicLists.create({
+            agentId: String(body?.agentId ?? ""),
+            name: String(body?.name ?? ""),
+          });
+          return c.json({ ok: true, list });
+        } catch (error) {
+          return c.json({ ok: false, error: { message: describeError(error) } }, Number(error?.code) || 400);
+        }
+      });
+
+      app.post("/music/lists/:id/tracks", async (c) => {
+        const body = await c.req.json().catch(() => ({}));
+        const result = musicLists.addTrack(c.req.param("id"), body?.track);
+        if (!result) return c.json({ ok: false, error: { message: "没找到这个歌单" } }, 404);
+        return c.json({ ok: true, added: result.added, list: result.list });
+      });
+
+      app.post("/music/lists/:id/remove-track", async (c) => {
+        const body = await c.req.json().catch(() => ({}));
+        const result = musicLists.removeTrack(c.req.param("id"), body?.trackId);
+        if (!result) return c.json({ ok: false, error: { message: "没找到这个歌单" } }, 404);
+        return c.json({ ok: true, removed: result.removed, list: result.list });
+      });
+
+      app.post("/music/lists/:id/rename", async (c) => {
+        const body = await c.req.json().catch(() => ({}));
+        const list = musicLists.rename(c.req.param("id"), body?.name);
+        if (!list) return c.json({ ok: false, error: { message: "没找到这个歌单" } }, 404);
+        return c.json({ ok: true, list });
+      });
+
+      app.post("/music/lists/:id/delete", (c) => {
+        const ok = musicLists.remove(c.req.param("id"));
+        if (!ok) return c.json({ ok: false, error: { message: "没找到这个歌单" } }, 404);
+        return c.json({ ok: true });
+      });
+
+      /**
+       * 开播某一首。地址和歌词现取不缓存——
+       * 直链里带时间戳，缓存下来的那个明天就是死链。
+       */
+      app.get("/music/play", async (c) => {
+        const listId = String(c.req.query("listId") ?? "");
+        const rawIndex = Number(c.req.query("index") ?? 0);
+        const list = musicLists.get(listId);
+        if (!list) return c.json({ ok: false, error: { message: "没找到这个歌单" } }, 404);
+        if (!list.tracks.length) return c.json({ ok: false, error: { message: "这个歌单还是空的" } }, 404);
+
+        const last = list.tracks.length - 1;
+        const index = Math.max(0, Math.min(last, Number.isFinite(rawIndex) ? Math.floor(rawIndex) : 0));
+        const track = list.tracks[index];
+        if (!track) return c.json({ ok: false, error: { message: "这一首不在了" } }, 404);
+
+        try {
+          const cookie = await musicCookiePlain();
+          // 歌词拿不到不影响放歌，所以分开接，不把两条腿绑在一根线上。
+          const audio = await resolveAudioUrl(ctx.network, { id: track.id, cookie });
+          const lyric = await fetchLyric(ctx.network, { id: track.id, cookie })
+            .catch(() => ({ lyric: "", translation: "", roma: "" }));
+
+          musicPlayback.set({
+            listId: list.id,
+            index,
+            trackId: track.id,
+            durationMs: track.durationMs,
+            progress: 0,
+            lyricsLine: "",
+            lyricsAt: 0,
+          });
+
+          return c.json({
+            ok: true,
+            track,
+            index,
+            total: list.tracks.length,
+            url: audio.url,
+            via: audio.via,
+            fresh: urlLooksFresh(audio.url),
+            hasCookie: Boolean(cookie),
+            lyric,
+          });
+        } catch (error) {
+          diagnostics({ event: "music.play.failed", id: track.id, error: describeError(error).slice(0, 240) });
+          return c.json({ ok: false, error: { message: describeError(error) } }, 502);
+        }
+      });
+
+      /**
+       * 前端报进度。伙伴要知道「听到第几句」全靠这条，
+       * 所以它接受得很宽，只要是个对象就存，不因为某一格脏了就把整次丢掉。
+       */
+      app.post("/music/playback", async (c) => {
+        const body = await c.req.json().catch(() => ({}));
+        const next = musicPlayback.set(body && typeof body === "object" ? body : {});
+        return c.json({ ok: true, playback: next });
+      });
+
+      /** 一起听的开与散。加入时按她的列表从头放，这是她定下的规矩。 */
+      app.post("/music/together", async (c) => {
+        const body = await c.req.json().catch(() => ({}));
+        const action = String(body?.action ?? "");
+        const agentId = String(body?.agentId ?? "").trim();
+        const current = musicPlayback.get();
+
+        if (action === "end") {
+          const next = musicPlayback.set({ together: null });
+          return c.json({ ok: true, playback: next });
+        }
+
+        if (!agentId) return c.json({ ok: false, error: { message: "先说跟谁一起听" } }, 400);
+
+        if (action === "invite") {
+          const next = musicPlayback.set({
+            together: { agentId, state: "invited", since: new Date().toISOString(), reply: "" },
+          });
+          return c.json({ ok: true, playback: next });
+        }
+
+        if (action === "join" || action === "decline") {
+          if (!current.together || current.together.agentId !== agentId) {
+            return c.json({ ok: false, error: { message: "这会儿没有待回的邀请" } }, 409);
+          }
+          const next = musicPlayback.set({
+            together: {
+              ...current.together,
+              state: action === "join" ? "joined" : "declined",
+              reply: String(body?.reply ?? "").slice(0, 200),
+            },
+          });
+          return c.json({ ok: true, playback: next });
+        }
+
+        return c.json({ ok: false, error: { message: "不认识这个动作" } }, 400);
+      });
+
       // 设置页「用量」那页。读数只走宿主账本，拿不到就说拿不到——
       // 空列表不能画成一排零，那会让她以为这段时间真的没花过。
       app.get("/usage", async (c) => {
@@ -12509,6 +12894,71 @@ export function apply(ctx) {
         }
       });
 
+      /**
+       * 听音「测一下」。
+       *
+       * 送一段 0.5 秒静音：只验地址、Key 和「这个模型接不接音频」三件事，
+       * 不验效果、不占听歌额度、不写缓存。过了才盖 verified，没过把原因留给她。
+       */
+      app.post("/settings/audio/test", async (c) => {
+        try {
+          const body = await c.req.json().catch(() => ({}));
+          const saved = normalizeAudioConfig(store.getGlobalSettings().audioUnderstanding);
+          const incoming = body && typeof body === "object" ? body : {};
+          const config = normalizeAudioConfig({ ...saved, ...incoming });
+          const typed = String(incoming.apiKey ?? "").trim();
+          const apiKey = typed && typed !== "********"
+            ? typed
+            : (saved.apiKey ? await unprotectKey(saved.apiKey) : "");
+          if (!config.baseUrl || !config.model) return c.json({ ok: false, error: { message: "先选一个模型或者把地址和模型名填上" } }, 400);
+          if (!apiKey) return c.json({ ok: false, error: { message: "还没填 Key" } }, 400);
+
+          let result;
+          try {
+            const fetcher = ctx.network.fetch.bind(ctx.network);
+            result = await describeAudioBytes({
+              fetchImpl: fetcher,
+              config: { ...config, apiKey },
+              bytes: silentProbeWav(),
+              mimeType: "audio/wav",
+              title: "",
+              duration: 0,
+              timeoutMs: 60_000,
+            });
+          } catch (error) {
+            const kind = classifyAudioFailure(error);
+            const message = kind === "quota" ? "额度或余额不够"
+              : kind === "auth" ? "Key 没过验证"
+                : kind === "network" ? "连不上这个地址"
+                  : describeError(error);
+            // 失败也要落盘：她换一个 Key 之前，页面上得一直看得见上次为什么不行。
+            const current = normalizeAudioConfig(store.getGlobalSettings().audioUnderstanding);
+            const keyStored = typed && typed !== "********" ? await protectKey(typed) : current.apiKey;
+            store.setGlobalSettings({
+              audioUnderstanding: {
+                ...current, ...config, apiKey: keyStored || current.apiKey,
+                status: "failed", testedAt: new Date().toISOString(), error: String(message).slice(0, 300),
+              },
+            });
+            diagnostics({ event: "audio.test", ok: false, kind, detail: describeError(error).slice(0, 240) });
+            return c.json({ ok: false, error: { message } }, 400);
+          }
+
+          const current = normalizeAudioConfig(store.getGlobalSettings().audioUnderstanding);
+          const keyStored = typed && typed !== "********" ? await protectKey(typed) : current.apiKey;
+          store.setGlobalSettings({
+            audioUnderstanding: {
+              ...current, ...config, apiKey: keyStored || current.apiKey,
+              status: "verified", testedAt: new Date().toISOString(), error: null,
+            },
+          });
+          diagnostics({ event: "audio.test", ok: true, model: config.model, audioTokens: result.audioTokens });
+          return c.json({ ok: true, global: globalSettingsView(), reply: String(result.text || "").slice(0, 200), audioTokens: result.audioTokens || 0 });
+        } catch (error) {
+          return c.json({ ok: false, error: { message: describeError(error) } }, 400);
+        }
+      });
+
       app.put("/settings/global", async (c) => {
         try {
           const body = await c.req.json();
@@ -12551,6 +13001,23 @@ export function apply(ctx) {
           // 生图没有需要落盘的密钥：用的是宿主里已经登录好的账号，这里只存一个选用哪家的偏好。
           // 搜索 Key 不走这条通用路：它有自己专门的路由（每家一把锁、各自的加密与状态）。
           // 通用路径一旦也写这个字段，就多一条可能明文落盘的口子。
+          if (globalPatch.audioUnderstanding) {
+            const currentAudio = normalizeAudioConfig(store.getGlobalSettings().audioUnderstanding);
+            const typedAudio = String(globalPatch.audioUnderstanding.apiKey ?? "").trim();
+            if (!typedAudio || typedAudio === "********") {
+              // 没填、或只看到打码占位：沿用旧值，不把占位符当 Key 存下去。
+              globalPatch.audioUnderstanding.apiKey = currentAudio.apiKey || "";
+            } else {
+              const storedAudio = await protectKey(typedAudio);
+              if (!storedAudio) return c.json({ ok: false, error: { message: "听音的 Key 没法安全保存，先别填" } }, 400);
+              globalPatch.audioUnderstanding.apiKey = storedAudio;
+              // 换了 Key 以前的验证也不作数：让用户重测一次，不拿旧绿灯冒充。
+              if (typedAudio !== currentAudio.apiKey) {
+                globalPatch.audioUnderstanding.status = "unverified";
+                globalPatch.audioUnderstanding.testedAt = null;
+              }
+            }
+          }
           if (globalPatch.searchEnhancement) {
             return c.json({ ok: false, error: { message: "搜索设置请用搜索那一页自己改" } }, 400);
           }

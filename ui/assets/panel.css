@@ -2359,5 +2359,167 @@ body.ob-open { overflow: hidden; }
   body.slot-embedded .friends { top: calc(8px + var(--host-safe-top)); margin-top: 0; }
 }
 
+/* ── 一起听（2026-11-30）────────────────────────────────
+
+   播放条挂在输入框上方，跟待发图片、引用消息同一层：都是「手里正拿着
+   的东西」，写消息时看得见，也不把聊天顶上去。
+
+   歌词只给一行。不是做不起滚动歌词，是这一条本来就不是给人看的——
+   它是给伙伴看她听到哪了。想要整页歌词去看播放器。 */
+.music-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 12px 6px;
+  padding: 8px 10px;
+  background: var(--paper);
+  border: 1px solid var(--line-soft);
+  border-radius: var(--r-md, 12px);
+}
+.music-bar[hidden] { display: none; }
+
+.music-bar-cover {
+  flex: none;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  border: 1px solid var(--line-soft);
+  border-radius: 9px;
+  background: var(--accent-soft);
+  color: var(--ink-soft);
+  overflow: hidden;
+  cursor: pointer;
+}
+.music-bar-cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.music-bar-cover img[hidden] { display: none; }
+.music-cover-fallback { width: 100%; height: 100%; padding: 8px; fill: none; stroke: currentColor; stroke-width: 1.35; stroke-linecap: round; stroke-linejoin: round; }
+
+.music-bar-body { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.music-bar-line { display: flex; align-items: baseline; gap: 8px; }
+.music-bar-title { flex: 1 1 auto; min-width: 0; font-size: 13px; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.music-bar-time { flex: none; font-size: 11px; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
+.music-bar-lyric { font-size: 11.5px; color: var(--ink-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-height: 15px; }
+.music-bar-track { position: relative; height: 2px; border-radius: 2px; background: var(--line-soft); overflow: hidden; }
+.music-bar-track i { position: absolute; inset: 0 auto 0 0; width: 0; background: var(--primary); border-radius: 2px; transition: width .25s linear; }
+
+.music-bar-ctrl { flex: none; display: flex; align-items: center; gap: 2px; }
+.music-ctrl {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink-soft);
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+}
+.music-ctrl:hover { background: var(--accent-soft); color: var(--primary-deep, var(--primary)); }
+.music-ctrl.is-main { font-size: 12px; }
+
+/* 抽屉：跟表情抽屉共一个位置与层叠，不同时开 */
+.music-drawer {
+  position: absolute;
+  z-index: 5;
+  left: 14px;
+  right: 14px;
+  bottom: calc(100% + 8px);
+  max-height: min(460px, 58vh);
+  display: flex;
+  flex-direction: column;
+  padding: 12px;
+  background: var(--paper);
+  border: 1px solid var(--line-soft);
+  border-radius: var(--r-xl);
+  box-shadow: var(--sh-2);
+}
+.music-drawer[hidden] { display: none; }
+.music-drawer-head { display: flex; align-items: center; gap: 8px; padding-bottom: 10px; border-bottom: 1px solid var(--line-soft); font-size: 13px; color: var(--ink); }
+.music-search { display: flex; gap: 8px; padding: 10px 0 8px; }
+.music-search input {
+  flex: 1 1 auto; min-width: 0;
+  padding: 7px 10px;
+  font-size: 13px;
+  color: var(--ink);
+  background: rgba(255, 255, 255, .82);
+  border: 1px solid var(--line-soft);
+  border-radius: var(--r-sm);
+}
+.music-search button {
+  flex: none;
+  padding: 0 14px;
+  font-size: 13px;
+  color: var(--primary-deep, var(--primary));
+  background: var(--accent-soft);
+  border: 1px solid rgba(93, 174, 142, .24);
+  border-radius: var(--r-sm);
+  cursor: pointer;
+}
+.music-tabs { display: flex; align-items: center; gap: 6px; flex: none; overflow-x: auto; padding-bottom: 8px; }
+.music-tab {
+  flex: none;
+  padding: 4px 10px;
+  font-size: 12px;
+  color: var(--ink-soft);
+  background: transparent;
+  border: 1px solid var(--line-soft);
+  border-radius: 999px;
+  cursor: pointer;
+}
+.music-tab.on { color: var(--primary-deep, var(--primary)); background: var(--accent-soft); border-color: rgba(93, 174, 142, .3); }
+.music-body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 6px; }
+/* 搜索结果和歌单得分开。挤在一区里，搜一次就把歌单顶到看不见，
+   她就会以为「加进去了但没地方看」。 */
+.music-results {
+  flex: 0 1 auto;
+  max-height: 46%;
+  overflow-y: auto;
+  padding-bottom: 6px;
+  border-bottom: 1px dashed var(--line-soft);
+}
+.music-results[hidden] { display: none; }
+.music-tracks { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+.music-section-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 4px 4px;
+  font-size: 11.5px;
+  color: var(--ink-soft);
+}
+.music-section-head button {
+  padding: 0 8px;
+  font-size: 11.5px;
+  color: var(--ink-soft);
+  background: transparent;
+  border: 1px solid var(--line-soft);
+  border-radius: 999px;
+  cursor: pointer;
+}
+.music-empty { padding: 22px 4px; font-size: 12.5px; color: var(--ink-soft); text-align: center; }
+.music-row { display: flex; align-items: center; gap: 10px; padding: 7px 4px; border-bottom: 1px solid var(--line-soft); }
+.music-row:last-child { border-bottom: 0; }
+.music-row-main { flex: 1 1 auto; min-width: 0; cursor: pointer; }
+.music-row-title { font-size: 13px; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.music-row-sub { font-size: 11px; color: var(--ink-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.music-row.on .music-row-title { color: var(--primary-deep, var(--primary)); }
+.music-row-btn {
+  flex: none;
+  padding: 3px 8px;
+  font-size: 11.5px;
+  color: var(--ink-soft);
+  background: transparent;
+  border: 1px solid var(--line-soft);
+  border-radius: 999px;
+  cursor: pointer;
+}
+.music-row-btn:hover { color: var(--primary-deep, var(--primary)); border-color: rgba(93, 174, 142, .3); background: var(--accent-soft); }
+
+@media (max-width: 600px) {
+  .music-bar { margin: 0 6px 6px; }
+  .music-drawer { left: 6px; right: 6px; }
+}
+
 
 

@@ -143,6 +143,31 @@
             </div>
           </div>
         </div>
+        <div class="music-drawer" id="music-drawer" hidden>
+          <div class="music-drawer-head">
+            <span id="music-drawer-title">歌单</span>
+            <span class="picker-spacer"></span>
+            <button class="sticker-tool" id="music-invite" type="button" hidden>邀请 ta 一起听</button>
+            <button class="sticker-tool" id="music-drawer-close" type="button">收起</button>
+          </div>
+          <div class="music-search">
+            <input id="music-search" type="search" placeholder="搜歌名或歌手…" aria-label="搜歌">
+            <button id="music-search-go" type="button">搜</button>
+          </div>
+          <div class="music-tabs" id="music-tabs"></div>
+          <div class="music-body">
+            <div class="music-results" id="music-results" hidden>
+              <div class="music-section-head">
+                <span>搜到的</span>
+                <span class="picker-spacer"></span>
+                <button id="music-results-close" type="button">收起</button>
+              </div>
+              <div id="music-results-rows"></div>
+            </div>
+            <div class="music-section-head" id="music-tracks-head"><span>这个歌单</span></div>
+            <div class="music-tracks" id="music-tracks"></div>
+          </div>
+        </div>
         <div class="pending-image" id="pending-image" hidden>
           <button class="pending-image-view" id="pending-image-view" type="button" title="点击放大查看待发送图片">
             <img id="pending-image-thumb" alt="待发送图片">
@@ -165,6 +190,27 @@
           </div>
           <button class="pending-image-remove" id="pending-sticker-remove" type="button" title="取消这张表情包" aria-label="取消这张表情包">×</button>
         </div>
+        <div class="music-bar" id="music-bar" hidden>
+          <button class="music-bar-cover" id="music-cover-btn" type="button" aria-label="打开歌单">
+            <img id="music-cover-img" alt="" hidden>
+            <svg class="music-cover-fallback" viewBox="0 0 20 20" aria-hidden="true"><path d="M7.6 14.4V5.3l7-1.4v9.1"></path><circle cx="6" cy="14.6" r="1.7"></circle><circle cx="13" cy="13.1" r="1.7"></circle></svg>
+          </button>
+          <div class="music-bar-body">
+            <div class="music-bar-line">
+              <span class="music-bar-title" id="music-bar-title"></span>
+              <span class="music-bar-time" id="music-bar-time">0:00</span>
+            </div>
+            <div class="music-bar-lyric" id="music-bar-lyric"></div>
+            <div class="music-bar-track" id="music-bar-track"><i id="music-bar-fill"></i></div>
+          </div>
+          <div class="music-bar-ctrl">
+            <button class="music-ctrl" id="music-prev" type="button" aria-label="上一首">‹</button>
+            <button class="music-ctrl is-main" id="music-toggle" type="button" aria-label="播放">▶</button>
+            <button class="music-ctrl" id="music-next" type="button" aria-label="下一首">›</button>
+            <button class="music-ctrl" id="music-hide" type="button" aria-label="收起来">×</button>
+          </div>
+          <audio id="music-audio" preload="auto"></audio>
+        </div>
         <div class="status-line" id="status" role="status" aria-live="polite"></div>
         <div class="pending-quote" id="pending-quote" hidden>
           <div><strong>引用这条消息</strong><span id="pending-quote-text"></span></div>
@@ -181,6 +227,9 @@
             </button>
             <button class="emoji-btn" id="btn-emoji" type="button" title="表情和表情包" aria-label="打开表情和表情包" disabled>
               <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7.2"></circle><path d="M6.8 11.8c.9 1.1 1.9 1.6 3.2 1.6s2.3-.5 3.2-1.6M7.2 8h.1M12.7 8h.1"></path></svg>
+            </button>
+            <button class="emoji-btn" id="btn-music" type="button" title="一起听歌" aria-label="打开歌单" disabled>
+              <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7.6 14.4V5.3l7-1.4v9.1"></path><circle cx="6" cy="14.6" r="1.7"></circle><circle cx="13" cy="13.1" r="1.7"></circle></svg>
             </button>
           </div>
           <input id="image-file" type="file" accept="image/png,image/jpeg,image/gif,image/webp" hidden>
@@ -298,6 +347,31 @@
       subtitle: document.getElementById("subtitle"),
       emptyTip: document.getElementById("empty-tip"),
       emojiButton: document.getElementById("btn-emoji"),
+      musicButton: document.getElementById("btn-music"),
+      musicDrawer: document.getElementById("music-drawer"),
+      musicDrawerTitle: document.getElementById("music-drawer-title"),
+      musicDrawerClose: document.getElementById("music-drawer-close"),
+      musicInvite: document.getElementById("music-invite"),
+      musicSearch: document.getElementById("music-search"),
+      musicSearchGo: document.getElementById("music-search-go"),
+      musicTabs: document.getElementById("music-tabs"),
+      musicResults: document.getElementById("music-results"),
+      musicResultsRows: document.getElementById("music-results-rows"),
+      musicResultsClose: document.getElementById("music-results-close"),
+      musicTracksHead: document.getElementById("music-tracks-head"),
+      musicTracks: document.getElementById("music-tracks"),
+      musicBar: document.getElementById("music-bar"),
+      musicCoverBtn: document.getElementById("music-cover-btn"),
+      musicCoverImg: document.getElementById("music-cover-img"),
+      musicBarTitle: document.getElementById("music-bar-title"),
+      musicBarTime: document.getElementById("music-bar-time"),
+      musicBarLyric: document.getElementById("music-bar-lyric"),
+      musicBarFill: document.getElementById("music-bar-fill"),
+      musicPrev: document.getElementById("music-prev"),
+      musicToggle: document.getElementById("music-toggle"),
+      musicNext: document.getElementById("music-next"),
+      musicHide: document.getElementById("music-hide"),
+      musicAudio: document.getElementById("music-audio"),
       emojiDrawer: document.getElementById("emoji-drawer"),
       emojiTabs: document.getElementById("emoji-tabs"),
       stickerNewGroup: document.getElementById("sticker-new-group"),
@@ -981,6 +1055,357 @@
       hideStickerPreview();
       el.emojiButton.classList.remove("is-open", "is-pop"); // 亮态跟着抽屉一起收
     }
+
+    /* ── 一起听（2026-11-30）────────────────────────────────
+
+       歌单按人分：`agentId` 空串是她的，有值是那位伙伴自己的。
+       这里只做她那一半：搜歌、入单、放歌。伙伴那一半（分享、加入）
+       另走主动消息与聊天，不在这里。
+
+       播放条挂在输入框上方，歌词只滚一行。那一行不是给人念的——
+       是让伙伴知道她听到哪一句了。 */
+    const MUSIC_REPORT_MS = 5000;
+    let musicLists = [];
+    let musicListId = "";
+    let musicPlayback = null;
+    let musicLyricRows = [];
+    let musicTrack = null;
+    let musicIndex = 0;
+    let musicTotal = 0;
+    let musicReportAt = 0;
+    let musicBarStowed = false;
+
+    function musicFmtTime(seconds) {
+      const total = Math.max(0, Math.floor(Number(seconds) || 0));
+      return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
+    }
+
+    /** LRC → [{at, text}]。认不出的行直接跳，有的歌词带时间轴以外的标记。 */
+    function parseLrc(raw) {
+      const rows = [];
+      for (const line of String(raw || "").split("\n")) {
+        const hit = /^\[(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?\]/u.exec(line);
+        if (!hit) continue;
+        const text = line.replace(/^\[[^\]]*\]/gu, "").trim();
+        if (!text) continue;
+        const extra = hit[3] ? Number(`0.${hit[3]}`) : 0;
+        rows.push({ at: Number(hit[1]) * 60 + Number(hit[2]) + extra, text });
+      }
+      rows.sort((a, b) => a.at - b.at);
+      return rows;
+    }
+
+    function lyricAt(seconds) {
+      let hit = "";
+      for (const row of musicLyricRows) {
+        if (row.at > seconds + 0.15) break;
+        hit = row.text;
+      }
+      return hit;
+    }
+
+    function paintMusicBar() {
+      const audio = el.musicAudio;
+      const on = Boolean(musicTrack);
+      el.musicBar.hidden = !on || musicBarStowed;
+      if (!on) return;
+
+      el.musicBarTitle.textContent = musicTrack.artists
+        ? `${musicTrack.title} · ${musicTrack.artists}`
+        : musicTrack.title;
+      if (musicTrack.cover) {
+        el.musicCoverImg.src = musicTrack.cover;
+        el.musicCoverImg.hidden = false;
+      } else {
+        el.musicCoverImg.hidden = true;
+      }
+
+      const now = Number(audio.currentTime) || 0;
+      const dur = Number(audio.duration) || (Number(musicTrack.durationMs) || 0) / 1000;
+      el.musicBarTime.textContent = musicFmtTime(now);
+      el.musicBarFill.style.width = dur > 0 ? `${Math.min(100, (now / dur) * 100)}%` : "0%";
+      el.musicBarLyric.textContent = lyricAt(now) || (musicLyricRows.length ? "" : "这首歌没词");
+      el.musicToggle.textContent = audio.paused ? "▶" : "❚❚";
+    }
+
+    /** 向后端报一句「听到哪了」。伙伴知道她在听什么全靠这条。 */
+    function reportMusicPlayback(force = false) {
+      if (!musicTrack) return;
+      const now = Date.now();
+      if (!force && now - musicReportAt < MUSIC_REPORT_MS) return;
+      musicReportAt = now;
+      const audio = el.musicAudio;
+      const seconds = Number(audio.currentTime) || 0;
+      void api("POST", "music/playback", {
+        trackId: musicTrack.id,
+        playing: !audio.paused,
+        progress: Math.round(seconds * 10) / 10,
+        durationMs: musicTrack.durationMs || Math.round((Number(audio.duration) || 0) * 1000),
+        lyricsLine: lyricAt(seconds),
+        lyricsAt: Math.round(seconds),
+      }).then((data) => {
+        if (data?.playback) musicPlayback = data.playback;
+      }).catch(() => {});
+    }
+
+    async function playMusicAt(listId, index) {
+      if (!listId) return;
+      setStatus("正在取这首歌…");
+      try {
+        const data = await api("GET", `music/play?listId=${encodeURIComponent(listId)}&index=${Number(index) || 0}`, null, { timeoutMs: 35000 });
+        musicListId = listId;
+        musicTrack = data.track;
+        musicIndex = Number(data.index) || 0;
+        musicTotal = Number(data.total) || 0;
+        musicLyricRows = parseLrc(data.lyric?.lyric || "");
+        musicBarStowed = false;
+        el.musicAudio.src = data.url;
+        await el.musicAudio.play().catch(() => {});
+        paintMusicBar();
+        paintMusicTracks();
+        setStatus("");
+        reportMusicPlayback(true);
+      } catch (error) {
+        setStatus(`这首没放起来：${error.message}`);
+      }
+    }
+
+    function toggleMusicPlay() {
+      if (!musicTrack) return;
+      if (el.musicAudio.paused) void el.musicAudio.play().catch(() => {});
+      else el.musicAudio.pause();
+    }
+
+    function musicStep(delta) {
+      if (!musicListId || !musicTotal) return;
+      void playMusicAt(musicListId, (musicIndex + Number(delta) + musicTotal) % musicTotal);
+    }
+
+    function openMusicDrawer() {
+      if (!current) return;
+      el.musicDrawer.hidden = false;
+      el.musicButton.classList.add("is-open");
+      void loadMusicLists();
+    }
+
+    function closeMusicDrawer() {
+      el.musicDrawer.hidden = true;
+      el.musicButton.classList.remove("is-open");
+    }
+
+    async function loadMusicLists() {
+      try {
+        const data = await api("GET", "music/lists");
+        musicLists = Array.isArray(data.lists) ? data.lists : [];
+        if (data.playback) musicPlayback = data.playback;
+        const mine = musicLists.filter((one) => !one.agentId);
+        // 第一次来什么都没有：直接给她建一个默认的，不先逼她起名字。
+        if (!mine.length) {
+          const made = await api("POST", "music/lists", { agentId: "", name: "我喜欢的" });
+          musicLists = [...musicLists, made.list];
+          musicListId = made.list.id;
+        } else if (!musicListId || !musicLists.some((one) => one.id === musicListId)) {
+          musicListId = mine[0].id;
+        }
+        paintMusicTabs();
+        paintMusicTracks();
+      } catch (error) {
+        el.musicTracks.innerHTML = "";
+        const tip = document.createElement("p");
+        tip.className = "music-empty";
+        tip.textContent = `歌单没读出来：${error.message}`;
+        el.musicTracks.appendChild(tip);
+      }
+    }
+
+    function paintMusicTabs() {
+      el.musicTabs.innerHTML = "";
+      for (const list of musicLists.filter((one) => !one.agentId)) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = `music-tab${list.id === musicListId ? " on" : ""}`;
+        btn.textContent = list.tracks.length ? `${list.name} ${list.tracks.length}` : list.name;
+        btn.onclick = () => {
+          musicListId = list.id;
+          paintMusicTabs();
+          paintMusicTracks();
+        };
+        el.musicTabs.appendChild(btn);
+      }
+    }
+
+    function paintMusicTracks() {
+      el.musicTracks.innerHTML = "";
+      const list = musicLists.find((one) => one.id === musicListId);
+      el.musicDrawerTitle.textContent = list ? list.name : "歌单";
+      el.musicInvite.hidden = !(list && list.tracks.length);
+      if (!list || !list.tracks.length) {
+        const tip = document.createElement("p");
+        tip.className = "music-empty";
+        tip.textContent = "这个歌单还空着。上面搜一首，加进来。";
+        el.musicTracks.appendChild(tip);
+        return;
+      }
+
+      list.tracks.forEach((track, index) => {
+        const row = document.createElement("div");
+        row.className = `music-row${musicTrack && musicTrack.id === track.id ? " on" : ""}`;
+
+        const main = document.createElement("div");
+        main.className = "music-row-main";
+        const title = document.createElement("div");
+        title.className = "music-row-title";
+        title.textContent = track.title;
+        const sub = document.createElement("div");
+        sub.className = "music-row-sub";
+        sub.textContent = track.artists || "";
+        main.append(title, sub);
+        main.onclick = () => void playMusicAt(list.id, index);
+
+        const del = document.createElement("button");
+        del.type = "button";
+        del.className = "music-row-btn";
+        del.textContent = "移除";
+        del.onclick = async (event) => {
+          event.stopPropagation();
+          try {
+            await api("POST", `music/lists/${encodeURIComponent(list.id)}/remove-track`, { trackId: track.id });
+            await loadMusicLists();
+          } catch (error) {
+            setStatus(`没移除掉：${error.message}`);
+          }
+        };
+
+        row.append(main, del);
+        el.musicTracks.appendChild(row);
+      });
+    }
+
+    async function searchMusicSongs() {
+      const keyword = el.musicSearch.value.trim();
+      if (!keyword) return;
+      el.musicResults.hidden = false;
+      const box = el.musicResultsRows;
+      box.innerHTML = "";
+      const tip = document.createElement("p");
+      tip.className = "music-empty";
+      tip.textContent = "正在找…";
+      box.appendChild(tip);
+
+      try {
+        const data = await api("GET", `music/search?q=${encodeURIComponent(keyword)}&limit=20`, null, { timeoutMs: 35000 });
+        box.innerHTML = "";
+        const rows = Array.isArray(data.songs) ? data.songs : [];
+        if (!rows.length) {
+          tip.textContent = "什么都没搜到，换个说法试试。";
+          box.appendChild(tip);
+          return;
+        }
+
+        for (const song of rows) {
+          const row = document.createElement("div");
+          row.className = "music-row";
+          const main = document.createElement("div");
+          main.className = "music-row-main";
+          const title = document.createElement("div");
+          title.className = "music-row-title";
+          title.textContent = song.title;
+          const sub = document.createElement("div");
+          sub.className = "music-row-sub";
+          sub.textContent = [song.artists, song.album].filter(Boolean).join(" · ");
+          main.append(title, sub);
+
+          const add = document.createElement("button");
+          add.type = "button";
+          add.className = "music-row-btn";
+          add.textContent = "加入歌单";
+          add.onclick = async () => {
+            try {
+              let listId = musicListId;
+              if (!listId) {
+                const made = await api("POST", "music/lists", { agentId: "", name: "我喜欢的" });
+                listId = made.list.id;
+                musicListId = listId;
+              }
+              await api("POST", `music/lists/${encodeURIComponent(listId)}/tracks`, { track: song });
+              await loadMusicLists();
+              setStatus(`把「${song.title}」加进去了`);
+            } catch (error) {
+              setStatus(`没加进去：${error.message}`);
+            }
+          };
+
+          row.append(main, add);
+          box.appendChild(row);
+        }
+
+        if (!data.hasCookie) {
+          const warn = document.createElement("p");
+          warn.className = "music-empty";
+          warn.textContent = "还没填 cookie：这些歌只能听到开头三十秒左右。";
+          box.appendChild(warn);
+        }
+      } catch (error) {
+        box.innerHTML = "";
+        tip.textContent = `搜索没成：${error.message}`;
+        box.appendChild(tip);
+      }
+    }
+
+    el.musicButton.addEventListener("click", () => {
+      if (el.musicDrawer.hidden) {
+        closeEmojiDrawer();
+        openMusicDrawer();
+      } else {
+        closeMusicDrawer();
+      }
+    });
+    el.musicDrawerClose.addEventListener("click", closeMusicDrawer);
+    el.musicResultsClose.addEventListener("click", () => {
+      el.musicResults.hidden = true;
+      el.musicResultsRows.innerHTML = "";
+    });
+    el.musicSearchGo.addEventListener("click", () => void searchMusicSongs());
+    el.musicSearch.addEventListener("keydown", (event) => {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        void searchMusicSongs();
+      }
+    });
+    el.musicToggle.addEventListener("click", toggleMusicPlay);
+    el.musicPrev.addEventListener("click", () => musicStep(-1));
+    el.musicNext.addEventListener("click", () => musicStep(1));
+    el.musicHide.addEventListener("click", () => {
+      musicBarStowed = true;
+      paintMusicBar();
+    });
+    el.musicCoverBtn.addEventListener("click", () => {
+      musicBarStowed = false;
+      paintMusicBar();
+      if (el.musicDrawer.hidden) {
+        closeEmojiDrawer();
+        openMusicDrawer();
+      }
+    });
+    el.musicAudio.addEventListener("timeupdate", () => {
+      paintMusicBar();
+      reportMusicPlayback();
+    });
+    el.musicAudio.addEventListener("play", () => {
+      paintMusicBar();
+      reportMusicPlayback(true);
+    });
+    el.musicAudio.addEventListener("pause", () => {
+      paintMusicBar();
+      reportMusicPlayback(true);
+    });
+    el.musicAudio.addEventListener("ended", () => {
+      if (musicTotal > 1) musicStep(1);
+      else paintMusicBar();
+    });
+    el.musicAudio.addEventListener("error", () => {
+      if (musicTrack) setStatus("这首没响起来，换一首试试。");
+    });
 
     function renderEmojiGrid() {
       el.emojiGrid.innerHTML = "";
@@ -4313,8 +4738,10 @@
       el.send.disabled = true;
       el.imageButton.disabled = true;
       el.emojiButton.disabled = true;
+      el.musicButton.disabled = true;
       el.appearanceButton.disabled = true;
       closeEmojiDrawer();
+      closeMusicDrawer();
       closeAppearance();
       el.stream.innerHTML = '<div class="empty" id="empty-tip">左边点一位伙伴，就能开始聊了<span class="empty-hint">还没有伙伴？点右上角齿轮，去『伙伴管理』建一个茶话会角色</span></div>';
       el.emptyTip = document.getElementById("empty-tip");
@@ -5126,6 +5553,7 @@
         ? (partner?.imageCapability?.native ? "发送图片（ta 自己的模型就能看）" : "发送图片")
         : "这位伙伴的模型看不了图，识图也没配好";
       el.emojiButton.disabled = false;
+      el.musicButton.disabled = false;
       el.appearanceButton.disabled = false;
       closeAppearance();
       clearPendingImage();

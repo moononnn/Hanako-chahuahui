@@ -47,5 +47,9 @@ _backups/
 *.zip
 *.bak
 
+# 包内自带的 ffmpeg（听音重封装用）：本机跑开发用，105MB 不进 git。
+# 发布时要不要带进 zip 另行定，见 PENDING_CHANGES。
+assets/ffmpeg/
+
 # 云构建模块的安装登记清单（本机生成，不进仓库）
 .installed-by.json

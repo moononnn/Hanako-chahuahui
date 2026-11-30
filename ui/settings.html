@@ -532,6 +532,24 @@
         <div class="detail-actions"><button class="soft-button" id="global-vision-test" type="button">测试识图</button></div>
         <small class="detail-field-note" id="global-vision-note"></small>
       </article>
+      <article class="setting-card">
+        <div class="card-title"><div><h3>辅助听音</h3><p>全局只这一份。她把 B 站链接递过来、同伴自己调「看视频」那个工具时，这一份模型会先把声音完整听一遍，把听到的歌词、情绪和编制整理成材料交给同伴，同伴再按自己的口气回话。听音走它自己的接口地址，不用 Hana 里配的那几个（那边没标能听音频的）；测过通才算配置可用，没配就是不听，不会拿别的模型顶。每天听几首可以自己定，额度按生活日算。</p></div></div>
+        <div class="detail-field" id="global-audio-host"></div>
+        <div class="detail-actions">
+          <button class="soft-button" id="global-audio-test" type="button">测试听音</button>
+          <button class="soft-button" id="global-audio-save" type="button">保存</button>
+        </div>
+        <small class="detail-field-note" id="global-audio-note"></small>
+      </article>
+      <article class="setting-card">
+        <div class="card-title"><div><h3>网易云</h3><p>搜歌、封面、歌词都走网易云自己的公开接口，不要凭据也不要 Key，没登录也能搜能看。真正要账号的是听：不填 cookie 只能听到开头三十秒左右，填了才听得到完整一遍。粘的时候两种都行：从 Value 那一格复制的纯值（以 00 开头的那一串），或者从请求标头复制的整条 Cookie。加密落盘、不回传页面，什么时候想收回就填空再点一次。</p></div></div>
+        <div class="detail-field" id="music-cookie-host"></div>
+        <div class="detail-actions">
+          <button class="soft-button" id="music-cookie-save" type="button">验证并保存</button>
+          <button class="soft-button" id="music-cookie-clear" type="button">不要了</button>
+        </div>
+        <small class="detail-field-note" id="music-cookie-note"></small>
+      </article>
     </section>
 
     <section id="panel-usage" data-settings-panel hidden>
@@ -879,12 +897,24 @@
     const VIDEO_SHARE_CHOICES = [[0, "暂停"], [1, "很少"], [2, "少一些"], [3, "差不多"], [4, "多一些"], [5, "很多"]];
     /** 新闻每日上限（2026-11-26）：跟视频分开算，0 是真的关掉，关掉后连料都不取。 */
     const NEWS_SHARE_CHOICES = [[0, "关闭"], [2, "少一些"], [3, "差不多"], [4, "多一些"]];
+    /**
+     * 听音每天几首（2026-11-30）。
+     *
+     * 跟视频、新闻一个口径：页面上只说量，不摆具体条数。
+     * 原先这里是个数字输入框，她直接否了——那不属于茶话会的长相。
+     */
+    const AUDIO_PER_DAY_CHOICES = [[0, "不听"], [2, "少一些"], [5, "差不多"], [10, "多一些"]];
+    /** 后端存的是数字，页面只把数字 translate 成词。 */
+    function audioPerDayWord(value) {
+      const hit = AUDIO_PER_DAY_CHOICES.find(([option]) => Number(option) === Number(value));
+      return hit ? hit[1] : "这个量";
+    }
     const KIND_LABEL = { interest: "兴趣", worry: "心事", plan: "打算", gossip: "八卦", want: "想要", other: "其他" };
     const STATE_LABEL = { fermenting: "还在搁", ready: "可以找你说", used: "说过了", dropped: "放下了" };
 
     // 这一页自己的版本号：后端读同一个文件里的这一行，两边对不上就说明她眼前是旧的。
     // （以前用文件哈希当戳，但那个值是后端给的，页面旧了它照样显示新值，等于没测。）
-    const UI_BUILD = "20261127.2";
+    const UI_BUILD = "20261130.1";
 
     // 全局生图档位那一段说明：生效档位会拼在前面，这段是不变的部分。
     // 不写具体条数（2026-11-26 定）：档位用体感词说，数字只留在后端账本里。
@@ -1688,6 +1718,8 @@
       paintGlobalAmbientModel();
       paintGlobalRecognitionModel();
       paintGlobalVision();
+      paintGlobalAudio();
+      paintGlobalMusic();
       paintGlobalImageStorage();
       paintGlobalVoiceModel();
       paintImageModel();
@@ -2496,6 +2528,247 @@
       else if (vision.status === "verified") note.textContent = "已通过测试：看不懂图的聊天模型、还有生成后审图，都用这一份。";
       else if (vision.status === "failed") note.textContent = `上次测试没通过：${vision.error || "模型暂时不可用"}`;
       else note.textContent = "模型已选，但还没通过测试。";
+    }
+
+    /**
+     * 辅助听音那张卡（2026-11-29）。
+     *
+     * 跟识图不一样：不能从 Hana 的模型目录里选。目录里 MiMo 那几条只是字符串，
+     * 没带能力字段（更别说标 audio），拿它们列下拉列不出来。所以这里是
+     * 「预设 + 可改的地址和模型名」，跟朗读模型一个思路。
+     */
+    function paintGlobalAudio() {
+      const host = document.getElementById("global-audio-host");
+      const note = document.getElementById("global-audio-note");
+      const testBtn = document.getElementById("global-audio-test");
+      const saveBtn = document.getElementById("global-audio-save");
+      if (!host || !note || !testBtn || !saveBtn) return;
+      const cfg = globalSettings.audioUnderstanding ?? {};
+      const presets = Array.isArray(cfg.presets) ? cfg.presets : [];
+      const quota = cfg.quota ?? null;
+      host.replaceChildren();
+
+      // 跟「搜索」那张卡里的 Key 字段用同一套结构：标签在上、控件在下。
+      const field = (labelText, control) => {
+        const wrap = document.createElement("div");
+        wrap.className = "inline-field";
+        const head = document.createElement("span");
+        head.className = "key-head";
+        const name = document.createElement("span");
+        name.textContent = labelText;
+        head.appendChild(name);
+        wrap.append(head, control);
+        return wrap;
+      };
+      const segField = (labelText, hostNode) => field(labelText, hostNode);
+
+      const presetSel = document.createElement("select");
+      presetSel.setAttribute("aria-label", "听音模型预设");
+      for (const row of presets) {
+        const opt = document.createElement("option");
+        opt.value = row.id;
+        opt.textContent = row.label;
+        presetSel.appendChild(opt);
+      }
+      presetSel.value = cfg.presetId || "mimo-flash";
+
+      const baseUrlInput = document.createElement("input");
+      baseUrlInput.type = "text";
+      baseUrlInput.spellcheck = false;
+      baseUrlInput.placeholder = "https://api.xiaomimimo.com/v1";
+      baseUrlInput.value = cfg.baseUrl || "";
+
+      const modelInput = document.createElement("input");
+      modelInput.type = "text";
+      modelInput.spellcheck = false;
+      modelInput.placeholder = "mimo-v2.6-flash";
+      modelInput.value = cfg.model || "";
+
+      const keyInput = document.createElement("input");
+      keyInput.type = "password";
+      keyInput.autocomplete = "off";
+      keyInput.placeholder = cfg.apiKey ? "已保存，不填就沿用" : "填 API Key";
+      keyInput.value = "";
+
+      // 每天几首：给量词，不给数字（跟视频、新闻一致）。
+      let perDayValue = Number.isFinite(Number(cfg.maxPerDay)) ? Number(cfg.maxPerDay) : 5;
+      const perDayHost = document.createElement("div");
+      perDayHost.className = "seg";
+      perDayHost.setAttribute("role", "group");
+      perDayHost.setAttribute("aria-label", "每天最多听几首");
+      const paintPerDay = () => {
+        choiceGroup(perDayHost, AUDIO_PER_DAY_CHOICES, perDayValue, (value) => {
+          perDayValue = Number(value);
+          paintPerDay();
+        });
+        perDayHost.querySelectorAll("button").forEach((button) => {
+          button.setAttribute("aria-pressed", String(button.classList.contains("on")));
+        });
+      };
+      paintPerDay();
+
+      const baseUrlField = field("接口地址", baseUrlInput);
+      const modelField = field("模型名", modelInput);
+      // 选了预设就不摆地址和模型名：它们已经填好了，摆出来只是一行噪音。
+      // 选「自己填」才展开。
+      const syncPresetFields = () => {
+        const custom = presetSel.value === "custom";
+        baseUrlField.hidden = !custom;
+        modelField.hidden = !custom;
+      };
+
+      presetSel.addEventListener("change", () => {
+        const hit = presets.find((row) => row.id === presetSel.value);
+        if (hit) {
+          if (hit.baseUrl) baseUrlInput.value = hit.baseUrl;
+          if (hit.model) modelInput.value = hit.model;
+        }
+        syncPresetFields();
+      });
+      syncPresetFields();
+
+      host.append(
+        field("听音模型", presetSel),
+        baseUrlField,
+        modelField,
+        field("API Key", keyInput),
+        segField("每天最多听几首", perDayHost),
+      );
+      dressSelects(host);
+
+      const collect = () => ({
+        presetId: presetSel.value,
+        baseUrl: baseUrlInput.value.trim(),
+        model: modelInput.value.trim(),
+        maxPerDay: perDayValue,
+        ...(keyInput.value.trim() ? { apiKey: keyInput.value.trim() } : {}),
+      });
+
+      saveBtn.onclick = async () => {
+        const ok = await saveGlobal({ audioUnderstanding: collect() }, "听音设置已保存");
+        if (ok) paintGlobalAudio();
+      };
+
+      testBtn.onclick = async () => {
+        testBtn.disabled = true;
+        testBtn.textContent = "正在测试…";
+        try {
+          const data = await apiWith("POST", "settings/audio/test", collect(), 90000);
+          if (data.global?.audioUnderstanding) globalSettings.audioUnderstanding = data.global.audioUnderstanding;
+          say(data.ok ? "听音测试通过，下一首就能用了" : `听音测试没通过：${data.error?.message || "模型暂时不可用"}`, data.ok ? "ok" : "err");
+        } catch (error) {
+          say(`听音测试没跑完：${error.message}`, "err");
+        } finally {
+          testBtn.disabled = false;
+          testBtn.textContent = "测试听音";
+          paintGlobalAudio();
+        }
+      };
+
+      const parts = [];
+      if (!cfg.baseUrl || !cfg.model) parts.push("还没配听音模型：她把 B 站链接递过来时，同伴只看得到字幕和画面，听不到声音。");
+      else if (!cfg.apiKey) parts.push("地址和模型填好了，还差一个 Key。");
+      else if (cfg.status === "verified") parts.push("已通过测试：递过来的链接会先把声音完整听一遍。");
+      else if (cfg.status === "failed") parts.push(`上次测试没通过：${cfg.error || "模型暂时不可用"}`);
+      else parts.push("配好了但还没测过：测一次通，才会真去听。");
+      // 今天听到哪了：也只说量。具体几首只在后端账本里，不像她报数字。
+      if (quota && quota.limit) {
+        const word = audioPerDayWord(quota.limit);
+        parts.push(quota.left > 0
+          ? `现在这一档是「${word}」，今天还没听完。`
+          : `这一档（「${word}」）今天已经听完了，明天再说。`);
+      } else if (quota && quota.limit === 0) parts.push("现在是「不听」，等于关着。");
+      note.textContent = parts.join(" ");
+    }
+
+    /**
+     * 网易云那张卡（2026-11-30）。
+     *
+     * cookie 只影响「听不听得到完整」，不影响搜歌和取词。所以这里不把它当
+     * 必填项卡人：没填也只是少一半，不是不能用。
+     *
+     * 页面从不拿回 cookie 明文，服务端只回星号；框里永远从空开始，
+     * 她不动就不改，这是朗読、听音那两张卡早就定下的规矩。
+     */
+    function paintGlobalMusic() {
+      const host = document.getElementById("music-cookie-host");
+      const note = document.getElementById("music-cookie-note");
+      const saveBtn = document.getElementById("music-cookie-save");
+      const clearBtn = document.getElementById("music-cookie-clear");
+      if (!host || !note || !saveBtn || !clearBtn) return;
+      const cfg = globalSettings.music ?? {};
+      host.replaceChildren();
+
+      const field = (labelText, control) => {
+        const wrap = document.createElement("div");
+        wrap.className = "inline-field";
+        const head = document.createElement("span");
+        head.className = "key-head";
+        const name = document.createElement("span");
+        name.textContent = labelText;
+        head.appendChild(name);
+        wrap.append(head, control);
+        return wrap;
+      };
+
+      const cookieInput = document.createElement("input");
+      cookieInput.type = "password";
+      cookieInput.autocomplete = "off";
+      cookieInput.spellcheck = false;
+      cookieInput.placeholder = cfg.hasCookie ? "已保存，不填就沿用" : "粘贴 MUSIC_U 那一串";
+      cookieInput.value = "";
+
+      host.append(field("MUSIC_U", cookieInput));
+
+      saveBtn.onclick = async () => {
+        const typed = cookieInput.value.trim();
+        if (!typed) {
+          say("先把 MUSIC_U 粘进来，再点这一下", "err");
+          return;
+        }
+        saveBtn.disabled = true;
+        saveBtn.textContent = "正在验证…";
+        try {
+          const data = await apiWith("POST", "music/cookie", { cookie: typed }, 30000);
+          if (data.music) globalSettings.music = data.music;
+          say(data.ok
+            ? "验过了，以后能听完整的一遍"
+            : `没存下：${data.error?.message || "这串 cookie 网易云没认"}`, data.ok ? "ok" : "err");
+        } catch (error) {
+          say(`验证没跑完：${error.message}`, "err");
+        } finally {
+          saveBtn.disabled = false;
+          saveBtn.textContent = "验证并保存";
+          paintGlobalMusic();
+        }
+      };
+
+      clearBtn.onclick = async () => {
+        clearBtn.disabled = true;
+        try {
+          const data = await apiWith("POST", "music/cookie", { cookie: "" }, 15000);
+          if (data.music) globalSettings.music = data.music;
+          say(data.ok ? "cookie 清掉了，以后只能听试听" : `没清掉：${data.error?.message || "再试一次"}`, data.ok ? "ok" : "err");
+        } catch (error) {
+          say(`没清掉：${error.message}`, "err");
+        } finally {
+          clearBtn.disabled = false;
+          paintGlobalMusic();
+        }
+      };
+
+      const parts = [];
+      if (cfg.hasCookie && cfg.status === "verified") {
+        parts.push(cfg.nickname ? `已登录：${cfg.nickname}，能听完整。` : "cookie 验过了，能听完整。");
+      } else if (cfg.hasCookie) {
+        parts.push("cookie 存着但还没验过，点一下「验证并保存」。");
+      } else {
+        parts.push("还没填 cookie：现在只到试听那三十秒，搜歌和歌词不受影响。");
+      }
+      if (cfg.lastError) parts.push(`上次没成：${cfg.lastError}`);
+      // 系统加密用不上时就是明文躺着，界面得如实说，不能让她以为已经加密。
+      if (cfg.hasCookie && !cfg.cookieEncrypted) parts.push("这台机器的系统加密没接上，这条是明文躺在文件里。");
+      note.textContent = parts.join(" ");
     }
 
     /** 保留期限那几档：0 就是永久，不删任何一张。 */

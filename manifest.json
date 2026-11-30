@@ -46,7 +46,13 @@
       "geocoding-api.open-meteo.com",
       "commons.wikimedia.org",
       "thumb.wikimedia.org",
-      "upload.wikimedia.org"
+      "upload.wikimedia.org",
+      "music.163.com",
+      "*.music.126.net",
+      "met.liiiu.cn",
+      "api.qijieya.cn",
+      "metingapi.nanorocky.top",
+      "api.amarea.cn"
     ],
     "methods": [
       "GET",
