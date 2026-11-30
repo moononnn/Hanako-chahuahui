@@ -1208,7 +1208,7 @@
         paintMusicBar();
         paintMusicTracks();
         setStatus("");
-        if (musicIsFull === false) setStatus("这一条只有三十秒试听，这首得会员才听得到完整一遍");
+        if (musicIsFull === false) setStatus("茶话会暂时只能播放试听，可到网易云确认能否听完整首");
         try {
           await el.musicAudio.play();
         } catch (error) {
@@ -1410,7 +1410,7 @@
         if (!data.hasCookie) {
           const warn = document.createElement("p");
           warn.className = "music-empty";
-          warn.textContent = "还没填 cookie：这些歌只能听到开头三十秒左右。";
+          warn.textContent = "还没填 cookie：这些歌多半只能听到试听片段。";
           box.appendChild(warn);
         }
       } catch (error) {

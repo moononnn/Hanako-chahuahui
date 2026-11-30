@@ -84,7 +84,7 @@ import { createInterruptibleComposer, hasNewerUserMessage, isSpeechMessage } fro
 import { createThreadRebuildScheduler } from "./lib/rebuild-queue.js";
 import { protectKey, unprotectKey, isProtectedKey, encryptionStatus } from "./lib/crypto.js";
 // 网易云（2026-11-30）：搜索与歌词走官方接口，直链借 Meting 节点。
-import { normalizeMusicConfig, searchSongs, fetchLyric, resolveAudioUrl, fetchAccount, cleanCookie, urlLooksFresh } from "./lib/netease.js";
+import { normalizeMusicConfig, searchSongs, fetchLyric, resolveAudioUrl, fetchAccount, cleanCookie, urlLooksFresh, inspectAudioBytes } from "./lib/netease.js";
 import { listBackgrounds, readBackgroundBytes, writeBackground, removeBackgroundFile, normalizeOpacity, normalizeTone, isBackgroundFile, fileTypeOf, detectImageType } from "./lib/background.js";
 import { pruneStickerUsage, recordStickerUsage } from "./lib/sticker-usage.js";
 import {
@@ -11308,7 +11308,16 @@ export function apply(ctx) {
           const cookie = await musicCookiePlain();
           const audio = await resolveAudioUrl(ctx.network, { id, cookie });
           // 地址里带时间戳，放久了会失效；界面据此决定要不要重新取。
-          return c.json({ ok: true, url: audio.url, via: audio.via, full: audio.full === true, fresh: urlLooksFresh(audio.url), hasCookie: Boolean(cookie) });
+          return c.json({
+            ok: true,
+            url: audio.url,
+            via: audio.via,
+            full: audio.full === true,
+            // 三态：full / preview / unknown。preview 一律当试听，不说完整。
+            state: audio.state,
+            fresh: urlLooksFresh(audio.url),
+            hasCookie: Boolean(cookie),
+          });
         } catch (error) {
           diagnostics({ event: "music.url.failed", id, error: describeError(error) });
           return c.json({ ok: false, error: { message: describeError(error).message } }, 502);
@@ -11471,89 +11480,85 @@ export function apply(ctx) {
        * 这两条都不是“换个地址”能绕过的。语音那条路一直是同源吐字节的，
        * 音乐照办——浏览器拿到的就是自己源的东西，不存在跨域这一说。
        *
-       * 顺带落一层磁盘缓存：同一首第二次就不必再拉网。
+       * **不落磁盘缓存**（2026-11-30 改）：那一层缓存是按歌曲 ID 存的，
+       * 不分登录态——A 账号缓存的片段（或完整）会被 B 账号直接拿去用，
+       * 谁登录谁都说不清。现在每次现取现吐，旧文件留在原处不动。
        */
       app.get("/music/stream", async (c) => {
         const id = String(c.req.query("id") ?? "").trim();
         if (!/^\d{1,20}$/u.test(id)) return c.json({ ok: false, error: { message: "歌曲 ID 不对" } }, 400);
 
-        const cacheDir = path.join(ctx.dataDir, "v2", "music-cache");
-        const cacheFile = path.join(cacheDir, `${id}.mp3`);
-        // 这一首是不是完整版：缓存命中时按缓存时那句评语说。
-        let full = null;
+        let state = "unknown";
 
         let bytes = null;
         try {
-          if (fs.existsSync(cacheFile)) bytes = fs.readFileSync(cacheFile);
-        } catch { bytes = null; }
+          const cookie = await musicCookiePlain();
+          const audio = await resolveAudioUrl(ctx.network, { id, cookie });
+          // 先把候选链记下来：官方到底排没排进来、发没发 cookie，一看就知。
+          // reasons 只放非敏感的原因码，不放地址也不放 cookie。
+          diagnostics({
+            event: "music.stream.candidates",
+            id,
+            hasCookie: Boolean(cookie),
+            via: audio.candidates.map((one) => `${one.via}${one.full ? "*" : ""}`).join(","),
+            reasons: (audio.reasons ?? []).map((one) => one.code),
+          });
+          let usedVia = "";
 
-        if (!bytes || !bytes.length) {
-          try {
-            const cookie = await musicCookiePlain();
-            const audio = await resolveAudioUrl(ctx.network, { id, cookie });
-            // 先把候选链记下来：官方到底排没排进来、发没发 cookie，一看就知。
-            diagnostics({
-              event: "music.stream.candidates",
-              id,
-              hasCookie: Boolean(cookie),
-              via: audio.candidates.map((one) => `${one.via}${one.full ? "*" : ""}`).join(","),
-            });
-            let lastError = null;
-            let usedVia = "";
-            let usedFull = false;
-
-            // 官方地址排在最前；它不行才试节点。到底行不行，由这一步说了算。
-            for (const candidate of audio.candidates) {
-              try {
-                const response = await ctx.network.fetch(candidate.url, {
-                  method: "GET",
-                  headers: { "User-Agent": "Mozilla/5.0", Referer: "https://music.163.com" },
-                  timeoutMs: 45000,
-                  maxResponseBytes: 20 * 1024 * 1024,
-                });
-                if (response?.ok === false) throw new Error(`取音频失败，HTTP ${response.status}`);
-                const buffer = Buffer.from(await response.arrayBuffer());
-                if (!buffer.length) throw new Error("取回来的音频是空的");
-                bytes = buffer;
-                usedVia = candidate.via;
-                usedFull = candidate.full === true;
-                break;
-              } catch (error) {
-                lastError = error;
-                diagnostics({
-                  event: "music.stream.candidate.failed",
-                  id,
-                  via: candidate.via,
-                  error: describeError(error),
-                });
+          // 官方地址排在最前；它不行才试节点。到底行不行，由这一步说了算。
+          for (const candidate of audio.candidates) {
+            let failure = "fetch-failed";
+            try {
+              const response = await ctx.network.fetch(candidate.url, {
+                method: "GET",
+                headers: { "User-Agent": "Mozilla/5.0", Referer: "https://music.163.com" },
+                timeoutMs: 45000,
+                maxResponseBytes: 20 * 1024 * 1024,
+              });
+              const status = Number(response?.status) || 0;
+              if (status !== 200 || response?.ok === false) {
+                failure = `http-${status || "error"}`;
+                throw new Error(failure);
               }
+              const buffer = Buffer.from(await response.arrayBuffer());
+              /*
+               * 验一下拿回来的到底是音频：上游被拒时回的是一张 HTML 错误页，
+               * 浏览器一样能建 blob，播出来变成「不支持的格式」——
+               * 看着像播放器坏了，其实是服务器没给歌。这种假成功不能放过去。
+               */
+              const check = inspectAudioBytes(buffer, response?.headers);
+              if (!check.ok) {
+                failure = check.reason;
+                throw new Error(failure);
+              }
+              bytes = buffer;
+              usedVia = candidate.via;
+              state = candidate.state === "full" && buffer.length !== candidate.size ? "unknown" : candidate.state;
+              break;
+            } catch {
+              diagnostics({
+                event: "music.stream.candidate.failed",
+                id,
+                via: candidate.via,
+                code: failure,
+              });
             }
-
-            if (!bytes || !bytes.length) throw lastError || new Error("每个地址都取不到音频");
-            full = usedFull;
-
-            /*
-             * 只有完整版才落盘。片段一旦缓存下来，就把完整版永久挡在外面了
-             * （实际踩过：先听见了三十秒，之后怎么点都是那三十秒）。
-             */
-            if (usedFull) {
-              try {
-                fs.mkdirSync(cacheDir, { recursive: true });
-                fs.writeFileSync(cacheFile, bytes);
-              } catch { /* 存不下不影响这一次播放 */ }
-            }
-
-            diagnostics({
-              event: "music.stream.ready",
-              id,
-              via: usedVia,
-              full: usedFull,
-              bytes: bytes.length,
-            });
-          } catch (error) {
-            diagnostics({ event: "music.stream.failed", id, error: describeError(error) });
-            return c.json({ ok: false, error: { message: describeError(error).message } }, 502);
           }
+
+          if (!bytes) throw new Error("可用音源没有返回可播放的音频");
+
+          diagnostics({
+            event: "music.stream.ready",
+            id,
+            via: usedVia,
+            state,
+            bytes: bytes.length,
+          });
+        } catch (error) {
+          const reason = error?.cooldown ? "cooldown" : "no-playable-audio";
+          diagnostics({ event: "music.stream.failed", id, reason });
+          const message = error?.cooldown ? "网易云暂时限制请求，请稍后再试" : "可用音源没有返回可播放的音频";
+          return c.json({ ok: false, error: { message } }, 502);
         }
 
         return c.body(bytes, 200, {
@@ -11562,12 +11567,14 @@ export function apply(ctx) {
            * no-store，不给浏览器缓存（2026-11-30 实机踩到）：
            * 上一版写的是 max-age=86400，于是那版三十秒片段被浏览器记了一整天，
            * 后来怎么点都不再问后端，日志里一次新请求都没有。
-           * 缓存要留在我们自己的磁盘上，而不是浏览器里。
            */
           "cache-control": "no-store",
-          "accept-ranges": "bytes",
-          // 1 = 完整版，0 = 试听片段，未知就不发这个头。
-          ...(full === null ? {} : { "x-music-full": full ? "1" : "0" }),
+          /*
+           * 不宣称支持 Range：这条路由是整段吐字节，前端拿 blob 自己播，
+           * 并没有按请求头做分段回放。写了 accept-ranges 只会让人以为可以拖进度。
+           */
+          // 1 = 上游标非试听且长度相符；0 = 试听；无该头 = 未知。
+          ...(state === "unknown" ? {} : { "x-music-full": state === "full" ? "1" : "0" }),
         });
       });
 

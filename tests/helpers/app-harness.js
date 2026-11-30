@@ -81,8 +81,9 @@ export function createHost() {
       },
       __params: {},
       json(body, status) { return { status: status ?? 200, body }; },
-      body(value, status) { return { status: status ?? 200, body: value }; },
-      text(value, status) { return { status: status ?? 200, body: value }; },
+      // 带上响应头（只有真给了头才有这个字段，不给的回包形状不变）。
+      body(value, status, headers) { return { status: status ?? 200, body: value, ...(headers ? { headers } : {}) }; },
+      text(value, status, headers) { return { status: status ?? 200, body: value, ...(headers ? { headers } : {}) }; },
     };
 
     const chain = [...middlewares, null];

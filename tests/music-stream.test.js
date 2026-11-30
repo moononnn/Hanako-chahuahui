@@ -1,0 +1,279 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+
+import { resolveAudioUrl, inspectAudioBytes, readTrialInfo, AUDIO_STATE } from "../lib/netease.js";
+import { bootChahuahui } from "./helpers/app-harness.js";
+
+/**
+ * 点歌这条腿的回归（2026-11-30）。
+ *
+ * 起因是实机基线：歌曲 530995556 的官方 API 给了地址，HTTPS CDN 却是 403，
+ * 公共节点只给 481115 字节的试听。旧代码只要看见官方给了 url 就标 full，
+ * 于是「其实是试听」被当成「完整版」对外说；音频还落了一份不分登录态的
+ * 磁盘缓存；上游回错误页时照样建 blob，播不出来看着像播放器坏了。
+ *
+ * 这里只测能测的：官方成功、官方被拒、官方明说试听、错误页、截断。
+ * 真实 403 是不是会员/版权/地址失效，不猜，也不去绕。
+ */
+
+const SONG_ID = "530995556";
+
+/** 一段带 ID3 头的假 MP3，够过音频形状检查。 */
+function fakeMp3(size = 128) {
+  return Buffer.concat([Buffer.from([0x49, 0x44, 0x33, 0x03, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]), Buffer.alloc(size)]);
+}
+
+function headersOf(map) {
+  const lower = new Map(Object.entries(map).map(([key, value]) => [key.toLowerCase(), String(value)]));
+  return { get: (name) => lower.get(String(name).toLowerCase()) ?? null };
+}
+
+function audioReply(bytes, extraHeaders = {}) {
+  return {
+    ok: true,
+    status: 200,
+    headers: headersOf({ "content-type": "audio/mpeg", "content-length": bytes.length, ...extraHeaders }),
+    arrayBuffer: async () => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length),
+  };
+}
+
+function htmlReply() {
+  const body = Buffer.from("<!DOCTYPE html><html><head><title>403</title></head><body>Forbidden</body></html>", "utf8");
+  return {
+    ok: true,
+    status: 200,
+    headers: headersOf({ "content-type": "text/html; charset=utf-8", "content-length": body.length }),
+    arrayBuffer: async () => body.buffer.slice(body.byteOffset, body.byteOffset + body.length),
+  };
+}
+
+function jsonReply(payload) {
+  return { ok: true, status: 200, headers: headersOf({ "content-type": "application/json" }), json: async () => payload };
+}
+
+function refusedReply(status) {
+  return { ok: false, status, headers: headersOf({ "content-type": "text/html" }), arrayBuffer: async () => new ArrayBuffer(0) };
+}
+
+/** 按地址里的关键字回不同的东西。 */
+function serve(app, rules) {
+  let served = 0;
+  const timer = setInterval(() => {
+    while (served < app.net.calls.length) {
+      const entry = app.net.calls[served++];
+      const rule = rules.find((one) => entry.url.includes(one.match));
+      if (!rule) {
+        entry.reject(new Error(`没给这条请求准备回包：${entry.url}`));
+        continue;
+      }
+      entry.resolve(rule.reply(entry));
+    }
+  }, 5);
+  return () => clearInterval(timer);
+}
+
+/** 读诊断日志（只挑事件名，不读全文）。 */
+function diagnosticsOf(app) {
+  const file = path.join(app.dataDir, "v2", "diagnostics.jsonl");
+  if (!fs.existsSync(file)) return [];
+  return fs.readFileSync(file, "utf8").split("\n").filter(Boolean).map((line) => {
+    try { return JSON.parse(line); } catch { return {}; }
+  });
+}
+
+async function bootWithCookie() {
+  return bootChahuahui({
+    seed: (store) => {
+      // 明文 cookie（没加密前缀的那一种）：unprotectKey 会原样还回来，
+      // 所以官方那条路在测试里是真跑的，不是被跳过的。
+      store.setGlobalSettings({ music: { cookie: "MUSIC_U=test-token" } });
+    },
+  });
+}
+
+// ── lib/netease.js：状态判定 ─────────────────────────────
+
+test("官方给了地址又明说试听：那是试听，不是完整版", async () => {
+  const network = async (url) => {
+    assert.match(url, /enhance\/player\/url/u);
+    return jsonReply({
+      data: [{
+        url: "http://m10.music.126.net/song.mp3",
+        size: 481115,
+        br: 320000,
+        freeTrialInfo: { start: 0, end: 30000 },
+      }],
+    });
+  };
+  const audio = await resolveAudioUrl(network, { id: SONG_ID, cookie: "MUSIC_U=test-token" });
+  assert.equal(audio.candidates[0].state, AUDIO_STATE.PREVIEW);
+  assert.equal(audio.candidates[0].full, false);
+  assert.equal(audio.state, AUDIO_STATE.PREVIEW);
+  assert.deepEqual(audio.reasons.map((one) => one.code), ["official-trial"]);
+});
+
+test("官方明确无试听限制且有预期长度：可作为完整版候选", async () => {
+  const network = async () => jsonReply({
+    data: [{ url: "http://m10.music.126.net/full.mp3", size: 5000000, freeTrialInfo: null }],
+  });
+  const audio = await resolveAudioUrl(network, { id: SONG_ID, cookie: "MUSIC_U=test-token" });
+  assert.equal(audio.candidates[0].state, AUDIO_STATE.FULL);
+  assert.equal(audio.candidates[0].full, true);
+  assert.equal(audio.state, AUDIO_STATE.FULL);
+  assert.equal(audio.full, true);
+});
+
+test("缺少试听字段只算未知；明确拒绝不采用返回的地址", async () => {
+  const resolve = (row) => resolveAudioUrl(async () => jsonReply({ code: 200, data: [row] }), {
+    id: SONG_ID, cookie: "MUSIC_U=test-token",
+  });
+  const row = { url: "https://m10.music.126.net/test.mp3", size: 5000000 };
+  assert.equal((await resolve(row)).state, AUDIO_STATE.UNKNOWN);
+  const refused = await resolve({ ...row, code: 403, freeTrialInfo: null });
+  assert.equal(refused.candidates.some((one) => one.url === row.url), false);
+  assert.deepEqual(refused.reasons.map((one) => one.code), ["official-api-refused"]);
+});
+
+test("官方没给地址：记一句原因，剩下的只是试听兜底", async () => {
+  const network = async () => jsonReply({ data: [{ url: null, fee: 4 }] });
+  const audio = await resolveAudioUrl(network, { id: SONG_ID, cookie: "MUSIC_U=test-token" });
+  assert.equal(audio.candidates.length, 4);
+  assert.equal(audio.candidates.every((one) => one.state === AUDIO_STATE.PREVIEW), true);
+  assert.equal(audio.candidates.every((one) => one.full === false), true);
+  assert.equal(audio.state, AUDIO_STATE.PREVIEW);
+  assert.deepEqual(audio.reasons.map((one) => one.code), ["official-no-address"]);
+  assert.equal(JSON.stringify(audio.reasons).includes("MUSIC_U"), false);
+});
+
+test("官方请求被拒：记状态码，不当成没这歌", async () => {
+  const network = async () => refusedReply(503);
+  const audio = await resolveAudioUrl(network, { id: SONG_ID, cookie: "MUSIC_U=test-token" });
+  assert.deepEqual(audio.reasons.map((one) => one.code), ["official-http-503"]);
+  assert.equal(audio.candidates.every((one) => one.state === AUDIO_STATE.PREVIEW), true);
+});
+
+test("freeTrialInfo 认得两种写法；字段不在就没有试听", () => {
+  assert.equal(readTrialInfo({ freeTrialInfo: { start: 1000, end: 31000 } }).durationMs, 30000);
+  // 字段在就算上游明说试听（区间空着就说不出多长），字段不在才是没有。
+  assert.equal(readTrialInfo({ freeTrialInfo: {} }).durationMs, 0);
+  assert.equal(readTrialInfo({}), null);
+  assert.equal(readTrialInfo(null), null);
+});
+
+test("音频形状：空、错误页、截断都不是音频", () => {
+  assert.equal(inspectAudioBytes(Buffer.alloc(0)).ok, false);
+  assert.equal(inspectAudioBytes(Buffer.from("<!DOCTYPE html><html></html>")).reason, "html-page");
+  assert.equal(inspectAudioBytes(Buffer.from("{}"), headersOf({ "content-type": "application/json" })).reason, "not-audio-content-type");
+  const truncated = inspectAudioBytes(fakeMp3(8), headersOf({ "content-type": "audio/mpeg", "content-length": "9999" }));
+  assert.equal(truncated.ok, false);
+  assert.equal(truncated.reason, "truncated");
+  assert.equal(inspectAudioBytes(fakeMp3(8), headersOf({ "content-type": "audio/mpeg", "content-length": "18" })).ok, true);
+  // 压缩过的正文验不了，也不放行（浏览器同样放不了）。
+  assert.equal(inspectAudioBytes(Buffer.from([0x1f, 0x8b, 0x08, 0x00])).reason, "compressed-body");
+});
+
+// ── /music/stream：实机那条路的形状 ───────────────────────
+
+test("官方 CDN 403 就退到试听：不说完整，也不落盘", async () => {
+  const app = await bootWithCookie();
+  const stop = serve(app, [
+    { match: "enhance/player/url", reply: () => jsonReply({ data: [{ url: "http://m10.music.126.net/song.mp3", size: 481115, br: 320000 }] }) },
+    { match: "music.126.net", reply: () => refusedReply(403) },
+    { match: "meting", reply: () => audioReply(fakeMp3(256)) },
+  ]);
+  const res = await app.request("GET", `/music/stream?id=${SONG_ID}`);
+  stop();
+
+  assert.equal(res.status, 200);
+  assert.equal(res.body.length, 266);
+  assert.equal(res.body.subarray(0, 3).toString("latin1"), "ID3");
+  assert.equal(res.headers["x-music-full"], "0");
+  assert.equal(res.headers["accept-ranges"], undefined);
+
+  // 磁盘缓存这一层去掉了：不分登录态的缓存不该留着。
+  assert.equal(fs.existsSync(path.join(app.dataDir, "v2", "music-cache")), false);
+
+  const events = diagnosticsOf(app);
+  const failed = events.filter((one) => one.event === "music.stream.candidate.failed");
+  assert.equal(failed.some((one) => one.code === "http-403"), true);
+  const all = JSON.stringify(events);
+  assert.equal(all.includes("MUSIC_U"), false);
+  assert.equal(all.includes("test-token"), false);
+});
+
+test("官方成功取到整首：这次可以说完整", async () => {
+  const app = await bootWithCookie();
+  const stop = serve(app, [
+    { match: "enhance/player/url", reply: () => jsonReply({ data: [{ url: "http://m10.music.126.net/full.mp3", size: 522, freeTrialInfo: null }] }) },
+    { match: "music.126.net", reply: () => audioReply(fakeMp3(512)) },
+  ]);
+  const res = await app.request("GET", `/music/stream?id=${SONG_ID}`);
+  stop();
+
+  assert.equal(res.status, 200);
+  assert.equal(res.headers["x-music-full"], "1");
+  assert.equal(res.body.length, 522);
+  // 这一层缓存去掉了：按歌曲 ID 存、不分登录态，A 的东西会被 B 拿去用。
+  assert.equal(fs.existsSync(path.join(app.dataDir, "v2", "music-cache")), false);
+});
+
+test("取回的长度与官方标记不符时不能标为完整", async (t) => {
+  const app = await bootWithCookie();
+  t.after(serve(app, [
+    { match: "enhance/player/url", reply: () => jsonReply({ data: [{ url: "https://m10.music.126.net/full.mp3", size: 5000000, freeTrialInfo: null }] }) },
+    { match: "music.126.net", reply: () => audioReply(fakeMp3(512)) },
+  ]));
+  const res = await app.request("GET", `/music/stream?id=${SONG_ID}`);
+  assert.equal(res.status, 200);
+  assert.equal(res.headers["x-music-full"], undefined);
+});
+
+test("官方明说试听：照放，但不当完整版", async () => {
+  const app = await bootWithCookie();
+  const stop = serve(app, [
+    {
+      match: "enhance/player/url",
+      reply: () => jsonReply({ data: [{ url: "http://m10.music.126.net/trial.mp3", size: 481115, br: 320000, freeTrialInfo: { start: 0, end: 30000 } }] }),
+    },
+    { match: "music.126.net", reply: () => audioReply(fakeMp3(256)) },
+  ]);
+  const res = await app.request("GET", `/music/stream?id=${SONG_ID}`);
+  stop();
+
+  assert.equal(res.status, 200);
+  assert.equal(res.headers["x-music-full"], "0");
+  const events = diagnosticsOf(app);
+  assert.equal(events.some((one) => one.event === "music.stream.candidates" && (one.reasons ?? []).includes("official-trial")), true);
+});
+
+test("上游回的是错误页：不当成功，接口回 502", async () => {
+  const app = await bootWithCookie();
+  const stop = serve(app, [
+    { match: "enhance/player/url", reply: () => jsonReply({ data: [{ url: "http://m10.music.126.net/song.mp3", size: 481115, br: 320000 }] }) },
+    { match: "music.126.net", reply: () => htmlReply() },
+    { match: "meting", reply: () => htmlReply() },
+  ]);
+  const res = await app.request("GET", `/music/stream?id=${SONG_ID}`);
+  stop();
+
+  assert.equal(res.status, 502);
+  assert.equal(res.body.ok, false);
+  assert.match(res.body.error.message, /没有返回可播放的音频/u);
+});
+
+test("音频被截断：不当成功，接口回 502", async () => {
+  const app = await bootWithCookie();
+  const stop = serve(app, [
+    { match: "enhance/player/url", reply: () => jsonReply({ data: [{ url: "http://m10.music.126.net/song.mp3", size: 481115, br: 320000 }] }) },
+    { match: "music.126.net", reply: () => audioReply(fakeMp3(8), { "content-length": "999999" }) },
+    { match: "meting", reply: () => audioReply(fakeMp3(8), { "content-length": "999999" }) },
+  ]);
+  const res = await app.request("GET", `/music/stream?id=${SONG_ID}`);
+  stop();
+
+  assert.equal(res.status, 502);
+  assert.equal(res.body.ok, false);
+  assert.match(res.body.error.message, /没有返回可播放的音频/u);
+});
