@@ -65,9 +65,10 @@ export function createHost() {
     delete: register("DELETE"),
   };
 
-  async function dispatch(method, url, { json, searchParams } = {}) {
+  async function dispatch(method, url, { json, searchParams, headers } = {}) {
     const [rawPath, rawQuery = ""] = String(url).split("?");
     const query = new Map(new URLSearchParams(rawQuery));
+    const requestHeaders = new Headers(headers);
     let payload = json;
     let failed = false;
     const c = {
@@ -77,10 +78,10 @@ export function createHost() {
         param: (name) => c.__params[name] ?? "",
         query: (name) => query.get(name) ?? undefined,
         async json() { return payload; },
-        header: () => undefined,
+        header: (name) => requestHeaders.get(name) ?? undefined,
       },
       __params: {},
-      json(body, status) { return { status: status ?? 200, body }; },
+      json(body, status, headers) { return { status: status ?? 200, body, ...(headers ? { headers } : {}) }; },
       // 带上响应头（只有真给了头才有这个字段，不给的回包形状不变）。
       body(value, status, headers) { return { status: status ?? 200, body: value, ...(headers ? { headers } : {}) }; },
       text(value, status, headers) { return { status: status ?? 200, body: value, ...(headers ? { headers } : {}) }; },

@@ -9,6 +9,25 @@ const navigation = fs.readFileSync(new URL("../ui/navigation.html", import.meta.
 const settings = fs.readFileSync(new URL("../ui/settings.html", import.meta.url), "utf8");
 const app = fs.readFileSync(new URL("../index.js", import.meta.url), "utf8");
 
+test("点歌使用带授权的同源媒体地址，不等整首下载", () => {
+  const start = panel.indexOf("    function musicMediaUrl(");
+  const end = panel.indexOf("    function musicFmtTime(", start);
+  assert.ok(start >= 0 && end > start);
+  const create = new Function("hana", "location", `${panel.slice(start, end)}\nreturn musicMediaUrl;`);
+  const location = { origin: "https://hana.example", search: "?appSurfaceSession=test-ticket" };
+  const local = create({ api: { url: (route) => `${location.origin}/api/apps/chahuahui/routes/${route}` } }, location);
+  const media = new URL(local("song&r=other"));
+  assert.equal(media.pathname, "/api/apps/chahuahui/routes/music/stream");
+  assert.equal(media.searchParams.get("playbackId"), "song&r=other");
+  assert.equal(media.searchParams.get("appSurfaceSession"), "test-ticket");
+  assert.throws(() => create({ api: { url: () => "https://external.example/" } }, location)("song"), /不在茶话会/u);
+  const play = panel.slice(panel.indexOf("    async function playMusicAt("), panel.indexOf("    function toggleMusicPlay("));
+  assert.match(play, /music\/prepare/u);
+  assert.match(play, /source\.full === false/u);
+  assert.match(play, /el\.musicAudio\.src = mediaUrl/u);
+  assert.doesNotMatch(play, /\.blob\(|createObjectURL/u);
+});
+
 test("识图也有第二条路：首选真挂了才换，备用通道看不了图才轮提示", () => {
   // 首选识图失败后走 describeImageWithFallback，成功则带出 via
   assert.match(app, /async function describeImageWithFallback\(modelRef, attachment, context = ""[\s\S]{0,40}?\) \{/);

@@ -174,7 +174,106 @@ test("音频形状：空、错误页、截断都不是音频", () => {
   assert.equal(inspectAudioBytes(Buffer.from([0x1f, 0x8b, 0x08, 0x00])).reason, "compressed-body");
 });
 
-// ── /music/stream：实机那条路的形状 ───────────────────────
+// ── 同源分段媒体 ────────────────────────────────────────
+
+const CHUNK = 2 * 1024 * 1024;
+
+function rangedMp3(bytes, entry, changes = {}) {
+  const raw = new Headers(entry.options.headers).get("range");
+  const [, from, to] = /^bytes=(\d+)-(\d+)$/u.exec(raw ?? "") ?? [];
+  assert.ok(from !== undefined, "媒体请求须带有明确起止的 Range");
+  const start = Number(from);
+  const end = Math.min(Number(to), bytes.length - 1);
+  return {
+    ...audioReply(bytes.subarray(start, end + 1), {
+      "content-range": `bytes ${start}-${end}/${bytes.length}`,
+      etag: '"music-source"', ...changes,
+    }),
+    status: 206,
+  };
+}
+
+test("同源分段保留首段、续接同一个音源，并能随机取片", async (t) => {
+  const app = await bootWithCookie();
+  const bytes = fakeMp3(CHUNK * 2 + 17);
+  bytes.fill(77, CHUNK);
+  const upstream = [];
+  t.after(serve(app, [
+    { match: "enhance/player/url", reply: () => jsonReply({ data: [{ url: "https://m10.music.126.net/authorized.mp3", size: bytes.length, freeTrialInfo: null }] }) },
+    { match: "music.126.net", reply: (entry) => { upstream.push(entry); return rangedMp3(bytes, entry); } },
+  ]));
+  const prepared = await app.request("GET", `/music/prepare?id=${SONG_ID}`);
+  assert.equal(prepared.status, 200);
+  assert.equal(prepared.body.full, true);
+  assert.equal(Object.keys(prepared.body).sort().join(","), "full,ok,playbackId");
+  const url = `/music/stream?playbackId=${prepared.body.playbackId}`;
+  const head = await app.request("GET", url, { headers: { Range: "bytes=0-" } });
+  assert.equal(head.status, 206);
+  assert.equal(head.headers["content-range"], `bytes 0-${CHUNK - 1}/${bytes.length}`);
+  assert.equal(head.body.length, CHUNK);
+  assert.equal(upstream.length, 1, "首段不应重下");
+  const middle = await app.request("GET", url, { headers: { Range: `bytes=${CHUNK + 120}-${CHUNK + 220}` } });
+  assert.equal(middle.status, 206);
+  assert.equal(middle.headers["content-range"], `bytes ${CHUNK + 120}-${CHUNK + 220}/${bytes.length}`);
+  assert.equal(middle.body.length, 101);
+  assert.equal(middle.body[0], 77);
+  assert.equal(upstream.length, 2);
+  assert.equal(new Headers(upstream[1].options.headers).has("cookie"), false);
+  const invalid = await app.request("GET", url, { headers: { Range: `bytes=${bytes.length}-` } });
+  assert.equal(invalid.status, 416);
+  assert.equal(invalid.headers["content-range"], `bytes */${bytes.length}`);
+  const whole = await app.request("GET", url);
+  assert.equal(whole.status, 200);
+  const received = Buffer.from(await new Response(whole.body).arrayBuffer());
+  assert.ok(received.equals(bytes));
+  assert.equal((await app.request("POST", "/music/cookie", { json: { cookie: "" } })).status, 200);
+  const invalidated = await app.request("GET", url, { headers: { Range: "bytes=0-" } });
+  assert.equal(invalidated.status, 404);
+});
+
+test("分段请求被官方拒绝时退到公开试听、不带登录凭据、不跳转", async (t) => {
+  const app = await bootWithCookie();
+  const preview = fakeMp3(300);
+  t.after(serve(app, [
+    { match: "enhance/player/url", reply: () => jsonReply({ data: [{ url: "https://m10.music.126.net/full.mp3", size: 5000000, freeTrialInfo: null }] }) },
+    { match: "music.126.net", reply: () => refusedReply(403) },
+    { match: "meting", reply: (entry) => {
+      assert.equal(new Headers(entry.options.headers).has("cookie"), false);
+      return audioReply(preview);
+    } },
+  ]));
+  const prepared = await app.request("GET", `/music/prepare?id=${SONG_ID}`);
+  assert.equal(prepared.status, 200);
+  assert.equal(prepared.body.full, false);
+  const res = await app.request("GET", `/music/stream?playbackId=${prepared.body.playbackId}`, { headers: { Range: "bytes=-10" } });
+  assert.equal(res.status, 206);
+  assert.equal(res.body.length, 10);
+  assert.equal(res.headers.location, undefined);
+  assert.ok(diagnosticsOf(app).some((e) => e.event === "music.range.candidate.failed" && e.code === "http-403"));
+});
+
+test("续片验证资源身份；中途被拒或标签变化就失败、不去换试听", async (t) => {
+  const app = await bootWithCookie();
+  const bytes = fakeMp3(CHUNK + 256);
+  let requests = 0;
+  t.after(serve(app, [
+    { match: "enhance/player/url", reply: () => jsonReply({ data: [{ url: "https://m10.music.126.net/audio.mp3", size: bytes.length, freeTrialInfo: null }] }) },
+    { match: "music.126.net", reply: (entry) => {
+      requests++;
+      if (requests === 2) return refusedReply(403);
+      return rangedMp3(bytes, entry, requests === 3 ? { etag: '"other-source"' } : {});
+    } },
+  ]));
+  const prepared = await app.request("GET", `/music/prepare?id=${SONG_ID}`);
+  assert.equal(prepared.status, 200);
+  const url = `/music/stream?playbackId=${prepared.body.playbackId}`;
+  for (let n = 0; n < 2; n++) {
+    assert.equal((await app.request("GET", url, { headers: { Range: `bytes=${CHUNK}-` } })).status, 502);
+  }
+  assert.equal(app.net.calls.some((entry) => entry.url.includes("meting")), false);
+});
+
+// ── /music/stream：旧客户端的无 Range 兼容 ────────────────────
 
 test("官方 CDN 403 就退到试听：不说完整，也不落盘", async () => {
   const app = await bootWithCookie();

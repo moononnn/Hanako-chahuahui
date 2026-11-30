@@ -85,6 +85,7 @@ import { createThreadRebuildScheduler } from "./lib/rebuild-queue.js";
 import { protectKey, unprotectKey, isProtectedKey, encryptionStatus } from "./lib/crypto.js";
 // 网易云（2026-11-30）：搜索与歌词走官方接口，直链借 Meting 节点。
 import { normalizeMusicConfig, searchSongs, fetchLyric, resolveAudioUrl, fetchAccount, cleanCookie, urlLooksFresh, inspectAudioBytes } from "./lib/netease.js";
+import { registerMusicRange } from "./lib/music-range.js";
 import { listBackgrounds, readBackgroundBytes, writeBackground, removeBackgroundFile, normalizeOpacity, normalizeTone, isBackgroundFile, fileTypeOf, detectImageType } from "./lib/background.js";
 import { pruneStickerUsage, recordStickerUsage } from "./lib/sticker-usage.js";
 import {
@@ -11484,7 +11485,15 @@ export function apply(ctx) {
        * 不分登录态——A 账号缓存的片段（或完整）会被 B 账号直接拿去用，
        * 谁登录谁都说不清。现在每次现取现吐，旧文件留在原处不动。
        */
+      const serveMusicRange = registerMusicRange(app, {
+        network: ctx.network,
+        readCookie: musicCookiePlain,
+        credentialRevision: () => normalizeMusicConfig(store.getGlobalSettings().music).cookie,
+        diagnostics,
+      });
       app.get("/music/stream", async (c) => {
+        const playbackId = c.req.query("playbackId");
+        if (playbackId) return serveMusicRange(c, playbackId);
         const id = String(c.req.query("id") ?? "").trim();
         if (!/^\d{1,20}$/u.test(id)) return c.json({ ok: false, error: { message: "歌曲 ID 不对" } }, 400);
 
