@@ -99,7 +99,7 @@ import {
 import { dailySpec, isProfileIdentitySafe, profileSpec, runSummary, segmentSpec } from "./lib/summarize.js";
 import { buildWorkfeedText, normalizeWorkEvent, recentWorkActivity, relatedWorkfeedText } from "./lib/workfeed.js";
 import { SELF_APPEARANCE_FILE, normalizeAppearance, selfAppearancePrompt, selfAppearanceVisionHint } from "./lib/self-appearance.js";
-import { createWorkBusy, noteWorkBusyEnd, noteWorkBusyStart, workBusyDelay, workBusyJustFinished, workBusyLevel, workBusyPrompt } from "./lib/work-busy.js";
+import { createWorkBusy, noteWorkBusyEnd, noteWorkBusyStart, workBusyDelay, workBusyJustFinished, workBusyLevel, workBusyPrompt, workBusyRecentlyActive } from "./lib/work-busy.js";
 import { addFeed, normalizeFeed } from "./lib/feed.js";
 import {
   addPartnerFeed,
@@ -848,7 +848,9 @@ export function apply(ctx) {
   /**
    * 这位伙伴现在挂什么状态徽章（本体 /partners 与手机两条读路径共用这一份算法）。
    *
-   * 她自己表达过的先用她的；没表达过才按睡眠/在不在忙/未读/手机在不在手做只读兜底，
+   * 她醒着表达过的先用她的；睡着时例外（2026-11-30）：睡着是事实，不是 ta 此刻能挑的表达，
+   * ta 自己戴的「在线」在她那边会读成「人就在手机旁，怎么不回」，所以一律先摊睡眠，醒来再还回去。
+   * 没表达过才按睡眠/在不在忙/未读/手机在不在手做只读兜底，
    * 一个字都没说过的伙伴给 null（不拿默认值冒充 ta 的状态）。
    * 全程只读：advancePhone 只把「手机在不在手」按时间推到此刻，不落盘。
    * rnd 只用于「忘了存手机状态/相位已过期」那种需要重掷的兜底；探测指纹会传确定的。
@@ -863,15 +865,18 @@ export function apply(ctx) {
       && item?.kind !== "action"
       && item?.kind !== "poke"
     ));
-    const badge = normalizeBadge(partnerSettings.badge) ?? fallbackBadge({
-      sleeping: Boolean(dozingNow(new Date(), partnerSettings.sleep).dozing),
-      awaiting: isAwaitingThread(view.messages, partnerSettings.awaiting),
-      busy: Boolean(view.pendingReply),
-      unread,
-      lastMessage,
-      holdingPhone: advancePhone(partnerSettings.phone, Date.now(), rnd).holding,
-      hasHistory,
-    });
+    const sleeping = Boolean(dozingNow(new Date(), partnerSettings.sleep).dozing);
+    const badge = sleeping
+      ? normalizeBadge({ type: "common", id: "sleeping" })
+      : normalizeBadge(partnerSettings.badge) ?? fallbackBadge({
+        sleeping: false,
+        awaiting: isAwaitingThread(view.messages, partnerSettings.awaiting),
+        busy: Boolean(view.pendingReply),
+        unread,
+        lastMessage,
+        holdingPhone: advancePhone(partnerSettings.phone, Date.now(), rnd).holding,
+        hasHistory,
+      });
     return { badge, unread, lastMessage, hasHistory };
   }
 
@@ -12048,6 +12053,10 @@ export function apply(ctx) {
               personality: knowingForReply.personality,
               guides: [...userAdaptation.guides, ...partnerAdaptation.guides],
               context: { kind: /难过|急|重要/u.test(messageText) ? "distressed" : "normal", currentTurnId: stored.id, lifeDay: dayKey(nowDate) },
+              // 她人就在电脑前（2026-11-30）：这会儿的「不叫醒」最刺人——她醒着、刚找过你，
+              // 跟凌晨三点没人看手机不是一回事。把叫醒的底概率抬上去，
+              // 免得第一条被叫起来、第二条又干等到下一个钟头。
+              baselineWakeChance: workBusyRecentlyActive(workBusy) ? 0.4 : 0.18,
               runtime: { sameDayExceptionCount: Number(settings.wakeCount ?? 0), ...adaptationFeedbackRuntime(agentId) },
               random: Math.random,
             })

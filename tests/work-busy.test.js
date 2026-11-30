@@ -23,6 +23,7 @@ import {
   workBusyJustFinished,
   workBusyLevel,
   workBusyPrompt,
+  workBusyRecentlyActive,
 } from "../lib/work-busy.js";
 
 const T0 = 1_790_000_000_000;
@@ -107,4 +108,19 @@ test("接进了回复路径：算档位、拖时间、传提示词、忙时更�
   assert.match(source, /workBusy = noteWorkBusyEnd\(workBusy/u);
   const endBlock = source.slice(source.indexOf('if (type === "message_end")'));
   assert.ok(endBlock.indexOf("noteWorkBusyEnd") < endBlock.indexOf("if (!workfeedOn()) return;"), "先解除再决定要不要记 workfeed");
+});
+
+test("她人还在不在电脑前：收尾后一刻钟内算在，过了就不算", () => {
+  const done = noteWorkBusyEnd(
+    noteWorkBusyStart(createWorkBusy(), { sessionPath: "s1", at: at(0) }),
+    { sessionPath: "s1", at: at(60_000) },
+  );
+  assert.equal(workBusyRecentlyActive(done, { at: at(60_000 + 14 * 60_000) }), true, "刚收尾十四分钟，人还在");
+  assert.equal(workBusyRecentlyActive(done, { at: at(60_000 + 25 * 60_000) }), false, "走了半小时就当不在了") ;
+  assert.equal(workBusyRecentlyActive(createWorkBusy(), { at: at(0) }), false, "什么都没发生过就不是人在电脑前");
+  const running = noteWorkBusyStart(createWorkBusy(), { sessionPath: "s1", at: at(0) });
+  assert.equal(workBusyRecentlyActive(running, { at: at(5 * 60_000) }), true, "正在跑当然算");
+  // 跟「忙到什么程度」不是一回事：轻档、并已过期也一样是「人在这里」。
+  assert.equal(workBusyLevel(running, { at: at(WORK_BUSY_STALE_MS + 1000) }), "idle");
+  assert.equal(workBusyRecentlyActive(running, { at: at(WORK_BUSY_STALE_MS + 1000) }), false, "二十多分钟没动静，人也该走了");
 });

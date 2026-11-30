@@ -1357,14 +1357,18 @@ test("徽章：手机名单/一页/本体三处说的是同一枚，形状只留
   assert.equal(JSON.stringify(page.badge).includes("updatedAt"), false);
 });
 
-test("徽章：睡着给睡眠那枚；一个字没说过的伙伴给 null", async () => {
+test("徽章：睡着给睡眠那枚（哪怕 ta 自己戴着「在线」）；一个字没说过的伙伴给 null", async () => {
   const now = new Date();
   const startMin = (now.getHours() * 60 + now.getMinutes() + 24 * 60 - 10) % (24 * 60);
   const start = `${String(Math.floor(startMin / 60)).padStart(2, "0")}:${String(startMin % 60).padStart(2, "0")}`;
   const sleepy = await boot({
     seed: (store) => {
       store.appendMessage(PARTNER, { role: "user", text: "睡了吗" });
-      store.setPartnerSettings(PARTNER, { sleep: { start, hours: 5 } });
+      // 同样戴着自主徽章（实机：ta 定死了一枚「在线」，睡着也一直挂着，她根本看不出人在睡）。
+      store.setPartnerSettings(PARTNER, {
+        sleep: { start, hours: 5 },
+        badge: { type: "common", id: "online" },
+      });
     },
   });
   const page = await sleepy.access.dispatch("mobile.thread.get", { agentId: PARTNER, limit: 10 });
