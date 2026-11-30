@@ -33,6 +33,8 @@ import { createAvatarReader, looksLikeImage, toBytes } from "./lib/avatar.js";
 import { registerTavernImportService, renderImportedPersona } from "./lib/character-import.js";
 import { buildSystemPrompt, buildTeaseText, identityBlock, PAGE_TOOL_TEXT, pickVoiceSamples, replyChoiceBlock, searchToolText, shouldQuietClose, threadToMessages, voiceSamplesBlock, VOICE_REQUEST_TEXT } from "./lib/prompt.js";
 import { selectMemesForAgent, markMemeUsed, formatMemePrompt } from "./lib/meme-pool.js";
+// 口吻漂移守卫（2026-11-30）：每轮生成前算一次，只读本地文本，不调模型。
+import { detectVoiceDrift } from "./lib/voice-drift.js";
 import { buildAmbientContextText, buildDaybookText, buildFestivalResponseText, daybookAvailable, daybookEntry, daybookHash, daybookQueryTopics, periodNoteDecision, previousAssistantBeforeUser, readDaybook, readDaybookVerbose, shouldUseDaybook } from "./lib/daybook.js";
 // 茶话会自己的一天（2026-10-31）：天气与节日不借拾光记，自己查自己记。
 import {
@@ -8982,6 +8984,13 @@ export function apply(ctx) {
       && !feedLikeTarget?.partnerFeed?.items?.length
       ? buildFeedHint()
       : "";
+    // 口吻守卫（2026-11-30）：每轮算一次，偏了就这一次给多两句样本并点名。
+    // 无状态：不存「修过几次」，所以没有撤销时机和并发写的麻烦。
+    // 只记指标名，不记私聊原文。
+    const voiceDrift = detectVoiceDrift(threadMessages);
+    if (voiceDrift.drifted) {
+      diagnostics({ event: "voice.drift", agentId, inject: voiceDrift.inject, signals: voiceDrift.signals });
+    }
     const systemPromptBase = buildSystemPrompt({
       ruleProfile: agentId === compactReplyPilotId ? "compact-v1" : "legacy",
       partnerId: agentId,
@@ -9018,8 +9027,18 @@ export function apply(ctx) {
       // 今日穿搭（2026-11-26）：让她知道自己今天穿着什么，被人评价时接得住。
       apparelText: apparelContextText(todayLookOf(agentId)?.look, USER_NAME),
       // 口吻样本（2026-11-30）：从 ta 自己更早的发言里抽几句当口气参照。
-      // 只取「跳过最近 24 条」的那批——最近那批正是现在这股冷腔，拿它当样本等于自己跟自己学。
-      voiceSampleText: voiceSamplesBlock(pickVoiceSamples(threadMessages)),
+      // 只取「跳过最近窗口」的那批——最近那批正是现在这股冷腔，拿它当样本等于自己跟自己学。
+      // 守卫（同日第二层）：检测到漂移时，样本从「漂移开始之前」那段挑、多给两句，
+      // 并多一句「这几条不太像你」。无状态：每轮重算，不存「修过几次」，所以不用撤销。
+      voiceSampleText: voiceSamplesBlock(
+        pickVoiceSamples(threadMessages, {
+          skipRecent: voiceDrift.drifted
+            ? Math.max(24, voiceDrift.assistantCount - voiceDrift.startIndex)
+            : 24,
+          limit: voiceDrift.inject ? 5 : 3,
+        }),
+        { drifted: voiceDrift.inject },
+      ),
       searchText: chatSearch.context,
       // 她这一轮递了一个视频过来：材料摆在她那句话旁边。
       videoText,
