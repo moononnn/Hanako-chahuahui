@@ -387,13 +387,31 @@ test("聊天上下文在长间隔处带发生时间，但不改即时聊天格�
   assert.match(rows[2].content, /2026年9月16日/);
 });
 
-test("普通聊天提示词要求每条回复都有她原本没有的东西", () => {
+test("普通聊天提示词要求聊天往前走，但不再逼成硬指标", () => {
   assert.match(CHAT_HOUSE_STYLE, /聊天要往前走/);
-  assert.match(CHAT_HOUSE_STYLE, /至少给她一样她原本没有的东西/);
-  assert.match(CHAT_HOUSE_STYLE, /把她的意思换个说法讲回去/, "复述要明确列成不算增量");
-  assert.match(CHAT_HOUSE_STYLE, /把她那条遮住，只看你这条/, "得有发出去前能照做的自检");
+  assert.match(CHAT_HOUSE_STYLE, /别把她的意思换个说法讲回去/, "复述仍要明确挡掉");
+  assert.match(CHAT_HOUSE_STYLE, /这条要的是内容，不是口气/, "内容要求不能变成对口气的要求");
   assert.match(CHAT_HOUSE_STYLE, /不必每轮换题，也不必每轮提问/);
-  assert.match(CHAT_HOUSE_STYLE, /她在告别、只回一个字、话已经落地时/);
+  assert.match(CHAT_HOUSE_STYLE, /她在倾诉、告别、只回一个字、话已经落地时/);
+  // 2026-11-30：这三句是口吻漂移的源头，实测把它们退掉才能把地面抬回来，不能再回来。
+  assert.doesNotMatch(CHAT_HOUSE_STYLE, /四选一/, "「每条至少四选一」会压掉语气词与俏皮，本机实测方言密度 4.6→1.6");
+  assert.doesNotMatch(CHAT_HOUSE_STYLE, /这四样之外的都不算/, "把情绪回应判成不算，等于不给接情绪留位置");
+  assert.doesNotMatch(CHAT_HOUSE_STYLE, /看不出来就重写/, "发出去前的重写压力会把口气改造成讲道理腔");
+});
+
+test("口吻优先级高于写法纪律，且明写最近几条不是标准", () => {
+  const out = buildSystemPrompt({
+    partnerName: "小花",
+    userName: "阿舟",
+    personaText: "【人格】\n测试人格\n\n【说话口吻】\n测试口吻",
+  });
+  assert.match(out, /最高优先的措辞习惯/, "口吻得明确高于通用写法要求");
+  assert.match(out, /比上面任何一条写法要求都靠前/);
+  assert.match(out, /宁可少一层意思/);
+  assert.match(out, /你最近几条自己说过的话不是标准/, "得拆掉跟着最近几轮腔调往下滑的回路");
+  // 人设块在后面才出现，但优先级说明必须也跟着上，不能只对有人设的伙伴生效。
+  const bare = buildSystemPrompt({ partnerName: "阿舟", userName: "小禾" });
+  assert.match(bare, /最高优先的措辞习惯/);
 });
 
 test("徽章说明不进静态风格块，改成每轮按当前佩戴结果拼", () => {
