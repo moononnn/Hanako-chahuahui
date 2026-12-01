@@ -2457,21 +2457,68 @@ body.ob-open { overflow: hidden; }
 }
 .music-ctrl.is-on { color: var(--primary-deep, var(--primary)); }
 
-/* 音量滑块：点图标才浮出来，窄条与面板共用一个 */
+/* 音量：一根竖着的细滑块，点喇叭才浮出来。
+   原生 range 那套（黑灰轨道 + 圆点）跟茶话会的纸感完全不搭，所以自己画。 */
 .music-volume-pop {
   position: fixed;
   z-index: 30;
   display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: 8px;
-  padding: 8px 11px;
+  gap: 7px;
+  padding: 10px 9px 7px;
   background: var(--paper);
   border: 1px solid var(--line-soft);
-  border-radius: 12px;
+  border-radius: 14px;
   box-shadow: var(--sh-2);
 }
 .music-volume-pop[hidden] { display: none; }
-.music-volume-pop input { width: 118px; accent-color: var(--primary); }
+.music-vol-slider {
+  position: relative;
+  width: 24px;
+  height: 92px;
+  cursor: pointer;
+  touch-action: none;
+}
+.music-vol-slider::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 4px;
+  margin-left: -2px;
+  border-radius: 2px;
+  background: var(--line-soft);
+}
+.music-vol-fill {
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  width: 4px;
+  margin-left: -2px;
+  border-radius: 2px;
+  background: linear-gradient(180deg, #A9C99F, var(--primary));
+  height: 80%;
+}
+.music-vol-knob {
+  position: absolute;
+  left: 50%;
+  width: 12px;
+  height: 12px;
+  margin-left: -6px;
+  bottom: calc(80% - 6px);
+  border-radius: 50%;
+  background: #FFFDF8;
+  border: 2px solid var(--primary);
+  box-shadow: 0 1px 3px rgba(74, 70, 64, .16);
+}
+.music-vol-value {
+  font-size: 10px;
+  line-height: 1;
+  color: var(--ink-soft);
+  font-variant-numeric: tabular-nums;
+}
 
 /* 听歌面板（2026-12-01）：浮在输入框上方的一块，不是整页。
    上头是播放区（歌名、歌词、进度、控制），下面分歌单 / 搜索 / 接下来三页。

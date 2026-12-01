@@ -94,7 +94,11 @@
       </div>
       <div class="thread-top-tip" id="thread-top-tip" hidden></div>
       <div class="music-volume-pop" id="music-volume-pop" hidden>
-        <input id="music-volume-range" type="range" min="0" max="100" step="1" aria-label="音量">
+        <div class="music-vol-slider" id="music-vol-slider" role="slider" tabindex="0" aria-label="音量" aria-valuemin="0" aria-valuemax="100" aria-valuenow="80">
+          <div class="music-vol-fill" id="music-vol-fill"></div>
+          <div class="music-vol-knob" id="music-vol-knob"></div>
+        </div>
+        <span class="music-vol-value" id="music-vol-value">80</span>
       </div>
       <!-- 听歌的大面板：点 ♪ 或播放条展开到这里，点右上角那个把角收回去只剩窄条。
            封面、歌名、歌词、进度一直在上头，下面只换列表。 -->
@@ -403,7 +407,10 @@
       musicBarMode: document.getElementById("music-bar-mode"),
       musicBarVol: document.getElementById("music-bar-vol"),
       musicVolumePop: document.getElementById("music-volume-pop"),
-      musicVolumeRange: document.getElementById("music-volume-range"),
+      musicVolSlider: document.getElementById("music-vol-slider"),
+      musicVolFill: document.getElementById("music-vol-fill"),
+      musicVolKnob: document.getElementById("music-vol-knob"),
+      musicVolValue: document.getElementById("music-vol-value"),
       musicSeg: document.getElementById("music-seg"),
       musicPaneList: document.getElementById("music-pane-list"),
       musicPaneSearch: document.getElementById("music-pane-search"),
@@ -1542,13 +1549,57 @@
       musicVolume = Number.isFinite(value) ? value : 0.8;
       el.musicAudio.volume = musicVolume;
       try { localStorage.setItem(MUSIC_VOLUME_KEY, String(musicVolume)); } catch (error) { /* 同上 */ }
-      if (el.musicVolumeRange) el.musicVolumeRange.value = String(Math.round(musicVolume * 100));
+
+      const pct = Math.round(musicVolume * 100);
+      if (el.musicVolFill) el.musicVolFill.style.height = `${pct}%`;
+      if (el.musicVolKnob) el.musicVolKnob.style.bottom = `calc(${pct}% - 6px)`;
+      if (el.musicVolValue) el.musicVolValue.textContent = String(pct);
+      if (el.musicVolSlider) {
+        el.musicVolSlider.setAttribute("aria-valuenow", String(pct));
+        el.musicVolSlider.setAttribute("aria-valuetext", `${pct}%`);
+      }
+
       const glyph = `<svg viewBox="0 0 20 20" aria-hidden="true">${musicVolume === 0 ? MUSIC_VOLUME_ICON.mute : MUSIC_VOLUME_ICON.on}</svg>`;
       for (const btn of [el.musicStageVol, el.musicBarVol]) {
         if (!btn) continue;
         btn.innerHTML = glyph;
         btn.classList.toggle("is-on", musicVolume === 0);
       }
+    }
+
+    /** 竖滑块：按住拖，上高下低。自己画不用原生 range，好控制长相。 */
+    function bindVolumeSlider() {
+      const slider = el.musicVolSlider;
+      if (!slider) return;
+      let dragging = false;
+      const setFrom = (event) => {
+        const box = slider.getBoundingClientRect();
+        if (!box.height) return;
+        const ratio = 1 - (event.clientY - box.top) / box.height;
+        applyMusicVolume(Math.min(1, Math.max(0, ratio)));
+      };
+      slider.addEventListener("pointerdown", (event) => {
+        dragging = true;
+        try { slider.setPointerCapture(event.pointerId); } catch (error) { /* 无妨 */ }
+        setFrom(event);
+        event.preventDefault();
+      });
+      slider.addEventListener("pointermove", (event) => {
+        if (dragging) setFrom(event);
+      });
+      const stop = () => { dragging = false; };
+      slider.addEventListener("pointerup", stop);
+      slider.addEventListener("pointercancel", stop);
+      // 键盘也能调：上下键 ±5%。
+      slider.addEventListener("keydown", (event) => {
+        if (event.key === "ArrowUp" || event.key === "ArrowRight") {
+          event.preventDefault();
+          applyMusicVolume(musicVolume + 0.05);
+        } else if (event.key === "ArrowDown" || event.key === "ArrowLeft") {
+          event.preventDefault();
+          applyMusicVolume(musicVolume - 0.05);
+        }
+      });
     }
 
     /** 音量滑块：点图标浮在它上方，再点或点别处收起。窄条与面板共用一个。 */
@@ -1563,6 +1614,7 @@
       const top = Math.max(8, at.top - box.height - 8);
       pop.style.left = `${Math.round(left)}px`;
       pop.style.top = `${Math.round(top)}px`;
+      applyMusicVolume(musicVolume);
     }
 
     const MUSIC_STAGE_SHIFT = 14;
@@ -1935,9 +1987,7 @@
     el.musicBarMode.addEventListener("click", cycleMusicMode);
     el.musicStageVol.addEventListener("click", (event) => toggleMusicVolumePop(event.currentTarget));
     el.musicBarVol.addEventListener("click", (event) => toggleMusicVolumePop(event.currentTarget));
-    el.musicVolumeRange.addEventListener("input", () => {
-      applyMusicVolume(Number(el.musicVolumeRange.value) / 100);
-    });
+    bindVolumeSlider();
     document.addEventListener("click", (event) => {
       if (!el.musicVolumePop || el.musicVolumePop.hidden) return;
       if (event.target.closest("#music-volume-pop")) return;
