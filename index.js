@@ -78,6 +78,7 @@ import { registerUsageQuery } from "./lib/usage-query.js";
 import { collectUsage } from "./lib/usage-stats.js";
 import { recordUsageCall } from "./lib/usage-book.js";
 import { registerPersonalityTool } from "./lib/personality-tool.js";
+import { registerListenTogetherTool } from "./lib/listen-together-tool.js";
 import { createFocusCompanion, focusReminderSpec, focusChatText } from "./lib/focus-companion.js";
 import { createMobileAccess } from "./lib/mobile-access.js";
 import { createInterruptibleComposer, hasNewerUserMessage, isSpeechMessage } from "./lib/turn-window.js";
@@ -214,7 +215,7 @@ import { createAudioUnderstanding } from "./lib/audio-enhance.js";
 import { createAudioQuota } from "./lib/audio-quota.js";
 // 歌单与播放（2026-11-30）：歌单按人分，播放状态只管「听到哪一句」。
 import { createMusicLists, MAX_TRACKS_PER_LIST } from "./lib/music-lists.js";
-import { createMusicPlayback, DEFAULT_PLAYBACK } from "./lib/music-playback.js";
+import { createMusicPlayback, DEFAULT_PLAYBACK, playbackLine } from "./lib/music-playback.js";
 import { createMusicQueue } from "./lib/music-queue.js";
 import { createMusicCache } from "./lib/music-cache.js";
 import {
@@ -792,6 +793,40 @@ export function apply(ctx) {
   const musicQueue = createMusicQueue(ctx.dataDir);
   // 听过的完整版留在盘上，下次点同一首不用再下载一遍。
   const musicCache = createMusicCache(ctx.dataDir);
+
+  /**
+   * 她在听什么、听到哪一句、在不在邀 ta 一起听（2026-12-01）。
+   *
+   * 每轮现算。伙伴要的不是一个同步时钟，是她此刻的坐标：
+   * 哪首歌、第几句、是不是正放着。之前 `playbackLine()` 写好了却没人用，
+   * 所以「一起听」一直只是个空按钮。
+   *
+   * 三态：invited（她发了邀请、等 ta 答）、joined（在一起听）、
+   * declined（ta 拒了，状态留着但不再催）。没邀请时只说她自己在听。
+   */
+  function musicContextText(agentId, partnerName = "") {
+    const playback = musicPlayback.get();
+    const track = musicQueue.get().current;
+    if (!track) return "";
+    const line = playbackLine(playback, track, { partnerName });
+    if (!line) return "";
+    const together = playback.together && playback.together.agentId === agentId ? playback.together : null;
+    const state = together?.state ?? "";
+    if (state === "invited") {
+      return [
+        `${USER_NAME}${line}。`,
+        "她刚把这首放给你听，还等你一句回话。想听就用 chahuahui_listen_together 的 accept，",
+        "不想听就 decline（也可以先说两句再答）。不要装作没看见这条邀请。",
+      ].join("");
+    }
+    if (state === "joined") {
+      return [
+        `${USER_NAME}${line}。`,
+        "你们现在是一起听的。上面那个「听到哪一句」就是她此刻的位置，就着那一句接话就行，不用报时。",
+      ].join("");
+    }
+    return `${USER_NAME}${line}。`;
+  }
   const imageReferences = createImageReferences(ctx.dataDir);
   let imageQuota = null;
   let imageQuotaError = null;
@@ -914,8 +949,9 @@ export function apply(ctx) {
     return { badge, unread, lastMessage, hasHistory };
   }
 
-  try { registerPersonalityTool(ctx, { store, listPartners }); }
-  catch { ctx.logger?.error?.("[chahuahui] 性格档案工具注册失败，其余功能继续装载"); }
+  try { registerPersonalityTool(ctx, { store, listPartners }); }  catch { ctx.logger?.error?.("[chahuahui] 性格档案工具注册失败，其余功能继续装载"); }
+  // 一起听的回应口：她点了邀请，ta 靠这个答 accept / decline。
+  try { registerListenTogetherTool(ctx, { playback: musicPlayback }); } catch { ctx.logger?.error?.("[chahuahui] 一起听工具注册失败，其余功能继续装载"); }
   // 凭据仅供B站内部请求，公开状态不带凭据，且不进入设置、诊断或模型上下文。
   // 扫码登录只保存经nav验证的SESSDATA；现有读写函数使用Windows DPAPI，网络未知时保留。
   const videoLoginManager = createVideoLogin({
@@ -9022,6 +9058,8 @@ export function apply(ctx) {
       workfeedText,
       // 心情日盘：一天一个底子，只作背景，不写在脸上。
       moodText: moodLineFor(agentId),
+      // 她在听什么、听到哪句、有没有在邀 ta 一起听（2026-12-01）。
+      musicText: musicContextText(agentId, partner?.name ?? ""),
       // 气泡：她知道两边现在各穿什么就够了；聊天这一侧不给换装的口子，
       // 换套装是主动那边的事（见 deliverProactive）。
       skinText: bubbleContextText({
@@ -11439,8 +11477,7 @@ export function apply(ctx) {
         return c.json({ ok: true });
       });
 
-      // ── 队列（2026-12-01）──────────────────────────────
-      //
+      // ── 队列（2026-12-01）──────────────────────────────      //
       // 歌单是仓库，队列是「现在要放的顺序」。三个动作分清楚：
       //   play  从歌单里这一首开始，它后面的一起跟上
       //   now   只放这一首（搜索结果「马上听」）

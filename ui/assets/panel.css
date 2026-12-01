@@ -2561,6 +2561,8 @@ body.ob-open { overflow: hidden; }
   padding: 2px 14px 5px;
 }
 .music-stage-eyebrow { font-size: 11.5px; color: var(--ink-soft); letter-spacing: .06em; }
+.music-stage-eyebrow.is-live { color: var(--primary-deep, var(--primary)); }
+#music-invite:disabled { opacity: .55; cursor: default; }
 .music-stage-min {
   width: 26px;
   height: 26px;

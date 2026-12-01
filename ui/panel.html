@@ -102,7 +102,7 @@
           </div>
         </div>
         <div class="music-stage-titlebar">
-          <span class="music-stage-eyebrow">一起听歌</span>
+          <span class="music-stage-eyebrow" id="music-stage-eyebrow">一起听歌</span>
           <span class="picker-spacer"></span>
           <button class="sticker-tool" id="music-invite" type="button" hidden>邀请 ta 一起听</button>
         </div>
@@ -414,6 +414,7 @@
       musicQueueList: document.getElementById("music-queue-list"),
       musicDrawerClose: document.getElementById("music-drawer-close"),
       musicInvite: document.getElementById("music-invite"),
+      musicStageEyebrow: document.getElementById("music-stage-eyebrow"),
       musicSearch: document.getElementById("music-search"),
       musicSearchGo: document.getElementById("music-search-go"),
       musicTabs: document.getElementById("music-tabs"),
@@ -1490,6 +1491,46 @@
         .catch(() => {});
     }
 
+    /**
+     * 一起听的状态牌（2026-12-01）。
+     *
+     * 邀请不归这里答，归伙伴自己：她点一下只是把「我在放这首」推到 ta 那轮的上下文里，
+     * ta 用 chahuahui_listen_together 答。这里只负责把现在到哪一步说清楚。
+     */
+    function paintMusicTogether() {
+      const tag = el.musicStageEyebrow;
+      const together = musicPlayback?.together;
+      const mine = current && together && together.agentId === current ? together : null;
+      const state = mine?.state ?? "";
+      if (tag) {
+        tag.textContent = state === "joined" ? "和 ta 一起听"
+          : state === "invited" ? "等 ta 回话…"
+            : "一起听歌";
+        tag.classList.toggle("is-live", state === "joined");
+      }
+      const invite = el.musicInvite;
+      if (invite) {
+        invite.textContent = state === "joined" ? "已在一起听"
+          : state === "invited" ? "邀请已发出"
+            : "邀请 ta 一起听";
+        invite.disabled = state === "invited" || state === "joined";
+      }
+    }
+
+    /** 点邀请：把这首推给当前这位伙伴，让它下一轮看到。 */
+    async function inviteToListenTogether() {
+      if (!current) return;
+      if (!musicTrack) { setStatus("先放一首歌，再邀 ta"); return; }
+      try {
+        const data = await api("POST", "music/together", { action: "invite", agentId: current });
+        if (data?.playback) musicPlayback = data.playback;
+        paintMusicTogether();
+        setStatus(`已经把这首放给 ta 听了，等 ta 回一句`);
+      } catch (error) {
+        setStatus(`没邀上：${error.message}`);
+      }
+    }
+
     function toggleMusicPlay() {
       if (!musicTrack) return;
       // 还没取音频（面板刚打开、歌只是摆在那儿）：点一下就去真取。
@@ -1749,6 +1790,7 @@
     /** 大面板上头的播放区：跟窄条同一份状态，只是画得更大。 */
     function paintMusicStagePlayer() {
       if (!el.musicStage || el.musicStage.hidden) return;
+      paintMusicTogether();
       const audio = el.musicAudio;
       const track = musicTrack;
       if (!track) {
@@ -1791,6 +1833,7 @@
         const data = await api("GET", "music/lists");
         musicLists = Array.isArray(data.lists) ? data.lists : [];
         if (data.playback) musicPlayback = data.playback;
+        paintMusicTogether();
         const mine = musicLists.filter((one) => !one.agentId);
         // 第一次来什么都没有：直接给她建一个默认的，不先逼她起名字。
         if (!mine.length) {
@@ -1995,6 +2038,7 @@
       expandBarToStage();
     });
     el.musicDrawerClose.addEventListener("click", collapseStageToBar);
+    el.musicInvite.addEventListener("click", () => void inviteToListenTogether());
     el.musicStageMode.addEventListener("click", cycleMusicMode);
     el.musicBarMode.addEventListener("click", cycleMusicMode);
     el.musicStageVol.addEventListener("click", () => {
