@@ -215,6 +215,7 @@ import { createAudioQuota } from "./lib/audio-quota.js";
 // 歌单与播放（2026-11-30）：歌单按人分，播放状态只管「听到哪一句」。
 import { createMusicLists, MAX_TRACKS_PER_LIST } from "./lib/music-lists.js";
 import { createMusicPlayback, DEFAULT_PLAYBACK } from "./lib/music-playback.js";
+import { createMusicQueue } from "./lib/music-queue.js";
 import {
   AUDIO_PRESETS,
   DEFAULT_AUDIO_PER_DAY,
@@ -786,6 +787,8 @@ export function apply(ctx) {
   // 歌单（她的 + 每位伙伴的）与播放状态。都落在 app-data 里，跟设置分开。
   const musicLists = createMusicLists(ctx.dataDir);
   const musicPlayback = createMusicPlayback(ctx.dataDir);
+  // 队列（现在要放的顺序）与歌单分开存：歌单是仓库，队列是这一轮。
+  const musicQueue = createMusicQueue(ctx.dataDir);
   const imageReferences = createImageReferences(ctx.dataDir);
   let imageQuota = null;
   let imageQuotaError = null;
@@ -11431,6 +11434,69 @@ export function apply(ctx) {
         const ok = musicLists.remove(c.req.param("id"));
         if (!ok) return c.json({ ok: false, error: { message: "没找到这个歌单" } }, 404);
         return c.json({ ok: true });
+      });
+
+      // ── 队列（2026-12-01）──────────────────────────────
+      //
+      // 歌单是仓库，队列是「现在要放的顺序」。三个动作分清楚：
+      //   play  从歌单里这一首开始，它后面的一起跟上
+      //   now   只放这一首（搜索结果「马上听」）
+      //   add   排到队尾，不动正在放的
+      // 三个动作都顺手把 playback 的当前曲目记一行，伙伴才知道她换了歌。
+
+      const noteCurrent = (queue) => {
+        if (!queue?.current) return;
+        musicPlayback.set({
+          listId: queue.source.listId,
+          index: queue.index,
+          trackId: queue.current.id,
+          progress: 0,
+          lyricsLine: "",
+          lyricsAt: 0,
+        });
+      };
+
+      app.get("/music/queue", (c) => c.json({ ok: true, queue: musicQueue.get() }));
+
+      app.post("/music/queue/play", async (c) => {
+        const body = await c.req.json().catch(() => ({}));
+        const list = musicLists.get(body?.listId);
+        if (!list) return c.json({ ok: false, error: { message: "没找到这个歌单" } }, 404);
+        const queue = musicQueue.fromList(list, body?.trackId);
+        if (!queue) return c.json({ ok: false, error: { message: "这个歌单里没有能放的歌" } }, 400);
+        noteCurrent(queue);
+        diagnostics({ event: "music.queue.play", listId: list.id, size: queue.tracks.length });
+        return c.json({ ok: true, queue, track: queue.current });
+      });
+
+      app.post("/music/queue/now", async (c) => {
+        const body = await c.req.json().catch(() => ({}));
+        const queue = musicQueue.playOne(body?.track);
+        if (!queue) return c.json({ ok: false, error: { message: "这首歌的信息不完整，放不了" } }, 400);
+        noteCurrent(queue);
+        diagnostics({ event: "music.queue.now", id: queue.current.id });
+        return c.json({ ok: true, queue, track: queue.current });
+      });
+
+      app.post("/music/queue/add", async (c) => {
+        const body = await c.req.json().catch(() => ({}));
+        const queue = musicQueue.add(body?.track);
+        if (!queue) return c.json({ ok: false, error: { message: "这首歌的信息不完整，加不进去" } }, 400);
+        return c.json({ ok: true, queue, added: queue.added !== false });
+      });
+
+      app.post("/music/queue/step", async (c) => {
+        const body = await c.req.json().catch(() => ({}));
+        const queue = musicQueue.step(body?.delta);
+        if (!queue) return c.json({ ok: false, error: { message: "队列还是空的" } }, 400);
+        noteCurrent(queue);
+        return c.json({ ok: true, queue, track: queue.current });
+      });
+
+      app.post("/music/queue/remove", async (c) => {
+        const body = await c.req.json().catch(() => ({}));
+        const queue = musicQueue.remove(body?.trackId);
+        return c.json({ ok: true, queue, removed: queue.removed === true });
       });
 
       /**
