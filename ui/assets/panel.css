@@ -2383,6 +2383,12 @@ body.ob-open { overflow: hidden; }
   border-radius: var(--r-md, 12px);
 }
 .music-bar[hidden] { display: none; }
+/* 窄条淡入：从下往上浮一点，跟面板下沉的方向对上 */
+.music-bar.appear { animation: music-bar-in .24s cubic-bezier(.2,.7,.3,1); }
+@keyframes music-bar-in {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: none; }
+}
 
 .music-bar-cover {
   flex: none;
@@ -2421,10 +2427,8 @@ body.ob-open { overflow: hidden; }
 .music-bar.loading .music-ctrl.is-main { color: var(--ink-soft); }
 
 .music-bar-ctrl { flex: none; display: flex; align-items: center; gap: 2px; }
-/* 窄条里那个展开按钮跟面板右上角的收起按钮用同一个长相：
-   一个向下（收起）、一个向上（展开），看上去是一对（2026-12-01）。 */
-.music-bar-expand { margin-left: 2px; }
-.music-bar-expand svg { stroke-width: 1.8; }
+/* 窄条整条都能点：封面、歌名、空白处都是展开。不另设一个「展开按钮」。 */
+.music-bar-body, .music-bar-cover { cursor: pointer; }
 .music-ctrl {
   width: 26px;
   height: 26px;
@@ -2464,9 +2468,33 @@ body.ob-open { overflow: hidden; }
 .music-stage-head {
   flex: none;
   display: flex;
+  justify-content: center;
+  padding: 7px 14px 0;
+}
+/* 顶部那根抓手：居中、很淡的一小段，不跟标题抢位置。
+   它是「收起」的开关，但看上去只是个位置标记，不想到处碍眼（2026-12-01 改）。 */
+.music-stage-grip {
+  width: 52px;
+  height: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.music-stage-grip span {
+  width: 34px;
+  height: 4px;
+  border-radius: 2px;
+  background: rgba(140, 135, 120, .26);
+  transition: background .18s ease, width .18s ease;
+}
+.music-stage-grip:hover span { background: rgba(140, 135, 120, .55); width: 42px; }
+.music-stage-titlebar {
+  flex: none;
+  display: flex;
   align-items: center;
   gap: 8px;
-  padding: 8px 10px 6px 14px;
+  padding: 2px 14px 5px;
 }
 .music-stage-eyebrow { font-size: 11.5px; color: var(--ink-soft); letter-spacing: .06em; }
 .music-stage-min {

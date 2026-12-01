@@ -97,12 +97,14 @@
            封面、歌名、歌词、进度一直在上头，下面只换列表。 -->
       <div class="music-stage" id="music-stage" hidden aria-label="听歌">
         <div class="music-stage-head">
+          <div class="music-stage-grip" id="music-drawer-close" role="button" tabindex="0" aria-label="收起听歌面板">
+            <span></span>
+          </div>
+        </div>
+        <div class="music-stage-titlebar">
           <span class="music-stage-eyebrow">一起听歌</span>
           <span class="picker-spacer"></span>
           <button class="sticker-tool" id="music-invite" type="button" hidden>邀请 ta 一起听</button>
-          <button class="music-stage-min" id="music-drawer-close" type="button" title="收成窄条" aria-label="收成窄条">
-            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5 7.5 5 5 5-5"></path></svg>
-          </button>
         </div>
         <div class="music-stage-player">
           <div class="music-stage-cover" id="music-stage-cover">
@@ -243,9 +245,7 @@
             <button class="music-ctrl" id="music-prev" type="button" aria-label="上一首">‹</button>
             <button class="music-ctrl is-main" id="music-toggle" type="button" aria-label="播放">▶</button>
             <button class="music-ctrl" id="music-next" type="button" aria-label="下一首">›</button>
-            <button class="music-stage-min music-bar-expand" id="music-expand" type="button" title="展开" aria-label="展开听歌面板">
-              <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5 12.5 5-5 5 5"></path></svg>
-            </button>
+            <button class="music-ctrl" id="music-hide" type="button" aria-label="关掉播放条">×</button>
           </div>
         </div>
         <div class="status-line" id="status" role="status" aria-live="polite"></div>
@@ -422,7 +422,7 @@
       musicPrev: document.getElementById("music-prev"),
       musicToggle: document.getElementById("music-toggle"),
       musicNext: document.getElementById("music-next"),
-      musicExpand: document.getElementById("music-expand"),
+      musicHide: document.getElementById("music-hide"),
       musicAudio: document.getElementById("music-audio"),
       emojiDrawer: document.getElementById("emoji-drawer"),
       emojiTabs: document.getElementById("emoji-tabs"),
@@ -1533,71 +1533,57 @@
       }
     }
 
+    const MUSIC_STAGE_SHIFT = 14;
+
     /**
-     * 大面板 ↔ 窄条之间的形变（2026-12-01）。
+     * 收起：面板往下沉一点淡出，窄条从下往上浮一点淡入。
      *
-     * 用 CSS transition 而不是 Web Animations：小窗里那套 API 跑不出效果，
-     * 实机表现是「啪」一下就没了。这里只算两个矩形，把 transform 写成内联，
-     * 再给一个定时器兜底——即使 transition 不触发，收尾也一定会发生。
+     * 不做缩放。之前是把整块面板的宽高比压到窄条上，内容会被挤变形，
+     * 看上去就是「压缩包」那个丑样（2026-12-01）。只动位置和透明度，
+     * 远处的东西轻轻后退，才是干净的做法。
      */
     function collapseStageToBar() {
       const stage = el.musicStage;
       if (!stage || stage.hidden) return;
 
-      // 先把窄条正常亮出来：就算动画不成，东西至少不会凭空不见。
       musicBarStowed = false;
       paintMusicBar();
 
       const bar = el.musicBar;
-      const from = stage.getBoundingClientRect();
-      const to = bar && !bar.hidden ? bar.getBoundingClientRect() : null;
+      if (bar && !bar.hidden) {
+        bar.classList.remove("appear");
+        void bar.offsetWidth;
+        bar.classList.add("appear");
+        setTimeout(() => bar.classList.remove("appear"), 280);
+      }
 
-      const finish = () => {
+      stage.style.transition = "none";
+      stage.style.transform = "none";
+      stage.style.opacity = "1";
+      void stage.offsetWidth;   // 先认下起始值，否则不会过渡
+      stage.style.transition = "transform .24s cubic-bezier(.4,0,.6,1), opacity .18s ease";
+      stage.style.transform = `translateY(${MUSIC_STAGE_SHIFT}px) scale(.985)`;
+      stage.style.opacity = "0";
+
+      setTimeout(() => {
         if (stage.hidden) return;
         stage.hidden = true;
         stage.style.cssText = "";
         el.musicButton.classList.remove("is-open");
-      };
-
-      if (to && from.width > 0 && to.width > 0) {
-        const sx = to.width / from.width;
-        const sy = to.height / from.height;
-        const dx = (to.left + to.width / 2) - (from.left + from.width / 2);
-        const dy = (to.top + to.height / 2) - (from.top + from.height / 2);
-        stage.style.transformOrigin = "center center";
-        stage.style.transform = "none";
-        stage.style.opacity = "1";
-        void stage.offsetWidth;   // 先让浏览器认下起始值，否则不会过渡
-        stage.style.transition = "transform .26s cubic-bezier(.32,.72,.26,1), opacity .26s ease";
-        stage.style.transform = `translate(${dx}px, ${dy}px) scale(${sx}, ${sy})`;
-        stage.style.opacity = "0";
-        setTimeout(finish, 280);
-      } else {
-        finish();
-      }
+      }, 250);
     }
 
-    /** 展开：窄条原地长成大面板。 */
+    /** 展开：面板从下面一点点浮上来。 */
     function expandBarToStage(pane = "") {
-      const bar = el.musicBar;
-      const from = bar && !bar.hidden ? bar.getBoundingClientRect() : null;
       openMusicStage(pane);
       const stage = el.musicStage;
-      if (!from || from.width <= 0) return;
-      const to = stage.getBoundingClientRect();
-      if (!to.width) return;
-
-      const sx = from.width / to.width;
-      const sy = from.height / to.height;
-      const dx = (from.left + from.width / 2) - (to.left + to.width / 2);
-      const dy = (from.top + from.height / 2) - (to.top + to.height / 2);
+      if (!stage) return;
       stage.style.transition = "none";
-      stage.style.transformOrigin = "center center";
-      stage.style.transform = `translate(${dx}px, ${dy}px) scale(${sx}, ${sy})`;
-      stage.style.opacity = "0.35";
+      stage.style.transform = `translateY(${MUSIC_STAGE_SHIFT}px) scale(.985)`;
+      stage.style.opacity = "0";
       void stage.offsetWidth;
-      stage.style.transition = "transform .26s cubic-bezier(.32,.72,.26,1), opacity .26s ease";
-      stage.style.transform = "none";
+      stage.style.transition = "transform .26s cubic-bezier(.2,.7,.3,1), opacity .22s ease";
+      stage.style.transform = "translateY(0) scale(1)";
       stage.style.opacity = "1";
       setTimeout(() => { stage.style.cssText = ""; }, 300);
     }
@@ -1938,14 +1924,16 @@
     el.musicToggle.addEventListener("click", toggleMusicPlay);
     el.musicPrev.addEventListener("click", () => musicStep(-1));
     el.musicNext.addEventListener("click", () => musicStep(1));
-    el.musicExpand.addEventListener("click", () => {
-      // 窄条上那个 ↑：把面板展开出来（带着从窄条长出去的动画）。
-      expandBarToStage();
-    });
-    el.musicCoverBtn.addEventListener("click", () => {
-      musicBarStowed = false;
+    el.musicHide.addEventListener("click", () => {
+      // 关掉窄条：歌照放，只是把这条收起来。想再看见点 ♪ 开面板，收起就回来了。
+      musicBarStowed = true;
       paintMusicBar();
-      if (el.musicStage.hidden) expandBarToStage();
+    });
+    // 窄条整条都能点：封面、歌名、空白处都算展开。控制按钮自己优先。
+    el.musicBar.addEventListener("click", (event) => {
+      if (event.target.closest(".music-bar-ctrl")) return;
+      if (!el.musicStage.hidden) return;
+      expandBarToStage();
     });
     // 音量与播放模式：开窗就把上次那套接回来。
     applyMusicVolume(musicVolume);
