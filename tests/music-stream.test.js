@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 
-import { cleanCookie, resolveAudioUrl, inspectAudioBytes, readTrialInfo, AUDIO_STATE } from "../lib/netease.js";
+import { cleanCookie, resolveAudioUrl, inspectAudioBytes, readTrialInfo, sanitizeAudioAddress, AUDIO_STATE } from "../lib/netease.js";
 import { bootChahuahui } from "./helpers/app-harness.js";
 
 /**
@@ -414,4 +414,30 @@ test("音频被截断：不当成功，接口回 502", async () => {
   assert.equal(res.status, 502);
   assert.equal(res.body.ok, false);
   assert.match(res.body.error.message, /没有返回可播放的音频/u);
+});
+
+/**
+ * 官方地址里的 authSecret（2026-12-01 实机）。
+ *
+ * 带它的地址一律 403 `auth failed - origin failed`，同一个对象剥掉立刻 206；
+ * 不剥的话整首歌会一路退到节点的三十秒试听。
+ */
+test("官方地址剥掉 authSecret，其余参数与 https 保留", () => {
+  const raw = "http://m704.music.126.net/obj/13cd/3ba2.mp3?vuutv=abc&authSecret=000001a230603308&cdntag=bWFy";
+  const clean = sanitizeAudioAddress(raw);
+
+  assert.equal(clean, "https://m704.music.126.net/obj/13cd/3ba2.mp3?vuutv=abc&cdntag=bWFy");
+  assert.doesNotMatch(clean, /authSecret/u);
+});
+
+test("authSecret 在首位或末位都能剥干净，不留孤零零的标记", () => {
+  assert.equal(sanitizeAudioAddress("https://a.b/c.mp3?authSecret=x&cdntag=y"), "https://a.b/c.mp3?cdntag=y");
+  assert.equal(sanitizeAudioAddress("https://a.b/c.mp3?vuutv=z&authSecret=x"), "https://a.b/c.mp3?vuutv=z");
+  assert.equal(sanitizeAudioAddress("https://a.b/c.mp3?authSecret=x"), "https://a.b/c.mp3");
+});
+
+test("没有查询串或空地址原样对待，不凭空造字符", () => {
+  assert.equal(sanitizeAudioAddress("https://a.b/c.mp3"), "https://a.b/c.mp3");
+  assert.equal(sanitizeAudioAddress(""), "");
+  assert.equal(sanitizeAudioAddress(null), "");
 });
