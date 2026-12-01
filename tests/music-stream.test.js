@@ -269,6 +269,26 @@ test("分段请求被官方拒绝时退到公开试听、不带登录凭据、�
   assert.equal(failure?.sourceState, "full");
   assert.equal(failure?.expectedBytes, 5000000);
   assert.doesNotMatch(JSON.stringify(failure), /https?:|test-token|MUSIC_U/u);
+  assert.equal(app.net.calls.filter((entry) => entry.url.includes("enhance/player/url")).length, 2);
+  assert.equal(app.net.calls.filter((entry) => entry.url.includes("/full.mp3")).length, 1);
+});
+
+test("首段拒绝后只尝试一次网易云重新发的地址", async (t) => {
+  const app = await bootWithCookie();
+  const bytes = fakeMp3(CHUNK + 256);
+  let attempts = 0;
+  t.after(serve(app, [
+    { match: "enhance/player/url", reply: () => jsonReply({ data: [{
+      url: `https://m10.music.126.net/source-${++attempts}.mp3`, size: bytes.length, freeTrialInfo: null,
+    }] }) },
+    { match: "source-1.mp3", reply: () => refusedReply(403) },
+    { match: "source-2.mp3", reply: (entry) => rangedMp3(bytes, entry) },
+  ]));
+  const prepared = await app.request("GET", `/music/prepare?id=${SONG_ID}`);
+  assert.equal(prepared.status, 200);
+  assert.equal(prepared.body.full, true);
+  assert.equal(attempts, 2);
+  assert.equal(app.net.calls.some((entry) => entry.url.includes("meting")), false);
 });
 
 test("续片验证资源身份；中途被拒或标签变化就失败、不去换试听", async (t) => {
