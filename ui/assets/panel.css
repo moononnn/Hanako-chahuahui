@@ -2426,7 +2426,8 @@ body.ob-open { overflow: hidden; }
 @keyframes music-preparing { 0%, 100% { opacity: .28; } 50% { opacity: .75; } }
 .music-bar.loading .music-ctrl.is-main { color: var(--ink-soft); }
 
-.music-bar-ctrl { flex: none; display: flex; align-items: center; gap: 2px; }
+.music-bar-ctrl { flex: none; display: flex; align-items: center; gap: 1px; }
+.music-bar-ctrl .music-ctrl { width: 24px; }
 /* 窄条整条都能点：封面、歌名、空白处都是展开。不另设一个「展开按钮」。 */
 .music-bar-body, .music-bar-cover { cursor: pointer; }
 .music-ctrl {
@@ -2443,6 +2444,34 @@ body.ob-open { overflow: hidden; }
 }
 .music-ctrl:hover { background: var(--accent-soft); color: var(--primary-deep, var(--primary)); }
 .music-ctrl.is-main { font-size: 12px; }
+/* 图标按钮：线稿风格，跟茶话会其它图标同一套笔触 */
+.music-ctrl.is-icon { display: inline-flex; align-items: center; justify-content: center; }
+.music-ctrl.is-icon svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.music-ctrl.is-on { color: var(--primary-deep, var(--primary)); }
+
+/* 音量滑块：点图标才浮出来，窄条与面板共用一个 */
+.music-volume-pop {
+  position: fixed;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 11px;
+  background: var(--paper);
+  border: 1px solid var(--line-soft);
+  border-radius: 12px;
+  box-shadow: var(--sh-2);
+}
+.music-volume-pop[hidden] { display: none; }
+.music-volume-pop input { width: 118px; accent-color: var(--primary); }
 
 /* 听歌面板（2026-12-01）：浮在输入框上方的一块，不是整页。
    上头是播放区（歌名、歌词、进度、控制），下面分歌单 / 搜索 / 接下来三页。
@@ -2554,11 +2583,6 @@ body.ob-open { overflow: hidden; }
 .music-stage-ctrls .music-ctrl { width: 32px; height: 26px; font-size: 15px; border-radius: 9px; }
 .music-stage-ctrls .music-ctrl.is-main { font-size: 15px; color: var(--primary-deep, var(--primary)); }
 .music-stage-ctrls .music-ctrl.is-on { color: var(--primary-deep, var(--primary)); background: var(--accent-soft); }
-
-/* 音量：点右边那个小图标才摊开，不占平时的地方 */
-.music-volume { flex: none; padding: 0 16px 6px; }
-.music-volume[hidden] { display: none; }
-.music-volume input { width: 100%; accent-color: var(--primary); }
 
 /* 三页切换 */
 .music-seg { flex: none; display: flex; gap: 2px; margin: 0 14px 6px; padding: 3px; border-radius: 10px; background: var(--sunken, var(--paper-2)); border: 1px solid var(--line-soft); }

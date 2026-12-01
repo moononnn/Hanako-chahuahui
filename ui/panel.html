@@ -93,6 +93,9 @@
         <div class="empty" id="empty-tip">左边点一位伙伴，就能开始聊了<span class="empty-hint">还没有伙伴？点右上角齿轮，去『伙伴管理』建一个茶话会角色</span></div>
       </div>
       <div class="thread-top-tip" id="thread-top-tip" hidden></div>
+      <div class="music-volume-pop" id="music-volume-pop" hidden>
+        <input id="music-volume-range" type="range" min="0" max="100" step="1" aria-label="音量">
+      </div>
       <!-- 听歌的大面板：点 ♪ 或播放条展开到这里，点右上角那个把角收回去只剩窄条。
            封面、歌名、歌词、进度一直在上头，下面只换列表。 -->
       <div class="music-stage" id="music-stage" hidden aria-label="听歌">
@@ -123,14 +126,11 @@
           <span class="music-stage-time" id="music-stage-dur">0:00</span>
         </div>
         <div class="music-stage-ctrls">
-          <button class="music-ctrl" id="music-stage-mode" type="button" title="列表循环" aria-label="播放模式">↻</button>
+          <button class="music-ctrl is-icon" id="music-stage-mode" type="button" title="列表循环" aria-label="播放模式"></button>
           <button class="music-ctrl" id="music-stage-prev" type="button" aria-label="上一首">‹</button>
           <button class="music-ctrl is-main" id="music-stage-toggle" type="button" aria-label="播放">▶</button>
           <button class="music-ctrl" id="music-stage-next" type="button" aria-label="下一首">›</button>
-          <button class="music-ctrl" id="music-stage-vol" type="button" title="音量" aria-label="音量">♫</button>
-        </div>
-        <div class="music-volume" id="music-volume" hidden>
-          <input id="music-volume-range" type="range" min="0" max="100" step="1" aria-label="音量">
+          <button class="music-ctrl is-icon" id="music-stage-vol" type="button" title="音量" aria-label="音量"></button>
         </div>
         <div class="music-seg" id="music-seg" role="tablist">
           <button type="button" data-pane="list" class="on">歌单</button>
@@ -242,6 +242,8 @@
             <div class="music-bar-track" id="music-bar-track"><i id="music-bar-fill"></i></div>
           </div>
           <div class="music-bar-ctrl">
+            <button class="music-ctrl is-icon" id="music-bar-mode" type="button" title="列表循环" aria-label="播放模式"></button>
+            <button class="music-ctrl is-icon" id="music-bar-vol" type="button" title="音量" aria-label="音量"></button>
             <button class="music-ctrl" id="music-prev" type="button" aria-label="上一首">‹</button>
             <button class="music-ctrl is-main" id="music-toggle" type="button" aria-label="播放">▶</button>
             <button class="music-ctrl" id="music-next" type="button" aria-label="下一首">›</button>
@@ -398,7 +400,9 @@
       musicStageNext: document.getElementById("music-stage-next"),
       musicStageMode: document.getElementById("music-stage-mode"),
       musicStageVol: document.getElementById("music-stage-vol"),
-      musicVolume: document.getElementById("music-volume"),
+      musicBarMode: document.getElementById("music-bar-mode"),
+      musicBarVol: document.getElementById("music-bar-vol"),
+      musicVolumePop: document.getElementById("music-volume-pop"),
       musicVolumeRange: document.getElementById("music-volume-range"),
       musicSeg: document.getElementById("music-seg"),
       musicPaneList: document.getElementById("music-pane-list"),
@@ -1142,7 +1146,16 @@
     const MUSIC_VOLUME_KEY = "chahuahui.music.volume";
     const MUSIC_MODES = ["list", "one", "shuffle"];
     const MUSIC_MODE_LABEL = { list: "列表循环", one: "单曲循环", shuffle: "随机播放" };
-    const MUSIC_MODE_GLYPH = { list: "↻", one: "↻1", shuffle: "⇄" };
+    /* 图标一律线稿：跟茶话会其它图标的笔触一致，不再用 ↻ ♫ 这种字形不齐的字符。 */
+    const MUSIC_MODE_ICON = {
+      list: '<path d="M4 8.4V7.2A2.2 2.2 0 0 1 6.2 5h8.2"/><path d="m12.4 3 2.4 2-2.4 2"/><path d="M16 11.6v1.2A2.2 2.2 0 0 1 13.8 15H5.6"/><path d="m7.6 17-2.4-2 2.4-2"/>',
+      one: '<path d="M4 8.4V7.2A2.2 2.2 0 0 1 6.2 5h8.2"/><path d="m12.4 3 2.4 2-2.4 2"/><path d="M16 11.6v1.2A2.2 2.2 0 0 1 13.8 15H5.6"/><path d="m7.6 17-2.4-2 2.4-2"/><path d="M9.2 9.9 10.4 9v3.2"/>',
+      shuffle: '<path d="M3.6 6.2h2.8l7.2 7.6h2.8"/><path d="m13.8 3.4 2.6 2.4-2.6 2.4"/><path d="M3.6 13.8h2.8l2-2.1"/><path d="m13.8 11.4 2.6 2.4-2.6 2.4"/>',
+    };
+    const MUSIC_VOLUME_ICON = {
+      on: '<path d="M4.4 8.2v3.6h2.4L9.8 14.8V5.2L6.8 8.2H4.4Z"/><path d="M12.2 7.8a3.2 3.2 0 0 1 0 4.4"/><path d="M14.4 5.6a6.2 6.2 0 0 1 0 8.8"/>',
+      mute: '<path d="M4.4 8.2v3.6h2.4L9.8 14.8V5.2L6.8 8.2H4.4Z"/><path d="m12.4 8.4 3.2 3.2m0-3.2-3.2 3.2"/>',
+    };
     let musicMode = MUSIC_MODES.includes(localStorage.getItem(MUSIC_MODE_KEY))
       ? localStorage.getItem(MUSIC_MODE_KEY) : "list";
     let musicVolume = Number(localStorage.getItem(MUSIC_VOLUME_KEY));
@@ -1502,13 +1515,16 @@
       void startTrack(track);
     }
 
-    /** 播放模式：列表循环 → 单曲循环 → 随机播放，点一下转一格。 */
+    /** 播放模式：列表循环 → 单曲循环 → 随机播放，点一下转一格。窄条与面板同步。 */
     function paintMusicMode() {
-      if (!el.musicStageMode) return;
-      el.musicStageMode.textContent = MUSIC_MODE_GLYPH[musicMode] || "↻";
-      el.musicStageMode.title = MUSIC_MODE_LABEL[musicMode] || "列表循环";
-      el.musicStageMode.setAttribute("aria-label", `播放模式：${MUSIC_MODE_LABEL[musicMode] || "列表循环"}`);
-      el.musicStageMode.classList.toggle("is-on", musicMode !== "list");
+      const glyph = `<svg viewBox="0 0 20 20" aria-hidden="true">${MUSIC_MODE_ICON[musicMode] || MUSIC_MODE_ICON.list}</svg>`;
+      for (const btn of [el.musicStageMode, el.musicBarMode]) {
+        if (!btn) continue;
+        btn.innerHTML = glyph;
+        btn.title = MUSIC_MODE_LABEL[musicMode] || "列表循环";
+        btn.setAttribute("aria-label", `播放模式：${MUSIC_MODE_LABEL[musicMode] || "列表循环"}`);
+        btn.classList.toggle("is-on", musicMode !== "list");
+      }
       // 单曲循环交给 audio 自己循环，它比在 ended 里重放稳。
       el.musicAudio.loop = musicMode === "one";
     }
@@ -1527,10 +1543,26 @@
       el.musicAudio.volume = musicVolume;
       try { localStorage.setItem(MUSIC_VOLUME_KEY, String(musicVolume)); } catch (error) { /* 同上 */ }
       if (el.musicVolumeRange) el.musicVolumeRange.value = String(Math.round(musicVolume * 100));
-      if (el.musicStageVol) {
-        el.musicStageVol.textContent = musicVolume === 0 ? "⊘" : "♫";
-        el.musicStageVol.classList.toggle("is-on", el.musicVolume && !el.musicVolume.hidden);
+      const glyph = `<svg viewBox="0 0 20 20" aria-hidden="true">${musicVolume === 0 ? MUSIC_VOLUME_ICON.mute : MUSIC_VOLUME_ICON.on}</svg>`;
+      for (const btn of [el.musicStageVol, el.musicBarVol]) {
+        if (!btn) continue;
+        btn.innerHTML = glyph;
+        btn.classList.toggle("is-on", musicVolume === 0);
       }
+    }
+
+    /** 音量滑块：点图标浮在它上方，再点或点别处收起。窄条与面板共用一个。 */
+    function toggleMusicVolumePop(anchor) {
+      const pop = el.musicVolumePop;
+      if (!pop || !anchor) return;
+      if (!pop.hidden) { pop.hidden = true; return; }
+      pop.hidden = false;
+      const at = anchor.getBoundingClientRect();
+      const box = pop.getBoundingClientRect();
+      const left = Math.max(8, Math.min(window.innerWidth - box.width - 8, at.left + at.width / 2 - box.width / 2));
+      const top = Math.max(8, at.top - box.height - 8);
+      pop.style.left = `${Math.round(left)}px`;
+      pop.style.top = `${Math.round(top)}px`;
     }
 
     const MUSIC_STAGE_SHIFT = 14;
@@ -1900,12 +1932,17 @@
     });
     el.musicDrawerClose.addEventListener("click", collapseStageToBar);
     el.musicStageMode.addEventListener("click", cycleMusicMode);
-    el.musicStageVol.addEventListener("click", () => {
-      el.musicVolume.hidden = !el.musicVolume.hidden;
-      applyMusicVolume(musicVolume);
-    });
+    el.musicBarMode.addEventListener("click", cycleMusicMode);
+    el.musicStageVol.addEventListener("click", (event) => toggleMusicVolumePop(event.currentTarget));
+    el.musicBarVol.addEventListener("click", (event) => toggleMusicVolumePop(event.currentTarget));
     el.musicVolumeRange.addEventListener("input", () => {
       applyMusicVolume(Number(el.musicVolumeRange.value) / 100);
+    });
+    document.addEventListener("click", (event) => {
+      if (!el.musicVolumePop || el.musicVolumePop.hidden) return;
+      if (event.target.closest("#music-volume-pop")) return;
+      if (event.target.closest("#music-stage-vol") || event.target.closest("#music-bar-vol")) return;
+      el.musicVolumePop.hidden = true;
     });
     el.musicSeg.addEventListener("click", (event) => {
       const btn = event.target.closest("button[data-pane]");
