@@ -1608,13 +1608,16 @@
       if (!pop || !anchor) return;
       if (!pop.hidden) { pop.hidden = true; return; }
       pop.hidden = false;
+      applyMusicVolume(musicVolume);
+      // 它是 absolute，参照 .chat 定位（用 fixed 会被祖先的 transform 带歪）。
+      const host = el.chat || document.body;
+      const hostBox = host.getBoundingClientRect();
       const at = anchor.getBoundingClientRect();
       const box = pop.getBoundingClientRect();
-      const left = Math.max(8, Math.min(window.innerWidth - box.width - 8, at.left + at.width / 2 - box.width / 2));
-      const top = Math.max(8, at.top - box.height - 8);
-      pop.style.left = `${Math.round(left)}px`;
-      pop.style.top = `${Math.round(top)}px`;
-      applyMusicVolume(musicVolume);
+      const left = at.left + at.width / 2 - box.width / 2 - hostBox.left;
+      const top = at.top - box.height - 8 - hostBox.top;
+      pop.style.left = `${Math.round(Math.max(6, Math.min(hostBox.width - box.width - 6, left)))}px`;
+      pop.style.top = `${Math.round(Math.max(6, top))}px`;
     }
 
     const MUSIC_STAGE_SHIFT = 14;
@@ -1985,13 +1988,17 @@
     el.musicDrawerClose.addEventListener("click", collapseStageToBar);
     el.musicStageMode.addEventListener("click", cycleMusicMode);
     el.musicBarMode.addEventListener("click", cycleMusicMode);
-    el.musicStageVol.addEventListener("click", (event) => toggleMusicVolumePop(event.currentTarget));
-    el.musicBarVol.addEventListener("click", (event) => toggleMusicVolumePop(event.currentTarget));
+    el.musicStageVol.addEventListener("click", () => toggleMusicVolumePop(el.musicStageVol));
+    el.musicBarVol.addEventListener("click", () => toggleMusicVolumePop(el.musicBarVol));
     bindVolumeSlider();
     document.addEventListener("click", (event) => {
       if (!el.musicVolumePop || el.musicVolumePop.hidden) return;
-      if (event.target.closest("#music-volume-pop")) return;
-      if (event.target.closest("#music-stage-vol") || event.target.closest("#music-bar-vol")) return;
+      const target = event.target;
+      if (!(target instanceof Node)) return;
+      if (el.musicVolumePop.contains(target)) return;
+      // contains 比 closest 稳：按钮里的图标是 SVG，套选择器容易漏。
+      if (el.musicBarVol && el.musicBarVol.contains(target)) return;
+      if (el.musicStageVol && el.musicStageVol.contains(target)) return;
       el.musicVolumePop.hidden = true;
     });
     el.musicSeg.addEventListener("click", (event) => {
@@ -2016,12 +2023,12 @@
       musicBarStowed = true;
       paintMusicBar();
     });
-    // 窄条整条都能点：封面、歌名、空白处都算展开。控制按钮自己优先。
-    el.musicBar.addEventListener("click", (event) => {
-      if (event.target.closest(".music-bar-ctrl")) return;
-      if (!el.musicStage.hidden) return;
-      expandBarToStage();
-    });
+    // 只让封面和歌名那块可点：控制键那一排不该被卷进来。
+    // 早先是整条委托，点音量时冒泡到窄条就变成展开面板了（2026-12-01 实机）。
+    const musicBarBody = el.musicBar.querySelector(".music-bar-body");
+    const expandFromBar = () => { if (el.musicStage.hidden) expandBarToStage(); };
+    el.musicCoverBtn.addEventListener("click", expandFromBar);
+    if (musicBarBody) musicBarBody.addEventListener("click", expandFromBar);
     // 音量与播放模式：开窗就把上次那套接回来。
     applyMusicVolume(musicVolume);
     paintMusicMode();

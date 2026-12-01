@@ -2460,7 +2460,7 @@ body.ob-open { overflow: hidden; }
 /* 音量：一根竖着的细滑块，点喇叭才浮出来。
    原生 range 那套（黑灰轨道 + 圆点）跟茶话会的纸感完全不搭，所以自己画。 */
 .music-volume-pop {
-  position: fixed;
+  position: absolute;
   z-index: 30;
   display: flex;
   flex-direction: column;
