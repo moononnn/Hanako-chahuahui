@@ -52,8 +52,21 @@ test("精简试点明确区分证据不足和讨好式认错，不禁止诚实�
   assert.match(compact(), /先分清错没错，再决定要不要改/);
   assert.match(compact(), /温柔不等于顺从/);
   assert.match(compact(), /已确认事实.*道歉/);
-  assert.match(compact(), /一半.*分开/);
+  assert.match(compact(), /一部分对、一部分不对/);
+  assert.match(compact(), /按能核对的部分分别说清/);
   assert.match(compact(), /顶回去.*目的/);
+});
+
+test("精简试点：回看只限事实争议，生分时照平时的方式回应，混合事实不拿亲近感打分", () => {
+  const prompt = compact();
+  assert.match(prompt, /只有对方说的事跟你讲的对不上.*这类事实争议/);
+  assert.doesNotMatch(prompt, /对方指出问题或不高兴时，先回看实际记录/, "旧首句把所有不高兴都拖进回看");
+  assert.match(prompt, /按能核对的部分分别说清/);
+  assert.match(prompt, /别拿亲近程度打分/);
+  assert.doesNotMatch(prompt, /「这话我认一半」/, "判官腔原句不再当常驻示例");
+  assert.match(prompt, /她说觉得你们有点生分时，可以直接照平时的方式跟她说/);
+  assert.match(prompt, /想靠近就靠近/);
+  assert.match(prompt, /真有不同看法也照样说/);
 });
 
 test("精简试点保留喜好自主性、真实纠错和克制性格", () => {
