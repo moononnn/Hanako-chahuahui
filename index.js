@@ -11332,10 +11332,12 @@ export function apply(ctx) {
        */
       app.post("/music/cookie", async (c) => {
         const body = await c.req.json().catch(() => ({}));
-        const typed = cleanCookie(body?.cookie ?? "");
+        const raw = String(body?.cookie ?? "").trim();
+        const typed = cleanCookie(raw);
         const current = normalizeMusicConfig(store.getGlobalSettings().music);
 
-        if (!typed) {
+        if (raw && !typed) return c.json({ ok: false, error: { message: "这行只有配置名，没有网易云登录凭据" } }, 400);
+        if (!raw) {
           store.setGlobalSettings({
             music: { ...current, cookie: "", status: "", nickname: "", checkedAt: null, lastError: null },
           });
@@ -11367,10 +11369,11 @@ export function apply(ctx) {
           diagnostics({ event: "music.cookie.saved", nickname: account.nickname });
           return c.json({ ok: true, music: globalSettingsView().music });
         } catch (error) {
-          const message = describeError(error);
-          store.setGlobalSettings({ music: { ...current, lastError: message.slice(0, 300) } });
-          diagnostics({ event: "music.cookie.failed", error: message.slice(0, 240) });
-          return c.json({ ok: false, error: { message, cooldown: Boolean(error?.cooldown) } }, 400);
+          const cooldown = Boolean(error?.cooldown);
+          const message = cooldown ? "网易云暂时限制验证，请稍后再试" : "这次没能验证网易云登录，原凭据仍保留";
+          store.setGlobalSettings({ music: { ...current, lastError: message } });
+          diagnostics({ event: "music.cookie.failed", reason: cooldown ? "cooldown" : "verification-failed" });
+          return c.json({ ok: false, error: { message, cooldown } }, 400);
         }
       });
 

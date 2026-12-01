@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 
-import { resolveAudioUrl, inspectAudioBytes, readTrialInfo, AUDIO_STATE } from "../lib/netease.js";
+import { cleanCookie, resolveAudioUrl, inspectAudioBytes, readTrialInfo, AUDIO_STATE } from "../lib/netease.js";
 import { bootChahuahui } from "./helpers/app-harness.js";
 
 /**
@@ -95,6 +95,13 @@ async function bootWithCookie() {
 
 // ── lib/netease.js：状态判定 ─────────────────────────────
 
+test("接受播放器的配置整行，只把其中的 Cookie 交给网易云", () => {
+  assert.equal(cleanCookie("NETEASE_COOKIE=MUSIC_U=sample; __csrf=sample-csrf"), "MUSIC_U=sample; __csrf=sample-csrf");
+  assert.equal(cleanCookie("  NETEASE_COOKIE=sample  "), "MUSIC_U=sample");
+  assert.equal(cleanCookie("Cookie: MUSIC_U=sample"), "MUSIC_U=sample");
+  assert.equal(cleanCookie("NETEASE_COOKIE="), "");
+});
+
 test("官方给了地址又明说试听：那是试听，不是完整版", async () => {
   const network = async (url) => {
     assert.match(url, /enhance\/player\/url/u);
@@ -172,6 +179,15 @@ test("音频形状：空、错误页、截断都不是音频", () => {
   assert.equal(inspectAudioBytes(fakeMp3(8), headersOf({ "content-type": "audio/mpeg", "content-length": "18" })).ok, true);
   // 压缩过的正文验不了，也不放行（浏览器同样放不了）。
   assert.equal(inspectAudioBytes(Buffer.from([0x1f, 0x8b, 0x08, 0x00])).reason, "compressed-body");
+});
+
+test("配置名为空值不清除已保存的网易云凭据", async () => {
+  const app = await bootWithCookie();
+  const bad = await app.request("POST", "/music/cookie", { json: { cookie: "NETEASE_COOKIE=" } });
+  assert.equal(bad.status, 400);
+  assert.match(bad.body.error.message, /只有配置名/u);
+  const saved = await app.request("GET", "/settings");
+  assert.equal(saved.body.global?.music?.hasCookie ?? saved.body.globalSettings?.music?.hasCookie, true);
 });
 
 // ── 同源分段媒体 ────────────────────────────────────────

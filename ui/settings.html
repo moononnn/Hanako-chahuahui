@@ -542,7 +542,7 @@
         <small class="detail-field-note" id="global-audio-note"></small>
       </article>
       <article class="setting-card">
-        <div class="card-title"><div><h3>网易云</h3><p>搜歌、封面、歌词都走网易云自己的公开接口，不要凭据也不要 Key，没登录也能搜能看。真正要账号的是听：不填 cookie 只能听到开头三十秒左右，填了才听得到完整一遍。粘的时候两种都行：从 Value 那一格复制的纯值（以 00 开头的那一串），或者从请求标头复制的整条 Cookie。加密落盘、不回传页面，什么时候想收回就填空再点一次。</p></div></div>
+        <div class="card-title"><div><h3>网易云</h3><p>搜歌、封面、歌词不用登录。要尝试播放完整版，可以填网易云网页登录凭据：只填 MUSIC_U 的值、粘贴整条 Cookie，或直接粘贴播放器配置里以 NETEASE_COOKIE= 开头的那一行。验证成功只表示网易云识别了账号，能不能播整首还要看实际音源。凭据不回传页面，想清除就点「不要了」。</p></div></div>
         <div class="detail-field" id="music-cookie-host"></div>
         <div class="detail-actions">
           <button class="soft-button" id="music-cookie-save" type="button">验证并保存</button>
@@ -2732,7 +2732,7 @@
           const data = await apiWith("POST", "music/cookie", { cookie: typed }, 30000);
           if (data.music) globalSettings.music = data.music;
           say(data.ok
-            ? "验过了，以后能听完整的一遍"
+            ? "网易云已识别账号，凭据已保存"
             : `没存下：${data.error?.message || "这串 cookie 网易云没认"}`, data.ok ? "ok" : "err");
         } catch (error) {
           say(`验证没跑完：${error.message}`, "err");
@@ -2759,11 +2759,11 @@
 
       const parts = [];
       if (cfg.hasCookie && cfg.status === "verified") {
-        parts.push(cfg.nickname ? `已登录：${cfg.nickname}，能听完整。` : "cookie 验过了，能听完整。");
+        parts.push(cfg.nickname ? `已验证账号：${cfg.nickname}。` : "网易云账号已验证。");
       } else if (cfg.hasCookie) {
         parts.push("cookie 存着但还没验过，点一下「验证并保存」。");
       } else {
-        parts.push("还没填 cookie：现在只到试听那三十秒，搜歌和歌词不受影响。");
+        parts.push("还没填登录凭据。搜歌和歌词不受影响，部分歌曲可能只有试听。");
       }
       if (cfg.lastError) parts.push(`上次没成：${cfg.lastError}`);
       // 系统加密用不上时就是明文躺着，界面得如实说，不能让她以为已经加密。
