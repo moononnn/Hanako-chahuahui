@@ -1586,6 +1586,11 @@
       MUSIC_VOL_VIEWS.push(view);
 
       let dragging = false;
+      let autoClose = 0;
+      const closeSelf = () => {
+        wrap.classList.remove("open");
+        wrap.setAttribute("aria-hidden", "true");
+      };
       const setFrom = (event) => {
         const box = rail.getBoundingClientRect();
         if (!box.width) return;
@@ -1593,6 +1598,7 @@
       };
       rail.addEventListener("pointerdown", (event) => {
         dragging = true;
+        clearTimeout(autoClose);
         try { rail.setPointerCapture(event.pointerId); } catch (error) { /* 无妨 */ }
         setFrom(event);
         event.preventDefault();
@@ -1600,11 +1606,19 @@
       rail.addEventListener("pointermove", (event) => {
         if (dragging) setFrom(event);
       });
-      const stop = () => { dragging = false; };
+      const stop = () => {
+        if (!dragging) return;
+        dragging = false;
+        clearTimeout(autoClose);
+        // 松手 0.7 秒再缩回去：够你看一眼，也够接着补一手；之后自己让位。
+        autoClose = setTimeout(closeSelf, 700);
+      };
       rail.addEventListener("pointerup", stop);
       rail.addEventListener("pointercancel", stop);
+      rail.addEventListener("pointerleave", stop);
 
       button.addEventListener("click", () => {
+        clearTimeout(autoClose);
         const open = !wrap.classList.contains("open");
         wrap.classList.toggle("open", open);
         wrap.setAttribute("aria-hidden", open ? "false" : "true");
