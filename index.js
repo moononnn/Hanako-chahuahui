@@ -216,6 +216,7 @@ import { createAudioQuota } from "./lib/audio-quota.js";
 import { createMusicLists, MAX_TRACKS_PER_LIST } from "./lib/music-lists.js";
 import { createMusicPlayback, DEFAULT_PLAYBACK } from "./lib/music-playback.js";
 import { createMusicQueue } from "./lib/music-queue.js";
+import { createMusicCache } from "./lib/music-cache.js";
 import {
   AUDIO_PRESETS,
   DEFAULT_AUDIO_PER_DAY,
@@ -789,6 +790,8 @@ export function apply(ctx) {
   const musicPlayback = createMusicPlayback(ctx.dataDir);
   // 队列（现在要放的顺序）与歌单分开存：歌单是仓库，队列是这一轮。
   const musicQueue = createMusicQueue(ctx.dataDir);
+  // 听过的完整版留在盘上，下次点同一首不用再下载一遍。
+  const musicCache = createMusicCache(ctx.dataDir);
   const imageReferences = createImageReferences(ctx.dataDir);
   let imageQuota = null;
   let imageQuotaError = null;
@@ -11487,7 +11490,10 @@ export function apply(ctx) {
 
       app.post("/music/queue/step", async (c) => {
         const body = await c.req.json().catch(() => ({}));
-        const queue = musicQueue.step(body?.delta);
+        // index 给了就是「直接跳到这首」（随机播放用），否则按 delta 前后挪。
+        const queue = Number.isFinite(Number(body?.index))
+          ? musicQueue.setIndex(Number(body.index))
+          : musicQueue.step(body?.delta);
         if (!queue) return c.json({ ok: false, error: { message: "队列还是空的" } }, 400);
         noteCurrent(queue);
         return c.json({ ok: true, queue, track: queue.current });
@@ -11559,6 +11565,7 @@ export function apply(ctx) {
         readCookie: musicCookiePlain,
         credentialRevision: () => normalizeMusicConfig(store.getGlobalSettings().music).cookie,
         diagnostics,
+        cache: musicCache,
       });
       app.get("/music/stream", async (c) => {
         const playbackId = c.req.query("playbackId");
