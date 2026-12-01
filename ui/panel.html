@@ -157,6 +157,10 @@
             <button id="music-search-go" type="button">搜</button>
           </div>
           <div class="music-tabs" id="music-tabs"></div>
+          <div class="music-queue" id="music-queue" hidden>
+            <span>接下来 <b id="music-queue-count">0</b> 首</span>
+            <span class="music-queue-name" id="music-queue-name"></span>
+          </div>
           <div class="music-body">
             <div class="music-results" id="music-results" hidden>
               <div class="music-section-head">
@@ -356,6 +360,9 @@
       musicSearch: document.getElementById("music-search"),
       musicSearchGo: document.getElementById("music-search-go"),
       musicTabs: document.getElementById("music-tabs"),
+      musicQueue: document.getElementById("music-queue"),
+      musicQueueCount: document.getElementById("music-queue-count"),
+      musicQueueName: document.getElementById("music-queue-name"),
       musicResults: document.getElementById("music-results"),
       musicResultsRows: document.getElementById("music-results-rows"),
       musicResultsClose: document.getElementById("music-results-close"),
@@ -1071,12 +1078,19 @@
     let musicPlayback = null;
     let musicLyricRows = [];
     let musicTrack = null;
+    let musicQueue = { tracks: [], index: 0, source: { listId: "", name: "" } };
     let musicIndex = 0;
     let musicTotal = 0;
     let musicReportAt = 0;
     let musicBarStowed = false;
     let musicPlayRequest = 0;
     let musicIsPreview = false;
+    /* 2026-12-01：播放条与音频分两步走。
+       musicReady=false 就是「面板已经在，音频还在路上」，
+       这一格就是旧版那两秒空白。 */
+    let musicReady = false;
+    let musicLyricPending = false;
+    let musicResumeAt = 0;
     const MUSIC_PREVIEW_NOTICE = "茶话会暂时只能播放试听，可到网易云查看完整版";
 
     function musicMediaUrl(playbackId) {
@@ -1121,7 +1135,10 @@
       const audio = el.musicAudio;
       const on = Boolean(musicTrack);
       el.musicBar.hidden = !on || musicBarStowed;
-      if (!on) return;
+      if (!on) {
+        el.musicBar.classList.remove("loading");
+        return;
+      }
 
       const trackTitle = musicTrack.artists ? `${musicTrack.title} · ${musicTrack.artists}` : musicTrack.title;
       el.musicBarTitle.textContent = musicIsPreview ? `试听 · ${trackTitle}` : trackTitle;
@@ -1132,11 +1149,27 @@
         el.musicCoverImg.hidden = true;
       }
 
+      /* 音频还在路上：标题、封面、时长全都先摆出来，只有歌词那一行
+         和进度条在说话——告诉她「已经接住了，正在准备」。 */
+      if (!musicReady) {
+        const want = Number(musicTrack.durationMs) || 0;
+        el.musicBarTime.textContent = musicResumeAt > 0
+          ? `${musicFmtTime(musicResumeAt)} / ${want ? musicFmtTime(want / 1000) : "0:00"}`
+          : (want ? `0:00 / ${musicFmtTime(want / 1000)}` : "0:00");
+        el.musicBarLyric.textContent = "正在准备音频…";
+        el.musicBarFill.style.width = "0%";
+        el.musicToggle.textContent = "…";
+        el.musicBar.classList.add("loading");
+        return;
+      }
+
+      el.musicBar.classList.remove("loading");
       const now = Number(audio.currentTime) || 0;
       const dur = Number(audio.duration) || (Number(musicTrack.durationMs) || 0) / 1000;
       el.musicBarTime.textContent = musicFmtTime(now);
       el.musicBarFill.style.width = dur > 0 ? `${Math.min(100, (now / dur) * 100)}%` : "0%";
-      el.musicBarLyric.textContent = lyricAt(now) || (musicLyricRows.length ? "" : "这首歌没词");
+      el.musicBarLyric.textContent = lyricAt(now)
+        || (musicLyricRows.length ? "" : (musicLyricPending ? "正在取歌词…" : "这首歌没词"));
       el.musicToggle.textContent = audio.paused ? "▶" : "❚❚";
     }
 
@@ -1161,31 +1194,90 @@
       }).catch(() => {});
     }
 
-    async function playMusicAt(listId, index) {
-      if (!listId) return;
+    /* ── 队列 ────────────────────────────────────────
+       歌单是仓库，队列是「现在要放的顺序」（2026-12-01）。
+       本地先算一份把界面点亮，后端那份回来再覆盖：点下去先有反应，
+       比等一个往返再动要重要。 */
+    function applyMusicQueue(queue) {
+      if (!queue || !Array.isArray(queue.tracks)) return;
+      const index = Math.min(Math.max(0, Number(queue.index) || 0), Math.max(0, queue.tracks.length - 1));
+      musicQueue = {
+        tracks: queue.tracks,
+        index,
+        source: queue.source && typeof queue.source === "object"
+          ? { listId: String(queue.source.listId || ""), name: String(queue.source.name || "") }
+          : { listId: "", name: "" },
+      };
+      musicIndex = index;
+      musicTotal = musicQueue.tracks.length;
+      if (musicQueue.source.listId) musicListId = musicQueue.source.listId;
+      paintMusicQueue();
+      paintMusicTracks();
+    }
+
+    function paintMusicQueue() {
+      if (!el.musicQueue) return;
+      const rest = Math.max(0, musicQueue.tracks.length - musicQueue.index - 1);
+      el.musicQueue.hidden = !rest;
+      if (!rest) return;
+      el.musicQueueCount.textContent = String(rest);
+      const next = musicQueue.tracks[musicQueue.index + 1];
+      el.musicQueueName.textContent = next ? `下一首 · ${next.title}` : "";
+    }
+
+    /**
+     * 播一首歌。
+     *
+     * 顺序是刻意的：**先把界面点亮，再去取音频**（2026-12-01 改）。
+     * 旧版是「取完地址 + 下完首段 2MB，才画播放条」，那 1.5～2 秒里
+     * 界面上什么都没有，点歌像没点上。现在点下去立刻有播放条，
+     * 地址与歌词同时在后台跑，谁先回来谁先填。
+     *
+     * 歌词绝不挡出声：它和音频是两条独立的 Promise。
+     */
+    async function startTrack(track, { resumeAt = 0 } = {}) {
+      if (!track) return;
       const request = ++musicPlayRequest;
-      setStatus("正在取这首歌…");
+
+      musicTrack = track;
+      musicLyricRows = [];
+      musicIsPreview = false;
+      musicReady = false;
+      musicLyricPending = true;
+      musicResumeAt = Math.max(0, Number(resumeAt) || 0);
+      musicBarStowed = false;
+
+      const audio = el.musicAudio;
+      audio.pause();
+      audio.removeAttribute("src");
+      paintMusicBar();
+
+      const prep = api("GET", `music/prepare?id=${encodeURIComponent(track.id)}`, null, { timeoutMs: 35000 });
+      void api("GET", `music/lyric?id=${encodeURIComponent(track.id)}`, null, { timeoutMs: 20000 })
+        .then((data) => {
+          if (request !== musicPlayRequest) return;
+          musicLyricPending = false;
+          if (data) musicLyricRows = parseLrc(data.lyric || "");
+          paintMusicBar();
+        })
+        .catch(() => {
+          if (request !== musicPlayRequest) return;
+          musicLyricPending = false;
+          paintMusicBar();
+        });
+
       try {
-        const data = await api("GET", `music/play?listId=${encodeURIComponent(listId)}&index=${Number(index) || 0}`, null, { timeoutMs: 35000 });
-        if (request !== musicPlayRequest) return;
-        const source = await api("GET", `music/prepare?id=${encodeURIComponent(data.track.id)}`, null, { timeoutMs: 35000 });
+        const source = await prep;
         if (request !== musicPlayRequest) return;
         if (!source.playbackId) throw new Error("没有拿到播放地址");
-        const mediaUrl = musicMediaUrl(source.playbackId);
-        musicListId = listId;
-        musicTrack = data.track;
-        musicIndex = Number(data.index) || 0;
-        musicTotal = Number(data.total) || 0;
-        musicLyricRows = parseLrc(data.lyric?.lyric || "");
-        musicBarStowed = false;
         musicIsPreview = source.full === false;
-        el.musicAudio.src = mediaUrl;
+        audio.src = musicMediaUrl(source.playbackId);
+        musicReady = true;
         paintMusicBar();
-        paintMusicTracks();
         const notice = musicIsPreview ? MUSIC_PREVIEW_NOTICE : "";
         setStatus(notice);
         try {
-          await el.musicAudio.play();
+          await audio.play();
         } catch (error) {
           if (request !== musicPlayRequest) return;
           if (error?.name === "NotAllowedError") {
@@ -1196,25 +1288,102 @@
         }
         if (request === musicPlayRequest) reportMusicPlayback(true);
       } catch (error) {
-        if (request === musicPlayRequest) setStatus(`这首没放起来：${error.message}`);
+        if (request !== musicPlayRequest) return;
+        musicReady = false;
+        paintMusicBar();
+        setStatus(`这首没放起来：${error.message}`);
       }
+    }
+
+    /** 从歌单里点一首：这首排第一，它后面的跟着排。 */
+    function playFromList(listId, track) {
+      if (!track) return;
+      const list = musicLists.find((one) => one.id === listId) || null;
+      const at = list ? list.tracks.findIndex((one) => one.id === track.id) : -1;
+      const tail = list && at >= 0 ? list.tracks.slice(at) : [track];
+      applyMusicQueue({ tracks: tail, index: 0, source: { listId: listId || "", name: list?.name || "" } });
+      void api("POST", "music/queue/play", { listId, trackId: track.id })
+        .then((data) => { if (data?.queue) applyMusicQueue(data.queue); })
+        .catch(() => {});
+      void startTrack(track);
+    }
+
+    /** 只放这一首（搜索结果「马上听」），队列被它顶掉。 */
+    function playOneTrack(track) {
+      if (!track) return;
+      applyMusicQueue({ tracks: [track], index: 0, source: { listId: "", name: "" } });
+      void api("POST", "music/queue/now", { track })
+        .then((data) => { if (data?.queue) applyMusicQueue(data.queue); })
+        .catch(() => {});
+      void startTrack(track);
+    }
+
+    /** 排进队尾：不动正在放的这首，也不改播放顺序。 */
+    function enqueueTrack(track) {
+      if (!track) return;
+      if (musicQueue.tracks.some((one) => one.id === track.id)) {
+        setStatus(`《${track.title}》已经在队列里了`);
+        return;
+      }
+      applyMusicQueue({ ...musicQueue, tracks: [...musicQueue.tracks, track] });
+      setStatus(`已排进队列：${track.title}`);
+      void api("POST", "music/queue/add", { track })
+        .then((data) => { if (data?.queue) applyMusicQueue(data.queue); })
+        .catch(() => {});
     }
 
     function toggleMusicPlay() {
       if (!musicTrack) return;
+      if (!musicReady) return;   // 音频还在路上，按钮不给按也说得通
       if (el.musicAudio.paused) void el.musicAudio.play().catch(() => {});
       else el.musicAudio.pause();
     }
 
     function musicStep(delta) {
-      if (!musicListId || !musicTotal) return;
-      void playMusicAt(musicListId, (musicIndex + Number(delta) + musicTotal) % musicTotal);
+      if (!musicQueue.tracks.length) return;
+      const size = musicQueue.tracks.length;
+      const index = ((musicQueue.index + Number(delta) + size) % size + size) % size;
+      const track = musicQueue.tracks[index];
+      applyMusicQueue({ ...musicQueue, index });
+      void api("POST", "music/queue/step", { delta })
+        .then((data) => { if (data?.queue) applyMusicQueue(data.queue); })
+        .catch(() => {});
+      void startTrack(track);
+    }
+
+    /**
+     * 点 ♪ 的语义（2026-12-01 改）：
+     *   已经在听 → 接着听 / 暂停
+     *   还没开始 → 找回上次那首（连进度）直接放
+     *   真的什么都没听过 → 才开歌单
+     * 歌单入口没丢：播放条上的封面就是，抽屉里也能跳。
+     */
+    async function onMusicButton() {
+      if (musicTrack) { toggleMusicPlay(); return; }
+      try {
+        const data = await api("GET", "music/queue");
+        if (data?.queue) applyMusicQueue(data.queue);
+        const track = data?.queue?.current
+          || data?.queue?.tracks?.[Number(data?.queue?.index) || 0]
+          || null;
+        if (track) {
+          const saved = musicPlayback && musicPlayback.trackId === track.id
+            ? Number(musicPlayback.progress) || 0 : 0;
+          void startTrack(track, { resumeAt: saved });
+          return;
+        }
+      } catch (error) {
+        // 队列读不出来不该拦着听歌，下面照旧开歌单。
+      }
+      openMusicDrawer();
     }
 
     function openMusicDrawer() {
       if (!current) return;
+      closeEmojiDrawer();
       el.musicDrawer.hidden = false;
       el.musicButton.classList.add("is-open");
+      paintMusicQueue();
       void loadMusicLists();
     }
 
@@ -1239,6 +1408,7 @@
         }
         paintMusicTabs();
         paintMusicTracks();
+        paintMusicQueue();
       } catch (error) {
         el.musicTracks.innerHTML = "";
         const tip = document.createElement("p");
@@ -1277,7 +1447,7 @@
         return;
       }
 
-      list.tracks.forEach((track, index) => {
+      list.tracks.forEach((track) => {
         const row = document.createElement("div");
         row.className = `music-row${musicTrack && musicTrack.id === track.id ? " on" : ""}`;
 
@@ -1290,7 +1460,33 @@
         sub.className = "music-row-sub";
         sub.textContent = track.artists || "";
         main.append(title, sub);
-        main.onclick = () => void playMusicAt(list.id, index);
+        // 点整行 = 现在听这首（从它往后排），跟行尾那个 ▶ 同一件事。
+        main.onclick = () => playFromList(list.id, track);
+
+        const act = document.createElement("div");
+        act.className = "music-row-act";
+
+        const play = document.createElement("button");
+        play.type = "button";
+        play.className = "music-act is-play";
+        play.textContent = "▶";
+        play.title = "现在听这首";
+        play.setAttribute("aria-label", `现在听《${track.title}》`);
+        play.onclick = (event) => {
+          event.stopPropagation();
+          playFromList(list.id, track);
+        };
+
+        const add = document.createElement("button");
+        add.type = "button";
+        add.className = "music-act is-add";
+        add.textContent = "＋";
+        add.title = "排进队列";
+        add.setAttribute("aria-label", `把《${track.title}》排进队列`);
+        add.onclick = (event) => {
+          event.stopPropagation();
+          enqueueTrack(track);
+        };
 
         const del = document.createElement("button");
         del.type = "button";
@@ -1306,7 +1502,8 @@
           }
         };
 
-        row.append(main, del);
+        act.append(play, add, del);
+        row.append(main, act);
         el.musicTracks.appendChild(row);
       });
     }
@@ -1344,6 +1541,22 @@
           sub.className = "music-row-sub";
           sub.textContent = [song.artists, song.album].filter(Boolean).join(" · ");
           main.append(title, sub);
+          // 搜到一首想听的：点整行就直接放，不必先进歌单再绕一圈。
+          main.onclick = () => playOneTrack(song);
+
+          const act = document.createElement("div");
+          act.className = "music-row-act";
+
+          const play = document.createElement("button");
+          play.type = "button";
+          play.className = "music-act is-play";
+          play.textContent = "▶";
+          play.title = "现在就听";
+          play.setAttribute("aria-label", `现在就听《${song.title}》`);
+          play.onclick = (event) => {
+            event.stopPropagation();
+            playOneTrack(song);
+          };
 
           const add = document.createElement("button");
           add.type = "button";
@@ -1365,7 +1578,8 @@
             }
           };
 
-          row.append(main, add);
+          act.append(play, add);
+          row.append(main, act);
           box.appendChild(row);
         }
 
@@ -1383,14 +1597,16 @@
     }
 
     el.musicButton.addEventListener("click", () => {
-      if (el.musicDrawer.hidden) {
-        closeEmojiDrawer();
-        openMusicDrawer();
-      } else {
-        closeMusicDrawer();
-      }
+      // 抽屉开着的时候，点它就是收起——这一下不抢。
+      // 其余情况交给 onMusicButton：在听就接着听，没开始就续上次那首。
+      if (!el.musicDrawer.hidden) { closeMusicDrawer(); return; }
+      void onMusicButton();
     });
     el.musicDrawerClose.addEventListener("click", closeMusicDrawer);
+    el.musicQueue?.addEventListener("click", () => {
+      // 点「接下来」那一行，就跳到下一首。
+      musicStep(1);
+    });
     el.musicResultsClose.addEventListener("click", () => {
       el.musicResults.hidden = true;
       el.musicResultsRows.innerHTML = "";
@@ -1417,7 +1633,17 @@
         openMusicDrawer();
       }
     });
-    el.musicAudio.addEventListener("loadedmetadata", paintMusicBar);
+    el.musicAudio.addEventListener("loadedmetadata", () => {
+      const audio = el.musicAudio;
+      // 续播：落点到位再出声。留 2 秒余量，免得直接滑到结尾。
+      if (musicResumeAt > 0) {
+        const dur = Number(audio.duration) || 0;
+        const target = dur > 0 ? Math.min(musicResumeAt, Math.max(0, dur - 2)) : musicResumeAt;
+        try { audio.currentTime = target; } catch (error) { /* 不可 seek 就算了 */ }
+        musicResumeAt = 0;
+      }
+      paintMusicBar();
+    });
     el.musicAudio.addEventListener("timeupdate", () => {
       paintMusicBar();
       reportMusicPlayback();
@@ -1436,6 +1662,8 @@
     });
     el.musicAudio.addEventListener("error", () => {
       if (!musicTrack) return;
+      musicReady = false;
+      paintMusicBar();
       // 把媒体错误的编号报出来：1 中断 / 2 网络 / 3 解码 / 4 地址不支持。
       const code = el.musicAudio.error?.code ?? 0;
       const hint = code === 4 ? "这个地址放不了"

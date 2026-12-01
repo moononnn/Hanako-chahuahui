@@ -21,12 +21,12 @@ test("点歌使用带授权的同源媒体地址，不等整首下载", () => {
   assert.equal(media.searchParams.get("playbackId"), "song&r=other");
   assert.equal(media.searchParams.get("appSurfaceSession"), "test-ticket");
   assert.throws(() => create({ api: { url: () => "https://external.example/" } }, location)("song"), /不在茶话会/u);
-  const play = panel.slice(panel.indexOf("    async function playMusicAt("), panel.indexOf("    function toggleMusicPlay("));
+  const play = panel.slice(panel.indexOf("    async function startTrack("), panel.indexOf("    function playFromList("));
   assert.match(play, /music\/prepare/u);
   assert.match(play, /musicIsPreview = source\.full === false/u);
   const paint = panel.slice(panel.indexOf("    function paintMusicBar("), panel.indexOf("    function reportMusicPlayback("));
   assert.match(paint, /musicBarTitle\.textContent = musicIsPreview \? `试听 · \$\{trackTitle\}` : trackTitle/u);
-  assert.match(play, /el\.musicAudio\.src = mediaUrl/u);
+  assert.match(play, /audio\.src = musicMediaUrl\(source\.playbackId\)/u);
   assert.doesNotMatch(play, /\.blob\(|createObjectURL/u);
 });
 
