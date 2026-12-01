@@ -2457,68 +2457,56 @@ body.ob-open { overflow: hidden; }
 }
 .music-ctrl.is-on { color: var(--primary-deep, var(--primary)); }
 
-/* 音量：一根竖着的细滑块，点喇叭才浮出来。
-   原生 range 那套（黑灰轨道 + 圆点）跟茶话会的纸感完全不搭，所以自己画。 */
-.music-volume-pop {
-  position: absolute;
-  z-index: 30;
+/* 音量：点喇叭就地长出一条横滑块，挤在控制行里。
+   不再用浮层——那层东西要算位置、要管显隐，很容易出现「开着但看不见」。 */
+.music-vol-inline {
+  width: 0;
+  overflow: hidden;
   display: flex;
-  flex-direction: column;
   align-items: center;
-  gap: 7px;
-  padding: 10px 9px 7px;
-  background: var(--paper);
-  border: 1px solid var(--line-soft);
-  border-radius: 14px;
-  box-shadow: var(--sh-2);
+  transition: width .2s cubic-bezier(.3,.7,.3,1);
 }
-.music-volume-pop[hidden] { display: none; }
-.music-vol-slider {
+.music-vol-inline.open { width: 86px; }
+.music-vol-rail {
   position: relative;
-  width: 24px;
-  height: 92px;
+  flex: 1 1 auto;
+  height: 22px;
+  margin-left: 3px;
+  display: flex;
+  align-items: center;
   cursor: pointer;
   touch-action: none;
 }
-.music-vol-slider::before {
+.music-vol-rail::before {
   content: "";
   position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 50%;
-  width: 4px;
-  margin-left: -2px;
+  left: 0;
+  right: 0;
+  height: 4px;
   border-radius: 2px;
   background: var(--line-soft);
 }
-.music-vol-fill {
+.music-vol-rail i {
   position: absolute;
-  left: 50%;
-  bottom: 0;
-  width: 4px;
-  margin-left: -2px;
+  left: 0;
+  height: 4px;
+  width: 80%;
   border-radius: 2px;
-  background: linear-gradient(180deg, #A9C99F, var(--primary));
-  height: 80%;
+  background: linear-gradient(90deg, var(--primary), #A9C99F);
 }
-.music-vol-knob {
+.music-vol-rail b {
   position: absolute;
-  left: 50%;
-  width: 12px;
-  height: 12px;
-  margin-left: -6px;
-  bottom: calc(80% - 6px);
+  left: 80%;
+  width: 11px;
+  height: 11px;
+  margin-left: -5.5px;
   border-radius: 50%;
   background: #FFFDF8;
   border: 2px solid var(--primary);
-  box-shadow: 0 1px 3px rgba(74, 70, 64, .16);
+  box-shadow: 0 1px 2px rgba(74, 70, 64, .14);
 }
-.music-vol-value {
-  font-size: 10px;
-  line-height: 1;
-  color: var(--ink-soft);
-  font-variant-numeric: tabular-nums;
-}
+/* 窄条那一份短一点，不然歌名被挤没了 */
+#music-vol-bar.open { width: 68px; }
 
 /* 听歌面板（2026-12-01）：浮在输入框上方的一块，不是整页。
    上头是播放区（歌名、歌词、进度、控制），下面分歌单 / 搜索 / 接下来三页。

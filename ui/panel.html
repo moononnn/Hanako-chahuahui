@@ -93,13 +93,6 @@
         <div class="empty" id="empty-tip">左边点一位伙伴，就能开始聊了<span class="empty-hint">还没有伙伴？点右上角齿轮，去『伙伴管理』建一个茶话会角色</span></div>
       </div>
       <div class="thread-top-tip" id="thread-top-tip" hidden></div>
-      <div class="music-volume-pop" id="music-volume-pop" hidden>
-        <div class="music-vol-slider" id="music-vol-slider" role="slider" tabindex="0" aria-label="音量" aria-valuemin="0" aria-valuemax="100" aria-valuenow="80">
-          <div class="music-vol-fill" id="music-vol-fill"></div>
-          <div class="music-vol-knob" id="music-vol-knob"></div>
-        </div>
-        <span class="music-vol-value" id="music-vol-value">80</span>
-      </div>
       <!-- 听歌的大面板：点 ♪ 或播放条展开到这里，点右上角那个把角收回去只剩窄条。
            封面、歌名、歌词、进度一直在上头，下面只换列表。 -->
       <div class="music-stage" id="music-stage" hidden aria-label="听歌">
@@ -135,6 +128,9 @@
           <button class="music-ctrl is-main" id="music-stage-toggle" type="button" aria-label="播放">▶</button>
           <button class="music-ctrl" id="music-stage-next" type="button" aria-label="下一首">›</button>
           <button class="music-ctrl is-icon" id="music-stage-vol" type="button" title="音量" aria-label="音量"></button>
+          <div class="music-vol-inline" id="music-vol-panel" aria-hidden="true">
+            <div class="music-vol-rail" id="music-vol-panel-rail"><i></i><b></b></div>
+          </div>
         </div>
         <div class="music-seg" id="music-seg" role="tablist">
           <button type="button" data-pane="list" class="on">歌单</button>
@@ -248,6 +244,9 @@
           <div class="music-bar-ctrl">
             <button class="music-ctrl is-icon" id="music-bar-mode" type="button" title="列表循环" aria-label="播放模式"></button>
             <button class="music-ctrl is-icon" id="music-bar-vol" type="button" title="音量" aria-label="音量"></button>
+            <div class="music-vol-inline" id="music-vol-bar" aria-hidden="true">
+              <div class="music-vol-rail" id="music-vol-bar-rail"><i></i><b></b></div>
+            </div>
             <button class="music-ctrl" id="music-prev" type="button" aria-label="上一首">‹</button>
             <button class="music-ctrl is-main" id="music-toggle" type="button" aria-label="播放">▶</button>
             <button class="music-ctrl" id="music-next" type="button" aria-label="下一首">›</button>
@@ -406,11 +405,8 @@
       musicStageVol: document.getElementById("music-stage-vol"),
       musicBarMode: document.getElementById("music-bar-mode"),
       musicBarVol: document.getElementById("music-bar-vol"),
-      musicVolumePop: document.getElementById("music-volume-pop"),
-      musicVolSlider: document.getElementById("music-vol-slider"),
-      musicVolFill: document.getElementById("music-vol-fill"),
-      musicVolKnob: document.getElementById("music-vol-knob"),
-      musicVolValue: document.getElementById("music-vol-value"),
+      musicVolPanel: document.getElementById("music-vol-panel"),
+      musicVolBar: document.getElementById("music-vol-bar"),
       musicSeg: document.getElementById("music-seg"),
       musicPaneList: document.getElementById("music-pane-list"),
       musicPaneSearch: document.getElementById("music-pane-search"),
@@ -1151,6 +1147,7 @@
     /* 播放模式与音量存本地：她不用每次开窗重新调。 */
     const MUSIC_MODE_KEY = "chahuahui.music.mode";
     const MUSIC_VOLUME_KEY = "chahuahui.music.volume";
+    const MUSIC_VOL_VIEWS = [];
     const MUSIC_MODES = ["list", "one", "shuffle"];
     const MUSIC_MODE_LABEL = { list: "列表循环", one: "单曲循环", shuffle: "随机播放" };
     /* 图标一律线稿：跟茶话会其它图标的笔触一致，不再用 ↻ ♫ 这种字形不齐的字符。 */
@@ -1551,13 +1548,7 @@
       try { localStorage.setItem(MUSIC_VOLUME_KEY, String(musicVolume)); } catch (error) { /* 同上 */ }
 
       const pct = Math.round(musicVolume * 100);
-      if (el.musicVolFill) el.musicVolFill.style.height = `${pct}%`;
-      if (el.musicVolKnob) el.musicVolKnob.style.bottom = `calc(${pct}% - 6px)`;
-      if (el.musicVolValue) el.musicVolValue.textContent = String(pct);
-      if (el.musicVolSlider) {
-        el.musicVolSlider.setAttribute("aria-valuenow", String(pct));
-        el.musicVolSlider.setAttribute("aria-valuetext", `${pct}%`);
-      }
+      paintVolumeViews();
 
       const glyph = `<svg viewBox="0 0 20 20" aria-hidden="true">${musicVolume === 0 ? MUSIC_VOLUME_ICON.mute : MUSIC_VOLUME_ICON.on}</svg>`;
       for (const btn of [el.musicStageVol, el.musicBarVol]) {
@@ -1567,57 +1558,58 @@
       }
     }
 
-    /** 竖滑块：按住拖，上高下低。自己画不用原生 range，好控制长相。 */
-    function bindVolumeSlider() {
-      const slider = el.musicVolSlider;
-      if (!slider) return;
+    /** 换形态、切面板时一律把音量条收起来，免得留着一条不知道该不该在的横条的。 */
+    function hideMusicVolumePop() {
+      for (const view of MUSIC_VOL_VIEWS) {
+        view.wrap.classList.remove("open");
+        view.wrap.setAttribute("aria-hidden", "true");
+      }
+    }
+
+    /** 音量状态同步到两条横条（面板里一条、窄条里一条）。 */
+    function paintVolumeViews() {
+      const pct = Math.round(musicVolume * 100);
+      for (const view of MUSIC_VOL_VIEWS) {
+        view.fill.style.width = `${pct}%`;
+        view.knob.style.left = `${pct}%`;
+      }
+    }
+
+    /** 登记一条横滑块：拖它改音量，点喇叭开合。 */
+    function bindVolumeView(wrap, button) {
+      if (!wrap || !button) return;
+      const rail = wrap.querySelector(".music-vol-rail");
+      const fill = wrap.querySelector(".music-vol-rail i");
+      const knob = wrap.querySelector(".music-vol-rail b");
+      if (!rail || !fill || !knob) return;
+      const view = { wrap, rail, fill, knob };
+      MUSIC_VOL_VIEWS.push(view);
+
       let dragging = false;
       const setFrom = (event) => {
-        const box = slider.getBoundingClientRect();
-        if (!box.height) return;
-        const ratio = 1 - (event.clientY - box.top) / box.height;
-        applyMusicVolume(Math.min(1, Math.max(0, ratio)));
+        const box = rail.getBoundingClientRect();
+        if (!box.width) return;
+        applyMusicVolume((event.clientX - box.left) / box.width);
       };
-      slider.addEventListener("pointerdown", (event) => {
+      rail.addEventListener("pointerdown", (event) => {
         dragging = true;
-        try { slider.setPointerCapture(event.pointerId); } catch (error) { /* 无妨 */ }
+        try { rail.setPointerCapture(event.pointerId); } catch (error) { /* 无妨 */ }
         setFrom(event);
         event.preventDefault();
       });
-      slider.addEventListener("pointermove", (event) => {
+      rail.addEventListener("pointermove", (event) => {
         if (dragging) setFrom(event);
       });
       const stop = () => { dragging = false; };
-      slider.addEventListener("pointerup", stop);
-      slider.addEventListener("pointercancel", stop);
-      // 键盘也能调：上下键 ±5%。
-      slider.addEventListener("keydown", (event) => {
-        if (event.key === "ArrowUp" || event.key === "ArrowRight") {
-          event.preventDefault();
-          applyMusicVolume(musicVolume + 0.05);
-        } else if (event.key === "ArrowDown" || event.key === "ArrowLeft") {
-          event.preventDefault();
-          applyMusicVolume(musicVolume - 0.05);
-        }
-      });
-    }
+      rail.addEventListener("pointerup", stop);
+      rail.addEventListener("pointercancel", stop);
 
-    /** 音量滑块：点图标浮在它上方，再点或点别处收起。窄条与面板共用一个。 */
-    function toggleMusicVolumePop(anchor) {
-      const pop = el.musicVolumePop;
-      if (!pop || !anchor) return;
-      if (!pop.hidden) { pop.hidden = true; return; }
-      pop.hidden = false;
-      applyMusicVolume(musicVolume);
-      // 它是 absolute，参照 .chat 定位（用 fixed 会被祖先的 transform 带歪）。
-      const host = el.chat || document.body;
-      const hostBox = host.getBoundingClientRect();
-      const at = anchor.getBoundingClientRect();
-      const box = pop.getBoundingClientRect();
-      const left = at.left + at.width / 2 - box.width / 2 - hostBox.left;
-      const top = at.top - box.height - 8 - hostBox.top;
-      pop.style.left = `${Math.round(Math.max(6, Math.min(hostBox.width - box.width - 6, left)))}px`;
-      pop.style.top = `${Math.round(Math.max(6, top))}px`;
+      button.addEventListener("click", () => {
+        const open = !wrap.classList.contains("open");
+        wrap.classList.toggle("open", open);
+        wrap.setAttribute("aria-hidden", open ? "false" : "true");
+        if (open) paintVolumeViews();
+      });
     }
 
     const MUSIC_STAGE_SHIFT = 14;
@@ -1633,6 +1625,7 @@
       const stage = el.musicStage;
       if (!stage || stage.hidden) return;
 
+      hideMusicVolumePop();
       musicBarStowed = false;
       paintMusicBar();
 
@@ -1685,6 +1678,7 @@
     function openMusicStage(pane = "") {
       if (!current) return;
       closeEmojiDrawer();
+      hideMusicVolumePop();
       // 大面板开着时不显示下面那条窄条，两者是同一个东西的两种形态。
       musicBarStowed = true;
       // 顺序要紧：先把窄条收起来，再去量输入区。
@@ -1719,6 +1713,7 @@
 
     /** 缩回去：大面板消失，只剩输入框上那条窄条。 */
     function closeMusicStage() {
+      hideMusicVolumePop();
       musicBarStowed = false;
       el.musicStage.hidden = true;
       el.musicButton.classList.remove("is-open");
@@ -1988,19 +1983,16 @@
     el.musicDrawerClose.addEventListener("click", collapseStageToBar);
     el.musicStageMode.addEventListener("click", cycleMusicMode);
     el.musicBarMode.addEventListener("click", cycleMusicMode);
-    el.musicStageVol.addEventListener("click", () => toggleMusicVolumePop(el.musicStageVol));
-    el.musicBarVol.addEventListener("click", () => toggleMusicVolumePop(el.musicBarVol));
-    bindVolumeSlider();
-    document.addEventListener("click", (event) => {
-      if (!el.musicVolumePop || el.musicVolumePop.hidden) return;
-      const target = event.target;
-      if (!(target instanceof Node)) return;
-      if (el.musicVolumePop.contains(target)) return;
-      // contains 比 closest 稳：按钮里的图标是 SVG，套选择器容易漏。
-      if (el.musicBarVol && el.musicBarVol.contains(target)) return;
-      if (el.musicStageVol && el.musicStageVol.contains(target)) return;
-      el.musicVolumePop.hidden = true;
+    el.musicStageVol.addEventListener("click", () => {
+      el.musicVolBar.classList.remove("open");
+      el.musicVolBar.setAttribute("aria-hidden", "true");
     });
+    el.musicBarVol.addEventListener("click", () => {
+      el.musicVolPanel.classList.remove("open");
+      el.musicVolPanel.setAttribute("aria-hidden", "true");
+    });
+    bindVolumeView(el.musicVolPanel, el.musicStageVol);
+    bindVolumeView(el.musicVolBar, el.musicBarVol);
     el.musicSeg.addEventListener("click", (event) => {
       const btn = event.target.closest("button[data-pane]");
       if (btn) setMusicPane(btn.dataset.pane);
