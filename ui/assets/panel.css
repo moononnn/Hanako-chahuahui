@@ -2421,6 +2421,10 @@ body.ob-open { overflow: hidden; }
 .music-bar.loading .music-ctrl.is-main { color: var(--ink-soft); }
 
 .music-bar-ctrl { flex: none; display: flex; align-items: center; gap: 2px; }
+/* 窄条里那个展开按钮跟面板右上角的收起按钮用同一个长相：
+   一个向下（收起）、一个向上（展开），看上去是一对（2026-12-01）。 */
+.music-bar-expand { margin-left: 2px; }
+.music-bar-expand svg { stroke-width: 1.8; }
 .music-ctrl {
   width: 26px;
   height: 26px;
@@ -2452,10 +2456,10 @@ body.ob-open { overflow: hidden; }
   border: 1px solid var(--line-soft);
   border-radius: var(--r-xl);
   box-shadow: var(--sh-2);
-  animation: music-stage-in .18s ease-out;
+  /* 开合的过渡写在元素上：收起来是从大面板缩到窄条的位置（2026-12-01）。 */
+  will-change: transform, opacity;
 }
 .music-stage[hidden] { display: none; }
-@keyframes music-stage-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 
 .music-stage-head {
   flex: none;
