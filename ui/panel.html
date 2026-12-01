@@ -1076,6 +1076,7 @@
     let musicReportAt = 0;
     let musicBarStowed = false;
     let musicPlayRequest = 0;
+    let musicIsPreview = false;
     const MUSIC_PREVIEW_NOTICE = "茶话会暂时只能播放试听，可到网易云查看完整版";
 
     function musicMediaUrl(playbackId) {
@@ -1122,9 +1123,8 @@
       el.musicBar.hidden = !on || musicBarStowed;
       if (!on) return;
 
-      el.musicBarTitle.textContent = musicTrack.artists
-        ? `${musicTrack.title} · ${musicTrack.artists}`
-        : musicTrack.title;
+      const trackTitle = musicTrack.artists ? `${musicTrack.title} · ${musicTrack.artists}` : musicTrack.title;
+      el.musicBarTitle.textContent = musicIsPreview ? `试听 · ${trackTitle}` : trackTitle;
       if (musicTrack.cover) {
         el.musicCoverImg.src = musicTrack.cover;
         el.musicCoverImg.hidden = false;
@@ -1178,10 +1178,11 @@
         musicTotal = Number(data.total) || 0;
         musicLyricRows = parseLrc(data.lyric?.lyric || "");
         musicBarStowed = false;
+        musicIsPreview = source.full === false;
         el.musicAudio.src = mediaUrl;
         paintMusicBar();
         paintMusicTracks();
-        const notice = source.full === false ? MUSIC_PREVIEW_NOTICE : "";
+        const notice = musicIsPreview ? MUSIC_PREVIEW_NOTICE : "";
         setStatus(notice);
         try {
           await el.musicAudio.play();
