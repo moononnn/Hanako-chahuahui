@@ -121,9 +121,14 @@
           <span class="music-stage-time" id="music-stage-dur">0:00</span>
         </div>
         <div class="music-stage-ctrls">
+          <button class="music-ctrl" id="music-stage-mode" type="button" title="列表循环" aria-label="播放模式">↻</button>
           <button class="music-ctrl" id="music-stage-prev" type="button" aria-label="上一首">‹</button>
           <button class="music-ctrl is-main" id="music-stage-toggle" type="button" aria-label="播放">▶</button>
           <button class="music-ctrl" id="music-stage-next" type="button" aria-label="下一首">›</button>
+          <button class="music-ctrl" id="music-stage-vol" type="button" title="音量" aria-label="音量">♫</button>
+        </div>
+        <div class="music-volume" id="music-volume" hidden>
+          <input id="music-volume-range" type="range" min="0" max="100" step="1" aria-label="音量">
         </div>
         <div class="music-seg" id="music-seg" role="tablist">
           <button type="button" data-pane="list" class="on">歌单</button>
@@ -389,6 +394,10 @@
       musicStagePrev: document.getElementById("music-stage-prev"),
       musicStageToggle: document.getElementById("music-stage-toggle"),
       musicStageNext: document.getElementById("music-stage-next"),
+      musicStageMode: document.getElementById("music-stage-mode"),
+      musicStageVol: document.getElementById("music-stage-vol"),
+      musicVolume: document.getElementById("music-volume"),
+      musicVolumeRange: document.getElementById("music-volume-range"),
       musicSeg: document.getElementById("music-seg"),
       musicPaneList: document.getElementById("music-pane-list"),
       musicPaneSearch: document.getElementById("music-pane-search"),
@@ -1124,6 +1133,16 @@
     let musicReady = false;
     let musicLyricPending = false;
     let musicResumeAt = 0;
+    /* 播放模式与音量存本地：她不用每次开窗重新调。 */
+    const MUSIC_MODE_KEY = "chahuahui.music.mode";
+    const MUSIC_VOLUME_KEY = "chahuahui.music.volume";
+    const MUSIC_MODES = ["list", "one", "shuffle"];
+    const MUSIC_MODE_LABEL = { list: "列表循环", one: "单曲循环", shuffle: "随机播放" };
+    const MUSIC_MODE_GLYPH = { list: "↻", one: "↻1", shuffle: "⇄" };
+    let musicMode = MUSIC_MODES.includes(localStorage.getItem(MUSIC_MODE_KEY))
+      ? localStorage.getItem(MUSIC_MODE_KEY) : "list";
+    let musicVolume = Number(localStorage.getItem(MUSIC_VOLUME_KEY));
+    if (!Number.isFinite(musicVolume) || musicVolume < 0 || musicVolume > 1) musicVolume = 0.8;
     const MUSIC_PREVIEW_NOTICE = "茶话会暂时只能播放试听，可到网易云查看完整版";
 
     function musicMediaUrl(playbackId) {
@@ -1357,7 +1376,9 @@
       musicReady = false;
       musicLyricPending = true;
       musicResumeAt = Math.max(0, Number(resumeAt) || 0);
-      musicBarStowed = false;
+      // 面板开着的时候不要再把窄条亮出来：两个是同一个东西的两种形态，
+      // 早先这里无条件写 false，于是点一首歌窄条就又从下面冒出来了。
+      musicBarStowed = !el.musicStage.hidden;
 
       const audio = el.musicAudio;
       audio.pause();
@@ -1454,48 +1475,120 @@
     function musicStep(delta) {
       if (!musicQueue.tracks.length) return;
       const size = musicQueue.tracks.length;
-      const index = ((musicQueue.index + Number(delta) + size) % size + size) % size;
+      let index;
+      if (musicMode === "shuffle" && size > 1 && Number(delta) > 0) {
+        // 随机不要在原地打转：从「不是这首」里挑一个。
+        do { index = Math.floor(Math.random() * size); } while (index === musicQueue.index);
+      } else {
+        index = ((musicQueue.index + Number(delta) + size) % size + size) % size;
+      }
       const track = musicQueue.tracks[index];
       applyMusicQueue({ ...musicQueue, index });
-      void api("POST", "music/queue/step", { delta })
+      void api("POST", "music/queue/step", { index })
         .then((data) => { if (data?.queue) applyMusicQueue(data.queue); })
         .catch(() => {});
       void startTrack(track);
     }
 
-    /**
-     * 点 ♪ 的语义（2026-12-01 改）：
-     *   已经在听 → 接着听 / 暂停
-     *   还没开始 → 找回上次那首（连进度）直接放
-     *   真的什么都没听过 → 才开歌单
-     * 歌单入口没丢：播放条上的封面就是，抽屉里也能跳。
-     */
-    async function onMusicButton() {
-      if (musicTrack) { toggleMusicPlay(); return; }
-      try {
-        const data = await api("GET", "music/queue");
-        if (data?.queue) applyMusicQueue(data.queue);
-        const track = data?.queue?.current
-          || data?.queue?.tracks?.[Number(data?.queue?.index) || 0]
-          || null;
-        if (track) {
-          const saved = musicPlayback && musicPlayback.trackId === track.id
-            ? Number(musicPlayback.progress) || 0 : 0;
-          void startTrack(track, { resumeAt: saved });
-          return;
-        }
-      } catch (error) {
-        // 队列读不出来不该拦着听歌，下面照旧开歌单。
+    /** 播放模式：列表循环 → 单曲循环 → 随机播放，点一下转一格。 */
+    function paintMusicMode() {
+      if (!el.musicStageMode) return;
+      el.musicStageMode.textContent = MUSIC_MODE_GLYPH[musicMode] || "↻";
+      el.musicStageMode.title = MUSIC_MODE_LABEL[musicMode] || "列表循环";
+      el.musicStageMode.setAttribute("aria-label", `播放模式：${MUSIC_MODE_LABEL[musicMode] || "列表循环"}`);
+      el.musicStageMode.classList.toggle("is-on", musicMode !== "list");
+      // 单曲循环交给 audio 自己循环，它比在 ended 里重放稳。
+      el.musicAudio.loop = musicMode === "one";
+    }
+
+    function cycleMusicMode() {
+      const at = MUSIC_MODES.indexOf(musicMode);
+      musicMode = MUSIC_MODES[(at + 1) % MUSIC_MODES.length];
+      try { localStorage.setItem(MUSIC_MODE_KEY, musicMode); } catch (error) { /* 存不了就只活在这次 */ }
+      paintMusicMode();
+      setStatus(`播放模式：${MUSIC_MODE_LABEL[musicMode]}`);
+    }
+
+    function applyMusicVolume(next) {
+      const value = Math.min(1, Math.max(0, Number(next)));
+      musicVolume = Number.isFinite(value) ? value : 0.8;
+      el.musicAudio.volume = musicVolume;
+      try { localStorage.setItem(MUSIC_VOLUME_KEY, String(musicVolume)); } catch (error) { /* 同上 */ }
+      if (el.musicVolumeRange) el.musicVolumeRange.value = String(Math.round(musicVolume * 100));
+      if (el.musicStageVol) {
+        el.musicStageVol.textContent = musicVolume === 0 ? "⊘" : "♫";
+        el.musicStageVol.classList.toggle("is-on", el.musicVolume && !el.musicVolume.hidden);
       }
-      openMusicStage();
     }
 
     /**
-     * 听歌大面板（2026-12-01）。
+     * 大面板 ↔ 窄条之间的形变动画（2026-12-01）。
      *
-     * 以前是一个挂在输入框上的小抽屉，里面又塞搜索框又塞歌单，四件事抢一块地方。
-     * 现在它是一个盖住聊天区的整页：上头是播放区（封面、歌名、歌词、进度、控制），
-     * 下面分「歌单 / 搜索 / 接下来」三页。右上角那个按钮把它缩回窄条。
+     * 两个是同一个东西的两种形态，所以收起来时不是「哐」地消失，
+     * 而是从大面板的位置缩到窄条的位置；展开时反过来长出去。
+     */
+    function stageBarFlight(fromRect, toRect, node, { fadeOut }) {
+      if (!fromRect || !toRect || !fromRect.width || !toRect.width) return null;
+      const sx = toRect.width / fromRect.width;
+      const sy = toRect.height / fromRect.height;
+      const dx = (toRect.left + toRect.width / 2) - (fromRect.left + fromRect.width / 2);
+      const dy = (toRect.top + toRect.height / 2) - (fromRect.top + fromRect.height / 2);
+      return node.animate([
+        fadeOut
+          ? { transform: "none", opacity: 1, borderRadius: "18px" }
+          : { transform: `translate(${dx}px, ${dy}px) scale(${sx}, ${sy})`, opacity: 0.35, borderRadius: "12px" },
+        fadeOut
+          ? { transform: `translate(${dx}px, ${dy}px) scale(${sx}, ${sy})`, opacity: 0, borderRadius: "12px" }
+          : { transform: "none", opacity: 1, borderRadius: "18px" },
+      ], { duration: 280, easing: "cubic-bezier(.32,.72,.26,1)", fill: "both" });
+    }
+
+    /** 点右上角那个圆钮：大面板缩成窄条。 */
+    function collapseStageToBar() {
+      const stage = el.musicStage;
+      if (!stage || stage.hidden) return;
+      const bar = el.musicBar;
+      const fromRect = stage.getBoundingClientRect();
+
+      // 先让窄条就位（但先隐身），量到它该待的地方。
+      musicBarStowed = false;
+      paintMusicBarOnly();
+      const barShown = bar && !bar.hidden;
+      if (barShown) bar.style.opacity = "0";
+      const toRect = barShown ? bar.getBoundingClientRect() : null;
+
+      const anim = stageBarFlight(fromRect, toRect, stage, { fadeOut: true });
+      const finish = () => {
+        stage.hidden = true;
+        stage.style.transform = "";
+        el.musicButton.classList.remove("is-open");
+        if (barShown) {
+          bar.style.opacity = "";
+          bar.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 170, fill: "both" });
+        }
+        paintMusicBar();
+      };
+      if (anim) anim.onfinish = finish;
+      else finish();
+    }
+
+    /** 展开：窄条原地长成大面板。 */
+    function expandBarToStage(pane = "") {
+      const bar = el.musicBar;
+      const fromRect = bar && !bar.hidden ? bar.getBoundingClientRect() : null;
+      openMusicStage(pane);
+      if (!fromRect) return;
+      const toRect = el.musicStage.getBoundingClientRect();
+      const anim = stageBarFlight(fromRect, toRect, el.musicStage, { fadeOut: false });
+      if (anim) anim.onfinish = () => { el.musicStage.style.transform = ""; };
+    }
+
+    /**
+     * 听歌面板（2026-12-01）。
+     *
+     * 浮在输入框上方的一块，不是整页。上头是播放区（封面、歌名、歌词、进度、控制），
+     * 下面分「歌单 / 搜索 / 接下来」三页。右上角那个圆钮把它收回去只剩窄条。
+     * 打开它不会自动开声——要听就自己点一首。
      */
     function openMusicStage(pane = "") {
       if (!current) return;
@@ -1773,13 +1866,19 @@
     }
 
     el.musicButton.addEventListener("click", () => {
-      // 开着就收起来（回到窄条），没开就展开整页（2026-12-01）。
-      if (!el.musicStage.hidden) { closeMusicStage(); return; }
-      openMusicStage();
-      // 一打开就接着上次听，不用再点一次。
-      if (!musicTrack) void onMusicButton();
+      // 开着就收起来（带回缩动画），没开就从窄条长出来。打开不自动放歌。
+      if (!el.musicStage.hidden) { collapseStageToBar(); return; }
+      expandBarToStage();
     });
-    el.musicDrawerClose.addEventListener("click", closeMusicStage);
+    el.musicDrawerClose.addEventListener("click", collapseStageToBar);
+    el.musicStageMode.addEventListener("click", cycleMusicMode);
+    el.musicStageVol.addEventListener("click", () => {
+      el.musicVolume.hidden = !el.musicVolume.hidden;
+      applyMusicVolume(musicVolume);
+    });
+    el.musicVolumeRange.addEventListener("input", () => {
+      applyMusicVolume(Number(el.musicVolumeRange.value) / 100);
+    });
     el.musicSeg.addEventListener("click", (event) => {
       const btn = event.target.closest("button[data-pane]");
       if (btn) setMusicPane(btn.dataset.pane);
@@ -1804,8 +1903,11 @@
     el.musicCoverBtn.addEventListener("click", () => {
       musicBarStowed = false;
       paintMusicBar();
-      if (el.musicStage.hidden) openMusicStage();
+      if (el.musicStage.hidden) expandBarToStage();
     });
+    // 音量与播放模式：开窗就把上次那套接回来。
+    applyMusicVolume(musicVolume);
+    paintMusicMode();
     el.musicAudio.addEventListener("loadedmetadata", () => {
       const audio = el.musicAudio;
       // 续播：落点到位再出声。留 2 秒余量，免得直接滑到结尾。
