@@ -249,7 +249,10 @@ test("分段请求被官方拒绝时退到公开试听、不带登录凭据、�
   assert.equal(res.status, 206);
   assert.equal(res.body.length, 10);
   assert.equal(res.headers.location, undefined);
-  assert.ok(diagnosticsOf(app).some((e) => e.event === "music.range.candidate.failed" && e.code === "http-403"));
+  const failure = diagnosticsOf(app).find((e) => e.event === "music.range.candidate.failed" && e.code === "http-403");
+  assert.equal(failure?.sourceState, "full");
+  assert.equal(failure?.expectedBytes, 5000000);
+  assert.doesNotMatch(JSON.stringify(failure), /https?:|test-token|MUSIC_U/u);
 });
 
 test("续片验证资源身份；中途被拒或标签变化就失败、不去换试听", async (t) => {
