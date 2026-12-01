@@ -93,6 +93,60 @@
         <div class="empty" id="empty-tip">左边点一位伙伴，就能开始聊了<span class="empty-hint">还没有伙伴？点右上角齿轮，去『伙伴管理』建一个茶话会角色</span></div>
       </div>
       <div class="thread-top-tip" id="thread-top-tip" hidden></div>
+      <!-- 听歌的大面板：点 ♪ 或播放条展开到这里，点右上角那个把角收回去只剩窄条。
+           封面、歌名、歌词、进度一直在上头，下面只换列表。 -->
+      <div class="music-stage" id="music-stage" hidden aria-label="听歌">
+        <div class="music-stage-head">
+          <span class="music-stage-eyebrow">一起听歌</span>
+          <span class="picker-spacer"></span>
+          <button class="sticker-tool" id="music-invite" type="button" hidden>邀请 ta 一起听</button>
+          <button class="music-stage-min" id="music-drawer-close" type="button" title="收成窄条" aria-label="收成窄条">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5 7.5 5 5 5-5"></path></svg>
+          </button>
+        </div>
+        <div class="music-stage-player">
+          <div class="music-stage-cover" id="music-stage-cover">
+            <img id="music-stage-cover-img" alt="" hidden>
+            <svg class="music-cover-fallback" viewBox="0 0 20 20" aria-hidden="true"><path d="M7.6 14.4V5.3l7-1.4v9.1"></path><circle cx="6" cy="14.6" r="1.7"></circle><circle cx="13" cy="13.1" r="1.7"></circle></svg>
+          </div>
+          <div class="music-stage-meta">
+            <div class="music-stage-title" id="music-stage-title">还没选歌</div>
+            <div class="music-stage-sub" id="music-stage-sub">下面挑一首，或者直接搜</div>
+            <div class="music-stage-lyric" id="music-stage-lyric"></div>
+          </div>
+        </div>
+        <div class="music-stage-progress">
+          <span class="music-stage-time" id="music-stage-now">0:00</span>
+          <div class="music-stage-track"><i id="music-stage-fill"></i></div>
+          <span class="music-stage-time" id="music-stage-dur">0:00</span>
+        </div>
+        <div class="music-stage-ctrls">
+          <button class="music-ctrl" id="music-stage-prev" type="button" aria-label="上一首">‹</button>
+          <button class="music-ctrl is-main" id="music-stage-toggle" type="button" aria-label="播放">▶</button>
+          <button class="music-ctrl" id="music-stage-next" type="button" aria-label="下一首">›</button>
+        </div>
+        <div class="music-seg" id="music-seg" role="tablist">
+          <button type="button" data-pane="list" class="on">歌单</button>
+          <button type="button" data-pane="search">搜索</button>
+          <button type="button" data-pane="queue">接下来</button>
+        </div>
+        <div class="music-stage-body">
+          <div class="music-pane" id="music-pane-list">
+            <div class="music-tabs" id="music-tabs"></div>
+            <div class="music-tracks" id="music-tracks"></div>
+          </div>
+          <div class="music-pane" id="music-pane-search" hidden>
+            <div class="music-search">
+              <input id="music-search" type="search" placeholder="搜歌名或歌手…" aria-label="搜歌">
+              <button id="music-search-go" type="button">搜</button>
+            </div>
+            <div class="music-results-rows" id="music-results-rows"></div>
+          </div>
+          <div class="music-pane" id="music-pane-queue" hidden>
+            <div class="music-queue-list" id="music-queue-list"></div>
+          </div>
+        </div>
+      </div>
       <div class="wait-cup-layer" id="wait-cup-layer" aria-hidden="true"><span class="wait-cup-slot" id="wait-cup-slot"></span></div>
       <div class="composer">
         <div class="todo-proposal-layer" id="todo-proposals" hidden></div>
@@ -143,35 +197,6 @@
               <input id="new-sticker-group" type="text" maxlength="40" placeholder="新分组名（可选）" aria-label="新分组名">
               <button id="sticker-import-confirm" type="button">添加到图库</button>
             </div>
-          </div>
-        </div>
-        <div class="music-drawer" id="music-drawer" hidden>
-          <div class="music-drawer-head">
-            <span id="music-drawer-title">歌单</span>
-            <span class="picker-spacer"></span>
-            <button class="sticker-tool" id="music-invite" type="button" hidden>邀请 ta 一起听</button>
-            <button class="sticker-tool" id="music-drawer-close" type="button">收起</button>
-          </div>
-          <div class="music-search">
-            <input id="music-search" type="search" placeholder="搜歌名或歌手…" aria-label="搜歌">
-            <button id="music-search-go" type="button">搜</button>
-          </div>
-          <div class="music-tabs" id="music-tabs"></div>
-          <div class="music-queue" id="music-queue" hidden>
-            <span>接下来 <b id="music-queue-count">0</b> 首</span>
-            <span class="music-queue-name" id="music-queue-name"></span>
-          </div>
-          <div class="music-body">
-            <div class="music-results" id="music-results" hidden>
-              <div class="music-section-head">
-                <span>搜到的</span>
-                <span class="picker-spacer"></span>
-                <button id="music-results-close" type="button">收起</button>
-              </div>
-              <div id="music-results-rows"></div>
-            </div>
-            <div class="music-section-head" id="music-tracks-head"><span>这个歌单</span></div>
-            <div class="music-tracks" id="music-tracks"></div>
           </div>
         </div>
         <div class="pending-image" id="pending-image" hidden>
@@ -353,20 +378,28 @@
       emptyTip: document.getElementById("empty-tip"),
       emojiButton: document.getElementById("btn-emoji"),
       musicButton: document.getElementById("btn-music"),
-      musicDrawer: document.getElementById("music-drawer"),
-      musicDrawerTitle: document.getElementById("music-drawer-title"),
+      musicStage: document.getElementById("music-stage"),
+      musicStageTitle: document.getElementById("music-stage-title"),
+      musicStageSub: document.getElementById("music-stage-sub"),
+      musicStageLyric: document.getElementById("music-stage-lyric"),
+      musicStageCoverImg: document.getElementById("music-stage-cover-img"),
+      musicStageNow: document.getElementById("music-stage-now"),
+      musicStageDur: document.getElementById("music-stage-dur"),
+      musicStageFill: document.getElementById("music-stage-fill"),
+      musicStagePrev: document.getElementById("music-stage-prev"),
+      musicStageToggle: document.getElementById("music-stage-toggle"),
+      musicStageNext: document.getElementById("music-stage-next"),
+      musicSeg: document.getElementById("music-seg"),
+      musicPaneList: document.getElementById("music-pane-list"),
+      musicPaneSearch: document.getElementById("music-pane-search"),
+      musicPaneQueue: document.getElementById("music-pane-queue"),
+      musicQueueList: document.getElementById("music-queue-list"),
       musicDrawerClose: document.getElementById("music-drawer-close"),
       musicInvite: document.getElementById("music-invite"),
       musicSearch: document.getElementById("music-search"),
       musicSearchGo: document.getElementById("music-search-go"),
       musicTabs: document.getElementById("music-tabs"),
-      musicQueue: document.getElementById("music-queue"),
-      musicQueueCount: document.getElementById("music-queue-count"),
-      musicQueueName: document.getElementById("music-queue-name"),
-      musicResults: document.getElementById("music-results"),
       musicResultsRows: document.getElementById("music-results-rows"),
-      musicResultsClose: document.getElementById("music-results-close"),
-      musicTracksHead: document.getElementById("music-tracks-head"),
       musicTracks: document.getElementById("music-tracks"),
       musicBar: document.getElementById("music-bar"),
       musicCoverBtn: document.getElementById("music-cover-btn"),
@@ -1132,6 +1165,29 @@
     }
 
     function paintMusicBar() {
+      paintMusicBarOnly();
+      paintMusicStagePlayer();
+      syncMusicChrome();
+    }
+
+    /**
+     * 窄条占了多少地方，要让下面几个浮标知道。
+     * 「回到最下」那个圆钮原本是吊在输入框上方 24px 的，窄条一出现就正好把它盖住，
+     * 所以有窄条时把它往上顶一截，没窄条时回原位（2026-12-01）。
+     */
+    let musicChromeShown = null;
+    function syncMusicChrome() {
+      const bar = el.musicBar;
+      const shown = Boolean(bar) && !bar.hidden;
+      if (shown === musicChromeShown) return;
+      musicChromeShown = shown;
+      const root = document.documentElement;
+      const height = shown ? `${bar.offsetHeight + 8}px` : "0px";
+      root.style.setProperty("--music-bar-h", height);
+      el.chat?.classList.toggle("has-music-bar", shown);
+    }
+
+    function paintMusicBarOnly() {
       const audio = el.musicAudio;
       const on = Boolean(musicTrack);
       el.musicBar.hidden = !on || musicBarStowed;
@@ -1215,14 +1271,70 @@
       paintMusicTracks();
     }
 
+    /** 队列那一页 + 标签上的数目。队列是「现在这首之后还要放什么」。 */
     function paintMusicQueue() {
-      if (!el.musicQueue) return;
       const rest = Math.max(0, musicQueue.tracks.length - musicQueue.index - 1);
-      el.musicQueue.hidden = !rest;
-      if (!rest) return;
-      el.musicQueueCount.textContent = String(rest);
-      const next = musicQueue.tracks[musicQueue.index + 1];
-      el.musicQueueName.textContent = next ? `下一首 · ${next.title}` : "";
+      const queueBtn = el.musicSeg?.querySelector('button[data-pane="queue"]');
+      if (queueBtn) queueBtn.textContent = rest ? `接下来 ${rest}` : "接下来";
+      if (!el.musicQueueList) return;
+
+      el.musicQueueList.innerHTML = "";
+      const rows = musicQueue.tracks.slice(musicQueue.index + 1);
+      if (!rows.length) {
+        const tip = document.createElement("p");
+        tip.className = "music-empty";
+        tip.textContent = musicQueue.tracks.length
+          ? "就这一首，放完就停。想要接着听，去歌单里点 ＋ 排进来。"
+          : "队列是空的。先在歌单里点一首。";
+        el.musicQueueList.appendChild(tip);
+        return;
+      }
+
+      rows.forEach((track) => {
+        const row = document.createElement("div");
+        row.className = "music-row";
+
+        const main = document.createElement("div");
+        main.className = "music-row-main";
+        const title = document.createElement("div");
+        title.className = "music-row-title";
+        title.textContent = track.title;
+        const sub = document.createElement("div");
+        sub.className = "music-row-sub";
+        sub.textContent = track.artists || "";
+        main.append(title, sub);
+        main.onclick = () => {
+          const at = musicQueue.tracks.findIndex((one) => one.id === track.id);
+          if (at < 0) return;
+          applyMusicQueue({ ...musicQueue, index: at });
+          void startTrack(track);
+          void api("POST", "music/queue/step", { delta: at - musicQueue.index }).catch(() => {});
+        };
+
+        const act = document.createElement("div");
+        act.className = "music-row-act";
+        const del = document.createElement("button");
+        del.type = "button";
+        del.className = "music-act";
+        del.textContent = "×";
+        del.title = "从队列里拿掉";
+        del.setAttribute("aria-label", `把《${track.title}》从队列里拿掉`);
+        del.onclick = (event) => {
+          event.stopPropagation();
+          applyMusicQueue({
+            ...musicQueue,
+            tracks: musicQueue.tracks.filter((one) => one.id !== track.id),
+          });
+          paintMusicQueue();
+          void api("POST", "music/queue/remove", { trackId: track.id })
+            .then((data) => { if (data?.queue) applyMusicQueue(data.queue); })
+            .catch(() => {});
+        };
+        act.append(del);
+
+        row.append(main, act);
+        el.musicQueueList.appendChild(row);
+      });
     }
 
     /**
@@ -1375,21 +1487,86 @@
       } catch (error) {
         // 队列读不出来不该拦着听歌，下面照旧开歌单。
       }
-      openMusicDrawer();
+      openMusicStage();
     }
 
-    function openMusicDrawer() {
+    /**
+     * 听歌大面板（2026-12-01）。
+     *
+     * 以前是一个挂在输入框上的小抽屉，里面又塞搜索框又塞歌单，四件事抢一块地方。
+     * 现在它是一个盖住聊天区的整页：上头是播放区（封面、歌名、歌词、进度、控制），
+     * 下面分「歌单 / 搜索 / 接下来」三页。右上角那个按钮把它缩回窄条。
+     */
+    function openMusicStage(pane = "") {
       if (!current) return;
       closeEmojiDrawer();
-      el.musicDrawer.hidden = false;
+      // 大面板开着时不显示下面那条窄条，两者是同一个东西的两种形态。
+      musicBarStowed = true;
+      el.musicStage.hidden = false;
       el.musicButton.classList.add("is-open");
+      paintMusicBar();
       paintMusicQueue();
+      if (pane) setMusicPane(pane);
       void loadMusicLists();
     }
 
-    function closeMusicDrawer() {
-      el.musicDrawer.hidden = true;
+    /** 缩回去：大面板消失，只剩输入框上那条窄条。 */
+    function closeMusicStage() {
+      musicBarStowed = false;
+      el.musicStage.hidden = true;
       el.musicButton.classList.remove("is-open");
+      paintMusicBar();
+    }
+
+    /** 三页切换。歌单 / 搜索 / 接下来。 */
+    function setMusicPane(pane) {
+      const wanted = pane === "search" || pane === "queue" ? pane : "list";
+      el.musicPaneList.hidden = wanted !== "list";
+      el.musicPaneSearch.hidden = wanted !== "search";
+      el.musicPaneQueue.hidden = wanted !== "queue";
+      for (const btn of el.musicSeg.querySelectorAll("button[data-pane]")) {
+        btn.classList.toggle("on", btn.dataset.pane === wanted);
+      }
+      if (wanted === "queue") paintMusicQueue();
+    }
+
+    /** 大面板上头的播放区：跟窄条同一份状态，只是画得更大。 */
+    function paintMusicStagePlayer() {
+      if (!el.musicStage || el.musicStage.hidden) return;
+      const audio = el.musicAudio;
+      const track = musicTrack;
+      if (!track) {
+        el.musicStageTitle.textContent = "还没选歌";
+        el.musicStageSub.textContent = "下面挑一首，或者直接搜";
+        el.musicStageLyric.textContent = "";
+        el.musicStageCoverImg.hidden = true;
+        el.musicStageNow.textContent = "0:00";
+        el.musicStageDur.textContent = "0:00";
+        el.musicStageFill.style.width = "0%";
+        el.musicStageToggle.textContent = "▶";
+        return;
+      }
+
+      el.musicStageTitle.textContent = track.title || "未命名";
+      el.musicStageSub.textContent = [track.artists, track.album].filter(Boolean).join(" · ")
+        || (musicIsPreview ? "试听片段" : "");
+      if (track.cover) {
+        el.musicStageCoverImg.src = track.cover;
+        el.musicStageCoverImg.hidden = false;
+      } else {
+        el.musicStageCoverImg.hidden = true;
+      }
+
+      const now = Number(audio.currentTime) || 0;
+      const dur = Number(audio.duration) || (Number(track.durationMs) || 0) / 1000;
+      el.musicStageNow.textContent = musicFmtTime(now);
+      el.musicStageDur.textContent = dur > 0 ? musicFmtTime(dur) : "0:00";
+      el.musicStageFill.style.width = dur > 0 ? `${Math.min(100, (now / dur) * 100)}%` : "0%";
+      el.musicStageLyric.textContent = musicReady
+        ? (lyricAt(now) || (musicLyricRows.length ? "" : (musicLyricPending ? "正在取歌词…" : "这首歌没词")))
+        : "正在准备音频…";
+      el.musicStageToggle.textContent = !musicReady ? "…" : (audio.paused ? "▶" : "❚❚");
+      el.musicStage.classList.toggle("loading", !musicReady);
     }
 
     async function loadMusicLists() {
@@ -1437,7 +1614,6 @@
     function paintMusicTracks() {
       el.musicTracks.innerHTML = "";
       const list = musicLists.find((one) => one.id === musicListId);
-      el.musicDrawerTitle.textContent = list ? list.name : "歌单";
       el.musicInvite.hidden = !(list && list.tracks.length);
       if (!list || !list.tracks.length) {
         const tip = document.createElement("p");
@@ -1511,7 +1687,7 @@
     async function searchMusicSongs() {
       const keyword = el.musicSearch.value.trim();
       if (!keyword) return;
-      el.musicResults.hidden = false;
+      setMusicPane("search");
       const box = el.musicResultsRows;
       box.innerHTML = "";
       const tip = document.createElement("p");
@@ -1597,20 +1773,20 @@
     }
 
     el.musicButton.addEventListener("click", () => {
-      // 抽屉开着的时候，点它就是收起——这一下不抢。
-      // 其余情况交给 onMusicButton：在听就接着听，没开始就续上次那首。
-      if (!el.musicDrawer.hidden) { closeMusicDrawer(); return; }
-      void onMusicButton();
+      // 开着就收起来（回到窄条），没开就展开整页（2026-12-01）。
+      if (!el.musicStage.hidden) { closeMusicStage(); return; }
+      openMusicStage();
+      // 一打开就接着上次听，不用再点一次。
+      if (!musicTrack) void onMusicButton();
     });
-    el.musicDrawerClose.addEventListener("click", closeMusicDrawer);
-    el.musicQueue?.addEventListener("click", () => {
-      // 点「接下来」那一行，就跳到下一首。
-      musicStep(1);
+    el.musicDrawerClose.addEventListener("click", closeMusicStage);
+    el.musicSeg.addEventListener("click", (event) => {
+      const btn = event.target.closest("button[data-pane]");
+      if (btn) setMusicPane(btn.dataset.pane);
     });
-    el.musicResultsClose.addEventListener("click", () => {
-      el.musicResults.hidden = true;
-      el.musicResultsRows.innerHTML = "";
-    });
+    el.musicStageToggle.addEventListener("click", toggleMusicPlay);
+    el.musicStagePrev.addEventListener("click", () => musicStep(-1));
+    el.musicStageNext.addEventListener("click", () => musicStep(1));
     el.musicSearchGo.addEventListener("click", () => void searchMusicSongs());
     el.musicSearch.addEventListener("keydown", (event) => {
       if (event.key === "Enter") {
@@ -1628,10 +1804,7 @@
     el.musicCoverBtn.addEventListener("click", () => {
       musicBarStowed = false;
       paintMusicBar();
-      if (el.musicDrawer.hidden) {
-        closeEmojiDrawer();
-        openMusicDrawer();
-      }
+      if (el.musicStage.hidden) openMusicStage();
     });
     el.musicAudio.addEventListener("loadedmetadata", () => {
       const audio = el.musicAudio;
@@ -5008,7 +5181,7 @@
       el.musicButton.disabled = true;
       el.appearanceButton.disabled = true;
       closeEmojiDrawer();
-      closeMusicDrawer();
+      closeMusicStage();
       closeAppearance();
       el.stream.innerHTML = '<div class="empty" id="empty-tip">左边点一位伙伴，就能开始聊了<span class="empty-hint">还没有伙伴？点右上角齿轮，去『伙伴管理』建一个茶话会角色</span></div>';
       el.emptyTip = document.getElementById("empty-tip");

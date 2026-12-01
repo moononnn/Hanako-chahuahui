@@ -622,6 +622,12 @@ body.slot-embedded .slot-band-title {
 .jump-bottom:active { transform: scale(.94); }
 .jump-bottom svg { display: block; width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .jump-bottom[hidden] { display: none; }
+
+/* 窄条出现时把它往上顶一截，否则那个圆钮正好压在播放条上（2026-12-01）。
+   没窄条时 --music-bar-h 是 0，位置跟原来一模一样。 */
+.chat.has-music-bar .jump-bottom { bottom: calc(100% + 24px + var(--music-bar-h, 0px)); }
+/* 同上：给最下面那条消息留出呼吸，不让窄条贴到它脸上 */
+.chat.has-music-bar .stream { padding-bottom: 14px; }
 @media (prefers-reduced-motion: reduce) {
   .stream.bottom-feedback, .stream:not(.bottom-feedback) { transition: none; }
 }
@@ -2430,25 +2436,109 @@ body.ob-open { overflow: hidden; }
 .music-ctrl:hover { background: var(--accent-soft); color: var(--primary-deep, var(--primary)); }
 .music-ctrl.is-main { font-size: 12px; }
 
-/* 抽屉：跟表情抽屉共一个位置与层叠，不同时开 */
-.music-drawer {
+/* 听歌大面板（2026-12-01）：盖住整个聊天区。
+   上面是播放区（常驻不消失），下面分歌单 / 搜索 / 接下来三页。
+   以前那个挂在输入框上的小抽屉里同时塞了搜索、歌单、队列四件事，全在抢地方。 */
+.music-stage {
   position: absolute;
-  z-index: 5;
-  left: 14px;
-  right: 14px;
-  bottom: calc(100% + 8px);
-  max-height: min(460px, 58vh);
+  inset: 0;
+  z-index: 6;
   display: flex;
   flex-direction: column;
-  padding: 12px;
   background: var(--paper);
-  border: 1px solid var(--line-soft);
-  border-radius: var(--r-xl);
-  box-shadow: var(--sh-2);
+  animation: music-stage-in .2s ease-out;
 }
-.music-drawer[hidden] { display: none; }
-.music-drawer-head { display: flex; align-items: center; gap: 8px; padding-bottom: 10px; border-bottom: 1px solid var(--line-soft); font-size: 13px; color: var(--ink); }
-.music-search { display: flex; gap: 8px; padding: 10px 0 8px; }
+.music-stage[hidden] { display: none; }
+@keyframes music-stage-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+
+.music-stage-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px 8px 16px;
+}
+.music-stage-eyebrow { font-size: 12px; color: var(--ink-soft); letter-spacing: .06em; }
+.music-stage-min {
+  width: 30px;
+  height: 30px;
+  padding: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--primary-deep, var(--primary));
+  background: var(--accent-soft);
+  border: 1px solid rgba(93, 174, 142, .26);
+  border-radius: 50%;
+  cursor: pointer;
+}
+.music-stage-min svg { width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.music-stage-min:hover { background: var(--accent); }
+
+/* 播放区：封面、歌名、歌词，一直都在 */
+.music-stage-player { flex: none; display: flex; gap: 14px; align-items: center; padding: 4px 16px 0; }
+.music-stage-cover {
+  width: 84px;
+  height: 84px;
+  flex: none;
+  border-radius: 14px;
+  overflow: hidden;
+  background: var(--accent-soft);
+  color: var(--primary-deep, var(--primary));
+  border: 1px solid var(--line-soft);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.music-stage-cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.music-stage-cover img[hidden] { display: none; }
+.music-stage-meta { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.music-stage-title { font-size: 16px; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.music-stage-sub { font-size: 12px; color: var(--ink-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.music-stage-lyric {
+  font-size: 12.5px;
+  color: var(--primary-ink, var(--ink));
+  min-height: 19px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-top: 2px;
+}
+.music-stage.loading .music-stage-lyric { color: var(--ink-soft); opacity: .85; }
+
+.music-stage-progress { flex: none; display: flex; align-items: center; gap: 8px; padding: 10px 16px 0; }
+.music-stage-time { flex: none; font-size: 11px; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
+.music-stage-track { flex: 1 1 auto; height: 3px; border-radius: 3px; background: var(--line-soft); overflow: hidden; }
+.music-stage-track i { display: block; height: 100%; width: 0; background: var(--primary); border-radius: 3px; transition: width .25s linear; }
+.music-stage.loading .music-stage-track i { width: 18% !important; opacity: .45; animation: music-preparing 1.1s ease-in-out infinite; }
+
+.music-stage-ctrls { flex: none; display: flex; align-items: center; justify-content: center; gap: 18px; padding: 8px 16px 10px; }
+.music-stage-ctrls .music-ctrl { width: 34px; height: 30px; font-size: 17px; border-radius: 10px; }
+.music-stage-ctrls .music-ctrl.is-main { font-size: 16px; color: var(--primary-deep, var(--primary)); }
+
+/* 三页切换 */
+.music-seg { flex: none; display: flex; gap: 2px; margin: 0 16px 8px; padding: 3px; border-radius: 10px; background: var(--sunken, var(--paper-2)); border: 1px solid var(--line-soft); }
+.music-seg button {
+  flex: 1 1 0;
+  padding: 5px 0;
+  font-family: inherit;
+  font-size: 12.5px;
+  color: var(--ink-soft);
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: background .15s ease, color .15s ease;
+}
+.music-seg button.on { background: var(--paper); color: var(--primary-deep, var(--primary)); font-weight: 600; box-shadow: 0 1px 3px rgba(74, 70, 64, .10); }
+
+.music-stage-body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.music-pane { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; padding: 0 16px 12px; }
+.music-pane[hidden] { display: none; }
+.music-queue-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+.music-results-rows { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+
+.music-search { display: flex; gap: 8px; padding: 0 0 8px; }
 .music-search input {
   flex: 1 1 auto; min-width: 0;
   padding: 7px 10px;
@@ -2481,16 +2571,6 @@ body.ob-open { overflow: hidden; }
 }
 .music-tab.on { color: var(--primary-deep, var(--primary)); background: var(--accent-soft); border-color: rgba(93, 174, 142, .3); }
 .music-body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 6px; }
-/* 搜索结果和歌单得分开。挤在一区里，搜一次就把歌单顶到看不见，
-   她就会以为「加进去了但没地方看」。 */
-.music-results {
-  flex: 0 1 auto;
-  max-height: 46%;
-  overflow-y: auto;
-  padding-bottom: 6px;
-  border-bottom: 1px dashed var(--line-soft);
-}
-.music-results[hidden] { display: none; }
 .music-tracks { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
 .music-section-head {
   display: flex;
