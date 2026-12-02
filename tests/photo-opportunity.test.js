@@ -228,8 +228,8 @@ test("优先机会不新开设置、不新开定时器、不碰网络", () => {
   assert.doesNotMatch(source, /setInterval\([^)]*photoOpportunity/u);
   assert.doesNotMatch(source, /fetch\([^)]*photoOpportunity/u);
   const lib = fs.readFileSync(new URL("../lib/chat-image.js", import.meta.url), "utf8");
-  assert.match(lib, /export const PHOTO_OPPORTUNITY_CHANCE = 0\.35;/);
-  assert.match(lib, /export const PHOTO_OPPORTUNITY_GAP_MS = 8 \* 60 \* 60_000;/);
+  assert.match(lib, /export const PHOTO_OPPORTUNITY_CHANCE = 0\.5;/);
+  assert.match(lib, /export const PHOTO_OPPORTUNITY_GAP_MS = 4 \* 60 \* 60_000;/);
   assert.doesNotMatch(lib, /fetch\(/u, "照片这一层始终不联网");
 });
 
@@ -259,8 +259,8 @@ test("照片主动有间隔：刚发过就不抢，视频照常发", OPTIONS, as
   assert.equal(sent[0].videoId, "BV1bXt9z9ESP:2", "视频这一轮该怎么发还怎么发");
 });
 
-test("照片主动一天两次就收：第三次不再抢视频", OPTIONS, async t => {
-  const app = await boot(t, { answer: VIDEO_TEXT, photoMomentUsed: 2, photoMomentAt: time(-8 * HOUR) });
+test("照片主动一天四张就收：第五次不再抢视频", OPTIONS, async t => {
+  const app = await boot(t, { answer: VIDEO_TEXT, photoMomentUsed: 4, photoMomentAt: time(-8 * HOUR) });
   await app.tick(0.99);
   assert.equal(app.mediaCalls.length, 0);
   assert.equal(app.diagnostics().some(row => row.event === "proactive.photo.moment"), false);

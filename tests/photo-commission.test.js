@@ -20,6 +20,20 @@ function row(id, extra = {}) {
   };
 }
 
+test("自制表情的委托不能把动作参考丢在归一化这一步", () => {
+  // 实机（2026-12-02）：归一化只留了 scene/meta，sticker 被吃了，
+  // 后台只能拿角色参考照画，做出来的是普通照片，不是照她那版。
+  const [kept] = normalizeCommissions([row("a", {
+    self: true,
+    sticker: { path: "C:/data/v2/attachments/img_her.bin", title: "早安表情", sourceAttachmentId: "img_her" },
+  })]);
+  assert.equal(kept.sticker?.path, "C:/data/v2/attachments/img_her.bin");
+  assert.equal(kept.sticker?.title, "早安表情");
+  assert.equal(kept.sticker?.sourceAttachmentId, "img_her");
+  const [broken] = normalizeCommissions([row("b", { sticker: { path: "" } })]);
+  assert.equal(broken.sticker, undefined, "没路径的不算动作参考");
+});
+
 test("委托账本只认自己那几种状态，坏的丢掉", () => {
   const rows = normalizeCommissions([
     row("a"),

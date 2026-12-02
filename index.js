@@ -593,6 +593,7 @@ import {
   shouldStockOutreach,
   stickerDraftPrompt,
 } from "./lib/pending-shares.js";
+import { detectSelfStickerErrand, errandDone, errandGaveUp, errandOwedLine, errandRipe, errandTryFailed, normalizeErrand } from "./lib/self-sticker-errand.js";
 import {
   CLOSET_OWN_ID,
   CLOSET_STYLES,
@@ -3567,6 +3568,8 @@ export function apply(ctx) {
         ...(meta.photoScene ? { photoScene: meta.photoScene } : {}),
         ...(meta.streetView ? { streetView: meta.streetView } : {}),
         ...(meta.cityIllustration ? { cityIllustration: meta.cityIllustration } : {}),
+        // 欠她那张表情包：委托单上带着欠条的时点，送到才算还完，没成就当一次没做成。
+        ...(meta.stickerErrandAt ? { stickerErrandAt: String(meta.stickerErrandAt) } : {}),
       } : null,
       createdAt: new Date().toISOString(),
     };
@@ -3625,6 +3628,12 @@ export function apply(ctx) {
       });
       if (!prepared.attachment) {
         settle("failed");
+        // 欠她那张表情包没做成：试一次记一次，到上限就认栽（下次聊天里说清楚）。
+        const owedAt = String(row.meta?.stickerErrandAt ?? "");
+        if (owedAt) {
+          const owed = normalizeErrand(store.getProactiveState(agentId).selfStickerErrand);
+          if (owed && owed.at === owedAt) store.setProactiveState(agentId, { selfStickerErrand: errandTryFailed(owed) });
+        }
         diagnostics({ event: "photo.commission.failed", agentId, id, reason: prepared.fallback || "unavailable" });
         return;
       }
@@ -3675,6 +3684,15 @@ export function apply(ctx) {
         streetViewLibrary?.release({ city: st.city, lifeCityCode: st.lifeCityCode, agentId });
       }
       diagnostics({ event: "photo.commission.delivered", agentId, id, messageId: stored?.id ?? null });
+      // 真送到她手上才算还完。
+      const doneAt = String(row.meta?.stickerErrandAt ?? "");
+      if (doneAt) {
+        const owed = normalizeErrand(store.getProactiveState(agentId).selfStickerErrand);
+        if (owed && owed.at === doneAt) {
+          store.setProactiveState(agentId, { selfStickerErrand: errandDone(owed) });
+          diagnostics({ event: "chat.sticker.errand.done", agentId, id });
+        }
+      }
     } catch (error) {
       settle("failed");
       diagnostics({ event: "photo.commission.failed", agentId, id, error: describeError(error) });
@@ -5083,6 +5101,20 @@ export function apply(ctx) {
   }
 
   /** 把一条主动消息送进她那个窗（她不在也照发，显示未读）。 */
+  /**
+   * 这一轮要做的是一张欠她的自制表情（2026-12-02）。
+   *
+   * 画面照她那张参考的神态动作来，不是自己发明一个；做好了按表情发到她那儿，
+   * 所以不许在这一轮里说成「已经做好」。
+   */
+  function stickerErrandPrompt() {
+    return [
+      "【这一轮你把答应她的那张表情包做出来】你之前说过要给她做一版自己的表情，现在手上有她那张当动作参考。",
+      "按她那张的神态与动作，从下面候选里挑一个编号，写 [生图:{\"pick\":编号}]。",
+      "表情在后台做，做好了会作为表情发到她那儿：这一轮别假装已经做好了。",
+    ].join("\n");
+  }
+
   async function deliverProactive(agentId, { partnerName, topic, hobby, discovery, seed, video = null, news = null, videoLoginNotice = null, photoShare = null, photoContext = null, reason = null, reasonCandidates = [], exception, followup, wakeEcho, sceneEcho, kind = "proactive", activity = null, sleepStart = "", greetingOnly = false, morningFirst = false, todoNudge = "", publicEvent = null }) {
     const photoStamp = threadStamp(agentId);
     const videoStamp = video || videoLoginNotice ? photoStamp : null;
@@ -5392,6 +5424,8 @@ export function apply(ctx) {
     const streetView = photoShare?.source === "street" ? photoShare.street ?? null : null;
     const cityIllustration = photoShare?.source === "city-illustration" ? photoShare.illustration ?? null : null;
     const isOutfitShare = photoShare?.source === "outfit";
+    // 欠她那张自制表情（2026-12-02）：动作参考在前、角色参考在后，跟聊天里当场做同一条路。
+    const stickerErrandSource = photoShare?.source === "sticker-errand" ? photoShare.sticker ?? null : null;
     // 候选画面（2026-11-28）：主动这一轮也让她挑编号，不用现场发明画面。
     // 系统已经定好画面的那几种（真实街景自拍、城市插画、今日穿搭）：画面不用她写，
     // 挑一下表示「就这张」就行。
@@ -5411,6 +5445,8 @@ export function apply(ctx) {
       : cityIllustration ? cityIllustrationPrompt(cityIllustration, { self: Boolean(photoReferenceId) })
         // 今日穿搭：这一轮要的是「今天穿的这身」，拍法靠局部和随手拍。
         : isOutfitShare ? outfitPhotoPrompt({ look: photoShare.look ?? null, hasReference: Boolean(photoReferenceId) })
+          // 欠她那张表情包：画面照她那张的动作来，不是随便拍一张。
+          : stickerErrandSource ? stickerErrandPrompt()
           : photoShare ? photoSharePrompt({ hasReference: Boolean(photoReferenceId), context: photoContextKnown ? null : photoContext, standalone: !photoContext, todayLook, candidates: proactivePhotoCandidates }) : "";
     const lockedCandidateText = (streetView || cityIllustration || isOutfitShare) && proactivePhotoCandidates.length
       ? formatPhotoCandidates(proactivePhotoCandidates, { locked: true })
@@ -5433,7 +5469,14 @@ export function apply(ctx) {
     // 之前只靠中段那段“可以考虑发图”，后面还紧跟着一句“不必硬凑”，
     // 模型基本都选了省事的那条（2026-11-27 实机：四次机会一次标记都没写）。
     const photoLead = photoShare
-      ? (photoShare.source === "moment"
+      ? (photoShare.source === "sticker-errand"
+        // 欠她的那张表情包（2026-12-02）：这一轮就是来交这件东西的。
+        ? [
+          "【这一轮你就是来交那张表情包的】别的事都可以放一放。",
+          "按她那张的神态与动作，从下面候选里挑一个编号，写 [生图:{\"pick\":编号}]。",
+          "表情在后台做，做好了会作为表情发到她那儿；这一轮别假装已经做好了。",
+        ].join("\n")
+        : photoShare.source === "moment"
         // 照片主动（2026-12-02）：这一轮的由头就是这张图。素材已经让位，
         // 再不写标记，这条消息就变成空口一句找话。
         ? [
@@ -5626,11 +5669,14 @@ export function apply(ctx) {
         caption: String(text ?? "").trim(),
         // 系统定好的画面（真实街景自拍、城市插画、今日穿搭）原样带过去，后台照它重建。
         scene: photoScene,
+        // 欠她的那张表情包：动作参考跟着走，后台两张参考一起画。
+        sticker: stickerErrandSource,
         // 由头与分类跟着图一起过去：图是随后才送到，但这条当初属于哪一类不能丢。
         meta: {
           proactiveKind: kind,
           proactiveExpression: photoShare ? "photo" : "",
-          photoScene: streetView ? { key: photoShare?.key ?? "", source: "street", city: streetView.city }
+          photoScene: stickerErrandSource ? { key: photoShare?.key ?? "", source: "sticker-errand" }
+            : streetView ? { key: photoShare?.key ?? "", source: "street", city: streetView.city }
             : cityIllustration ? { key: photoShare?.key ?? "", source: "city-illustration", city: cityIllustration.city }
               : photoShare ?? null,
           streetView: streetView ? {
@@ -5639,8 +5685,17 @@ export function apply(ctx) {
             licenseUrl: streetView.scene?.licenseUrl ?? "", descriptionUrl: streetView.scene?.descriptionUrl ?? "",
           } : null,
           cityIllustration: cityIllustration ? { city: cityIllustration.city, title: cityIllustration.title, url: cityIllustration.url, label: "城市插画" } : null,
+          // 账上那张欠条跟这单绑在一起：真送到她手上才算还完。
+          stickerErrandAt: stickerErrandSource ? String(photoShare?.errandAt ?? "") : "",
         },
       });
+      // 自制表情的日账（一天几张、隔多久）跟聊天里当场做共用一个本子。
+      if (stickerErrandSource && commissioned?.commission) {
+        const prev = store.getProactiveState(agentId).selfSticker ?? null;
+        const sameDay = String(prev?.day ?? "") === dayKey(now);
+        store.setProactiveState(agentId, { selfSticker: { at: new Date().toISOString(), day: dayKey(now), count: (sameDay ? Number(prev?.count) || 0 : 0) + 1 } });
+        diagnostics({ event: "proactive.sticker.errand.commissioned", agentId });
+      }
     }
     const commissionedText = commissioned?.commission
       ? commissionOpeningText({ caption: String(text ?? "").trim(), hasPromise: hasImagePromise(text) })
@@ -7204,13 +7259,28 @@ export function apply(ctx) {
       const photoSceneKey = photoMoment
         ? `moment:${new Date(photoMoment.at).toISOString()}`
         : (photoContext?.at ?? (reasonPhoto ? `reason:${reasonForSend?.kind ?? ""}` : null));
-      let photoShare = (photoMoment || photoOpportunity || reasonPhoto || pickPhotoShare({
-        enabled: photoEnabled,
-        tier: settings.imageTier,
-        hasContext: Boolean(photoContext),
-        blocked: photoBlocked,
-        recentPhoto: photoRecent3 || photoSceneUsed,
-      })) && !photoBlocked && photoSceneKey ? { key: photoSceneKey, source: photoMoment ? "moment" : "scene" } : null;
+      // 欠她那张自制表情（2026-12-02）：她明确要过的那张不看概率，只看节奏和账。
+      // 参考还在、生图可用、没撞上待办与夜间这些硬护栏，就这一轮把它做出来。
+      const owedErrand = normalizeErrand(store.getProactiveState(agentId).selfStickerErrand);
+      const errandSource = owedErrand && !owedErrand.doneAt && !owedErrand.gaveUpAt ? latestHerImageSource(agentId) : null;
+      const errandBlocked = Boolean(todoHere || farewellSend || wakeEcho || followup || gate.exception || videoLoginNotice || publicEvent);
+      const errandReady = Boolean(errandSource && photoEnabled && !errandBlocked && errandRipe(owedErrand, {
+        now: now.getTime(),
+        last: store.getProactiveState(agentId).selfSticker ?? null,
+        day: dayKey(now),
+      }));
+      if (errandReady) {
+        diagnostics({ event: "proactive.sticker.errand.ready", agentId, owedAt: owedErrand.at, sourceKind: errandSource.kind });
+      }
+      let photoShare = errandReady
+        ? { key: `sticker-errand:${owedErrand.at}`, source: "sticker-errand", sticker: errandSource, errandAt: owedErrand.at }
+        : (photoMoment || photoOpportunity || reasonPhoto || pickPhotoShare({
+          enabled: photoEnabled,
+          tier: settings.imageTier,
+          hasContext: Boolean(photoContext),
+          blocked: photoBlocked,
+          recentPhoto: photoRecent3 || photoSceneUsed,
+        })) && !photoBlocked && photoSceneKey ? { key: photoSceneKey, source: photoMoment ? "moment" : "scene" } : null;
       // 「想你了」这类由头只配得上她本人出镜的画面：静物空景替不了人（2026-11-28）。
       // 没有参考照就出不了本人，这一轮干脆不发图，别让一句想你了后面跟着一瓶花。
       const onlySelfPhoto = reasonForSend?.kind === "affection";
@@ -9217,13 +9287,19 @@ export function apply(ctx) {
       ? "【手里的先用】下面【你之前留的图】里有贴得上这轮的：本来想发图就发那张，不用为了现拍把手里的放下；手头都不合适，才按上面说的现拍一张。一轮最多一张。"
       : "";
     // 做表情这件事（2026-12-02）：她连着要两回早安表情包，它两次都答应了、两次都没做到，
-    // 第二次还变成乱拍一张窗外。现在手里只有外貌参考、没有动作参考，真做不出来，
-    // 就别拿一句「我记到了」换她再等一回。
+    // 第二次还变成乱拍一张窗外。手里没动作参考时真做不出来，就别拿一句「我记到了」换她再等一回。
+    // 她发过好笑的表情（手上有动作参考）时这句不该再塞：那时候真能做，说了只会把它嘴堵上。
     const askingStickerNow = [...threadMessages].slice(-8)
       .some((row) => row?.role === "user" && /表情(?:包)?/u.test(String(row?.text ?? "")));
-    const stickerLimitText = askingStickerNow
+    const stickerSourceNow = askingStickerNow ? latestHerImageSource(agentId) : null;
+    const stickerLimitText = askingStickerNow && !stickerSourceNow
       ? "【做表情这件事】你这会儿做不出一张新的自制表情（手上只有自己的外貌参考，缺一张动作参考）。别答应「我去做一张」，也别拿一张随手拍的照片顶上去交差；直接说清楚这一轮弄不了，或者问她要不要先用你现成的那几张。"
       : "";
+    // 欠着的那张表情包：试到上限还没做成，这一轮聊到时老实说，别再「我记到了」（2026-12-02）。
+    // 说过一次就记下，不每轮都抬一遍。
+    const owedErrand = normalizeErrand(store.getProactiveState(agentId).selfStickerErrand);
+    const errandOwedText = errandOwedLine(owedErrand);
+    if (errandOwedText) store.setProactiveState(agentId, { selfStickerErrand: { ...owedErrand, toldAt: new Date().toISOString() } });
     // 轮换：这一轮露过面的挪到队尾，下次就轮到别的。不另存时间戳，顺序就是账。
     if (chatPendingPick.rows.length) {
       const pickedIds = new Set(chatPendingPick.rows.map((row) => row.id));
@@ -9458,7 +9534,7 @@ export function apply(ctx) {
         if (!seesImages) await describeImagesForDegradedModel(agentId, messages, signal);
         try {
           const out = await generateReply(ctx, {
-            systemPrompt: [system, lifePlacesPrompt({ ...store.getGlobalSettings(), lifeCity: effectiveCityFor(agentId).city }), imagePromptText, imageFirstText, stickerLimitText, focusText, feedbackPrompt].filter(Boolean).join('\n\n'),
+            systemPrompt: [system, lifePlacesPrompt({ ...store.getGlobalSettings(), lifeCity: effectiveCityFor(agentId).city }), imagePromptText, imageFirstText, stickerLimitText, errandOwedText, focusText, feedbackPrompt].filter(Boolean).join('\n\n'),
             messages: seesImages ? messagesWithBody : attachNativeImage(messages, agentId, { withBody: false }),
             diagnostics,
             // 图组/已有玩法留足标记空间；普通文字沿用原预算，不另开学习请求。
@@ -9658,6 +9734,8 @@ export function apply(ctx) {
     // 自主那一档（2026-12-02）：她发了个好玩的，它自己也想弄一个，不用她开口。
     // 小概率、一天一张、隔四小时，不连着跟。
     const herLatestTurn = [...threadMessages].reverse().find((row) => row?.role === "user" && !row.recalled) ?? null;
+    // 她这句话是在要一张「你自己的表情」吗（明确点单，或者只是放权说「想做就做」）
+    const errandAsk = detectSelfStickerErrand(herRecentAsks);
     const herPicture = Boolean(herLatestTurn && (herLatestTurn.attachment?.id || herLatestTurn.kind === "sticker"));
     const herPictureFun = Boolean(herLatestTurn)
       && (herLatestTurn.kind === "sticker" || /表情|贴纸|梗|可爱|贴图/u.test(String(herLatestTurn.attachment?.description ?? "")));
@@ -9685,9 +9763,23 @@ export function apply(ctx) {
       } else {
         diagnostics({ event: "chat.sticker.requested", agentId, sourceKind: stickerRequest.kind });
       }
+    } else if (errandAsk) {
+      // 她想让做，这一轮却做不成（手上没动作参考、生图关着、额度紧）：记成欠条。
+      // 不记的话，口头应一句「我记到了」就真的没了——她已经这样等了整整一天（2026-12-02）。
+      const owed = normalizeErrand(store.getProactiveState(agentId).selfStickerErrand);
+      if (!owed || owed.doneAt) {
+        store.setProactiveState(agentId, { selfStickerErrand: { at: new Date().toISOString(), said: String(errandAsk).slice(0, 120) } });
+        diagnostics({ event: "chat.sticker.errand.saved", agentId, hasSource: Boolean(stickerSourceNow) });
+      }
     }
     const preparedImage = stickerRequest
-      ? await commissionPhoto(agentId, { prompt: stickerDraftPrompt(), self: true }, { caption: cleanedText, sticker: stickerRequest })
+      ? await commissionPhoto(agentId, { prompt: stickerDraftPrompt(), self: true }, {
+        caption: cleanedText,
+        sticker: stickerRequest,
+        // 账上那张欠条跟这单绑在一起：真送到她手上才算还完，没成就算一次没做成。
+        meta: normalizeErrand(store.getProactiveState(agentId).selfStickerErrand)?.at
+          ? { stickerErrandAt: normalizeErrand(store.getProactiveState(agentId).selfStickerErrand).at } : null,
+      })
       : photoRequest
         ? await commissionPhoto(agentId, photoRequest, { caption: cleanedText })
         : await prepareChatImage(agentId, null, {

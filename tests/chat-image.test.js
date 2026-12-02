@@ -187,13 +187,14 @@ test("空头承诺要认全：说了要弄一张也算，但不能把表情当�
   assert.equal(hasStickerPromise("我这就去弄一张来 你等着"), false, "没提表情就不算表情");
 });
 
-test("自主做表情：小概率、一天一张、隔四小时，不连着跟", () => {
+test("自主做表情：小概率、一天五张、隔两小时，不连着跟", () => {
   const base = { enabled: true, tier: "normal", hasSource: true, day: "2026-12-02" };
   assert.equal(pickSelfSticker({ ...base, random: () => 0.1 }), true, "概率内就做");
   assert.equal(pickSelfSticker({ ...base, random: () => 0.9 }), false, "概率外不做");
   assert.equal(pickSelfSticker({ ...base, hasSource: false, random: () => 0.1 }), false, "她没发图就无从跟");
   assert.equal(pickSelfSticker({ ...base, tier: "off", random: () => 0.1 }), false, "档位关着不做");
-  assert.equal(pickSelfSticker({ ...base, random: () => 0.1, last: { day: "2026-12-02", count: 1, at: new Date().toISOString() } }), false, "一天一张");
-  assert.equal(pickSelfSticker({ ...base, random: () => 0.1, last: { day: "2026-12-01", count: 1, at: new Date(Date.now() - 3600_000).toISOString() } }), false, "四小时内不连做");
-  assert.equal(pickSelfSticker({ ...base, random: () => 0.1, last: { day: "2026-12-01", count: 1, at: new Date(Date.now() - 5 * 3600_000).toISOString() } }), true, "隔够四小时、又跨天了，就该轮到");
+  assert.equal(pickSelfSticker({ ...base, random: () => 0.1, last: { day: "2026-12-02", count: 5, at: new Date().toISOString() } }), false, "一天五张封顶");
+  assert.equal(pickSelfSticker({ ...base, random: () => 0.1, last: { day: "2026-12-02", count: 4, at: new Date(Date.now() - 3 * 3600_000).toISOString() } }), true, "没到顶、隔够了就能再来一张");
+  assert.equal(pickSelfSticker({ ...base, random: () => 0.1, last: { day: "2026-12-01", count: 1, at: new Date(Date.now() - 3600_000).toISOString() } }), false, "两小时内不连做");
+  assert.equal(pickSelfSticker({ ...base, random: () => 0.1, last: { day: "2026-12-01", count: 1, at: new Date(Date.now() - 3 * 3600_000).toISOString() } }), true, "隔够两小时、又跨天了，就该轮到");
 });

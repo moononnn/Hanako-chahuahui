@@ -1,5 +1,15 @@
 # TESTING · 茶话会
 
+## 欠她一张自制表情 + 生图节奏放宽（2026-12-02）
+
+- 来处：她说「你也可以照着做一个你的」，伙伴口头应下之后一整天没做。查到三层原因：那条路只在她说那句话的那一轮顺手做；能触发的句式太窄（「给自己做一个」不认）；只要她提「表情」就注入的「这会儿做不出新的自制表情」跟真能做打架。
+- 新增 `lib/self-sticker-errand.js`（纯逻辑）：认说法（明确点单 + 放权两种）、欠条归一、该不该动手（完成/认栽/试满/当天满额/两小时内）、失败计数与认栽文案。
+- 接线：聊天里记欠条与完成清账；主动巡检里欠条优先（不看概率，只看节奏），带动作参考入委托；送到才算还完；试三次不成则下次聊天里坦白（说过一次不再念）。聊天那句限制只在真没动作参考时注入。
+- 顺手修了真 bug：`normalizeCommissions` 丢 `sticker` 字段，后台只能用角色参考画普通照片；已补字段与单测。
+- 节奏：自制表情一天 1→5 张、隔 4→2 小时，自主概率 0.3→0.5；生活照片主动 2→4 张、隔 6→3 小时；照片插队 0.35→0.5、隔 8→4 小时。本机 test 档额度不动，公开档位不动。
+- 验证：`node --test tests/self-sticker-errand.test.js tests/self-sticker-errand-flow.test.js tests/photo-commission.test.js tests/photo-opportunity.test.js tests/chat-image.test.js tests/ui.test.js tests/photo-commission-flow.test.js tests/chat-image-proactive.test.js tests/chat-prompt-load.test.js tests/compose.test.js`；其中 errand 两文件 9 项、整合三文件 37 项、ui 等四文件 309 项均过；全量 **3693 项、3689 通过、0 失败**。
+- 未验：真机里它会不会自然写对图片标记（模拟模型不等同真模型）；一天五张的观感是否过密；欠条刷出后真实延迟多久才轮上。
+
 ## 到底拉伸不再带着滚动条走（2026-12-02）
 
 - 反馈：滑到最下面还能继续拽一段，但右侧滚动条跟着往上滑。
