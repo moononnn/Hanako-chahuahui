@@ -52,11 +52,14 @@ test("伙伴做的表情也能右键：收进表情包、另存为", () => {
   assert.match(panel, /!String\(img\?\.dataset\?\.chatSticker \|\| ""\)\.trim\(\) && String\(img\?\.dataset\?\.senderRole \|\| ""\) === "user"/, "参考授权只给她自己发的图");
 });
 
-test("右键图片时，消息自带的投喂面板要让路", () => {
-  // 2026-12-02 实机：右键伙伴做的那张，跳出来的是投喂/复制/引用，因为行上的右键先接住了，
-  // 图片菜单还没轮到就被 stopPropagation 挡回去。
-  assert.match(panel, /if \(event\.target\?\.closest\?\.\("img\.message-image, img\.sticker"\)\) return;/, "图上的右键不归投喂面板管");
-  assert.match(panel, /stickerMenuButton\("另存为图片", \(\) => void saveChatImageAs\(sticker, stickerId\)\)/, "表情气泡的菜单也要有另存");
+test("右键图时：投喂那套还在，图片动件接在后面", () => {
+  // 2026-12-02：先把投喂让给图片菜单，她说投喂/引用被吞了；正解是一张菜单里两套都能用。
+  assert.match(panel, /const img = event\.target\?\.closest\?\.\("img\.message-image, img\.sticker"\) \?\? null;/, "图上的右键也走消息菜单");
+  assert.match(panel, /openMessageFeed\(row, message, agentId, row\.__feedText, img\)/, "把图一起带进去");
+  assert.match(panel, /if \(collectId\) actionRow\.append\(menuActionButton\("收进表情包"/, "收图接在消息动作后面");
+  assert.match(panel, /actionRow\.append\(menuActionButton\("另存为图片"/, "另存也是");
+  assert.match(panel, /async function paintStickerCorrectionAction\(row, agentId, stickerId\)/, "同步纠正改成按需");
+  assert.match(panel, /if \(!meaning \|\| messageFeedMenu\.hidden \|\| feedRow !== row\) return;/, "没可同步的就不摆那一项");
 });
 
 test("点歌使用带授权的同源媒体地址，不等整首下载", () => {
@@ -340,7 +343,7 @@ test("聊天头部不暴露人格读取来源", () => {
 });
 
 test("消息操作与投喂入口分开：操作悬停，投喂右键", () => {
-  assert.match(panel, /event\.preventDefault\(\);[\s\S]{0,220}?openMessageFeed\(row, message, agentId, row\.__feedText\)/, "右键伙伴消息只打开投喂浮层");
+  assert.match(panel, /event\.preventDefault\(\);[\s\S]{0,220}?openMessageFeed\(row, message, agentId, row\.__feedText, img\)/, "右键伙伴消息只打开投喂浮层（带图时多挂一排图片动件）");
   assert.match(panel, /const FEED_EMOJIS = \["☕", "🍵", "🍭", "🧋", "🍪", "🍰", "🍓", "🍫"\]/);
   assert.match(panel, /messageFeedMenu\.className = "message-feed-menu"/);
   assert.match(panel, /messageFeedMenu\.append\(emojiRow, divider, actionRow\)/, "投喂在上、消息操作在下");

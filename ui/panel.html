@@ -4049,7 +4049,7 @@
       button.addEventListener("click", handler);
       return button;
     }
-    function openMessageFeed(row, message, agentId = current, selectedText = "") {
+    function openMessageFeed(row, message, agentId = current, selectedText = "", img = null) {
       if (!row || !message?.id || message.role !== "assistant" || !agentId) return;
       closeMessageActions();
       closeMessageFeed();
@@ -4076,12 +4076,50 @@
         menuActionButton("引用", () => quoteMessage(message, selectedText)),
         menuActionButton("收藏", () => void toggleFavorite(agentId, message.id)),
       );
+      // 右键落在图上时（尤其伙伴做的那张）：图片动件接在这排后面，一张菜单里两套都能用（2026-12-02）。
+      if (img) {
+        const attachmentId = String(img.dataset?.attachmentId || "").trim();
+        const stickerId = String(img.dataset?.chatSticker || "").trim();
+        // 自制表情的气泡编号就是附件号（img_...），能收；图库表情（stk_...）只给另存。
+        const collectId = attachmentId || (/^img_/u.test(stickerId) ? stickerId : "");
+        if (collectId) actionRow.append(menuActionButton("收进表情包", () => void collectChatImage(agentId, collectId)));
+        actionRow.append(menuActionButton("另存为图片", () => void saveChatImageAs(img, stickerId || collectId)));
+        // 只有真纠错过用法的图才有可同步的东西，先问一声，没东西就不往菜单里塞。
+        if (collectId) void paintStickerCorrectionAction(row, agentId, collectId);
+      }
       messageFeedMenu.append(emojiRow, divider, actionRow);
       row.classList.add("feed-open");
       messageFeedMenu.hidden = false;
       messageFeedMenu.style.left = "-9999px";
       placeMessageFeed(row);
     }
+
+    /**
+     * 「同步纠正到表情包」按需出现。
+     *
+     * 只有真在聊天里纠错过用法的图才有东西可同步；大部分图都没有，
+     * 以前那一项总摆在那儿，点下去只会提示「没有可同步的纠正」。
+     */
+    async function paintStickerCorrectionAction(row, agentId, stickerId) {
+      try {
+        const preview = await api("POST", "library/sticker-correction", { agentId, stickerId });
+        const meaning = String(preview?.meaning ?? "").trim();
+        if (!meaning || messageFeedMenu.hidden || feedRow !== row) return;
+        const actionBox = messageFeedMenu.querySelector(".message-feed-actions");
+        if (!actionBox) return;
+        actionBox.appendChild(menuActionButton(`同步纠正：“${meaning.slice(0, 12)}”`, async () => {
+          closeMessageFeed();
+          try {
+            await api("POST", "library/sticker-correction", { agentId, stickerId, expectedMeaning: meaning });
+            setStatus("这张表情的用法已同步");
+          } catch (error) {
+            setStatus(`没同步：${error.message}`);
+          }
+        }));
+        placeMessageFeed(row);
+      } catch { /* 没可同步的就不摆那一项 */ }
+    }
+
     function bindMessageFeed(row, message, agentId = current, selectedText = "") {
       if (!row || !message?.id || message.role !== "assistant" || row.dataset.feedBound === "1") return;
       row.dataset.feedBound = "1";
@@ -4090,12 +4128,11 @@
       row.__feedText = selectedText;
       const open = (event) => {
         if (event.button !== undefined && event.button !== 2) return;
-        // 图（尤其是表情气泡里的那张）有自己的右键菜单，不能被消息的投喂面板抢走。
-        // 2026-12-02 实机：右键伙伴做的那张，弹出来的是投喂/复制/引用。
-        if (event.target?.closest?.("img.message-image, img.sticker")) return;
+        // 图上的右键也走这张菜单，只是多接一排图片动作：投喂/引用不再被图片菜单吞掉。
+        const img = event.target?.closest?.("img.message-image, img.sticker") ?? null;
         event.preventDefault();
         event.stopPropagation();
-        openMessageFeed(row, message, agentId, row.__feedText);
+        openMessageFeed(row, message, agentId, row.__feedText, img);
       };
       row.addEventListener("contextmenu", open);
       row.addEventListener("pointerup", open);
