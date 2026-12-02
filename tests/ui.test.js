@@ -2740,7 +2740,10 @@ test("一行装不下的长标题：鼠标停上去才滚，正在放的那条�
   // 只有真溢出的才滚、鼠标停在那一条才走、正在播放的那一首不用停。
   assert.match(panel, /function marqueeLine\(className, text\)/);
   assert.match(panel, /function armMarquees\(root\)/);
-  assert.match(panel, /if \(!first\.scrollWidth \|\| first\.scrollWidth <= box\.clientWidth \+ 2\) continue;/, "放得下的不许滚");
+  assert.match(panel, /const fits = !need \|\| need <= box\.clientWidth \+ 2;/, "放得下的不许滚");
+  assert.match(panel, /if \(fits\) continue;/);
+  // 结论没变就别动正在跑的动画：多调一次 armMarquees 就把那行拽回开头，看着就是在抽
+  assert.match(panel, /const steady = box\.classList\.contains\("is-marquee"\)[\s\S]{0,220}if \(steady\) \{/, "同样的结论不许重置动画");
   // 循环靠复制一份接在后面，不然走到头会跳回去闪一下
   assert.match(panel, /const copy = first\.cloneNode\(true\);[\s\S]{0,80}run\.appendChild\(copy\)/);
   // 动画时长用内联、播放状态交给 CSS：一个 animation 简写会把 paused 又拉回 running
@@ -2866,8 +2869,22 @@ test("滚动暂停要回起点，不能停在半截看着像错位（2026-12-02�
   // 光靠 animation-play-state: paused 会停在当前进度，必须显式回位。
   assert.match(panel, /function bindRunReset\(row\)/);
   assert.match(panel, /row\.addEventListener\("mouseleave"/, "只在真正离开这一行时回位");
-  assert.match(panel, /run\.style\.animationName = "none";[\s\S]{0,160}run\.style\.animationName = "music-marquee"/);
+  assert.match(panel, /run\.style\.animationName = "none";/);
+  assert.match(panel, /run\.style\.animationName = "music-marquee";/);
+  // 回位不能是“啪”一下弹回去：读当前位移，再用短过渡滑回起点
+  assert.match(panel, /new DOMMatrixReadOnly\(getComputedStyle\(run\)\.transform/, "要读当前位移");
+  assert.match(panel, /run\.style\.transition = "transform \.18s ease-out"/, "用短过渡滑回去，不要瞬跳");
   // 千万不能用 document 上的 mouseout 委托：那行字自己在滑，鼠标压在字上时
   // 每滑一步就换一个垫在下面的子元素，mouseout 会不停触发，动画反复归零重启，看着就是一直在抽。
   assert.doesNotMatch(panel, /document\.addEventListener\("mouseout"[\s\S]{0,300}animationName = "none"/, "别用 mouseout 委托");
+});
+
+test("标题不再能被横向推走：overflow: hidden 是个坑（2026-12-03）", () => {
+  // 只写 overflow-y: auto 时，另一个方向的 visible 会被规范算成 auto，
+  // 于是列表和标题行其实一直是可以横向滚的；行里装着比容器宽的那串字，
+  // 触控板横向惯性一推，整块内容就横移，看着就是莫名其妙的抖。
+  assert.match(panelCss, /\.music-tracks \{[^}]*overflow-x: clip;/, "歌单列表不许横滚");
+  assert.match(panelCss, /\.music-results-rows \{[^}]*overflow-x: clip;/, "搜索结果不许横滚");
+  assert.match(panelCss, /\.music-queue-list \{[^}]*overflow-x: clip;/, "队列不许横滚");
+  assert.match(panelCss, /\.music-row-title\.is-marquee,[\s\S]{0,320}overflow: clip;/, "标题容器不是滚动容器");
 });

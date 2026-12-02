@@ -2140,14 +2140,34 @@
       if (!row || row.dataset.runReset === "1") return;
       row.dataset.runReset = "1";
       row.addEventListener("mouseleave", () => {
-        const run = row.querySelector(".is-marquee .music-run");
-        if (!run || !run.style.animationName || run.style.animationName === "none") return;
+        const box = row.querySelector(".is-marquee");
+        const run = box?.querySelector(".music-run");
+        if (!run || run.style.animationName !== "music-marquee") return;
+        /* 动画一关就没人管 transform 了，所以得先把此刻的位置从计算样式里读出来。
+           以前是直接 translateX(0)，字是“啪”一下弹回去的，鼠标在行边上来回蹭
+           两下就像在抽。现在让它花 180ms 滑回去，不起眼也不头量（2026-12-03）。 */
+        let x = 0;
+        try {
+          x = new DOMMatrixReadOnly(getComputedStyle(run).transform || "none").m41 || 0;
+        } catch { x = 0; }
+        const keep = run.style.animationDuration;
         run.style.animationName = "none";
-        run.style.transform = "translateX(0)";
-        requestAnimationFrame(() => {
+        run.style.transition = "none";
+        run.style.transform = `translate3d(${x}px, 0, 0)`;
+        void run.offsetWidth;
+        run.style.transition = "transform .18s ease-out";
+        run.style.transform = "translate3d(0, 0, 0)";
+        let done = false;
+        const finish = () => {
+          if (done) return;
+          done = true;
+          run.style.transition = "";
           run.style.transform = "";
+          run.style.animationDuration = keep;
           run.style.animationName = "music-marquee";
-        });
+        };
+        run.addEventListener("transitionend", finish, { once: true });
+        setTimeout(finish, 240);
       });
     }
 
@@ -2170,17 +2190,41 @@
          * 已经接好的动画和类全清掉，切回来自然什么都不剩。
          */
         if (!box.clientWidth) continue;
-        // 换行、改宽、切歌都可能让结论变，每次都从头量
+
+        /*
+         * 结论没变就一根手指都不动它（2026-12-03）。
+         *
+         * 以前不管三七二十一先 animationName = "none" 再重新接上，
+         * 只要外面多调一次 armMarquees（窗口动一下、别处顺手再量一次），
+         * 正在跑的那行就被拽回开头重新起步，看着就是一直在抽。
+         * 现在先量、先比，同一句话同一个宽度，就当没这回事。
+         */
+        const need = first.scrollWidth;
+        const fits = !need || need <= box.clientWidth + 2;
+        const steady = box.classList.contains("is-marquee")
+          && !fits
+          && box.dataset.marqueeDist === String(need)
+          && run.children.length > 1
+          && run.style.animationName === "music-marquee";
+        if (steady) {
+          if (box.dataset.playing === "1") box.classList.add("is-now-playing");
+          bindRunReset(box.closest(".music-row"));
+          continue;
+        }
+
+        // 换行、改宽、切歌都可能让结论变，到这一步才从头量
         run.style.animationName = "none";
         run.style.transform = "translateX(0)";
         box.classList.remove("is-marquee", "is-now-playing");
+        delete box.dataset.marqueeDist;
         while (run.children.length > 1) run.removeChild(run.lastElementChild);
-        if (!first.scrollWidth || first.scrollWidth <= box.clientWidth + 2) continue;
+        if (fits) continue;
 
         const copy = first.cloneNode(true);
         copy.setAttribute("aria-hidden", "true");
         run.appendChild(copy);
-        const distance = first.scrollWidth;
+        const distance = need;
+        box.dataset.marqueeDist = String(distance);
         run.style.setProperty("--dist", `-${distance}px`);
         // 约 48 像素每秒：再快字就糊了，再慢每帧挪不到一个像素，文字在像素格上跳
         run.style.animationName = "music-marquee";

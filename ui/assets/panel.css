@@ -2786,7 +2786,7 @@ body.ob-open { overflow: hidden; }
 .music-stage-body { flex: 1 1 auto; min-height: 120px; display: flex; flex-direction: column; overflow: hidden; }
 .music-pane { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; padding: 0 14px 10px; }
 .music-pane[hidden] { display: none; }
-.music-queue-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+.music-queue-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: clip; }
 .music-results-rows { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
 
 .music-search { display: flex; gap: 8px; padding: 0 0 8px; }
@@ -2864,7 +2864,12 @@ body.ob-open { overflow: hidden; }
 }
 .music-tab.on { color: var(--primary-deep, var(--primary)); background: var(--accent-soft); border-color: rgba(93, 174, 142, .3); }
 .music-body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 6px; }
-.music-tracks { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+/* 只写 overflow-y: auto 时，另一个方向的 visible 会被规范算成 auto，
+   这块列表其实一直是「可以横向滚」的（2026-12-03 查到的元凶）。
+   标题那行里装着比容器宽的内容，触控板的横向惯性、shift+滚轮都能把整行推着走，
+   看起来就是字自己莫名其妙地抖。clip 不是滚动容器，推不动，最彻底。 */
+.music-tracks { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; overflow-x: clip; }
+.music-results-rows { overflow-x: hidden; overflow-x: clip; }
 .music-section-head {
   display: flex;
   align-items: center;
@@ -2910,6 +2915,11 @@ body.ob-open { overflow: hidden; }
 .music-stage-sub.is-marquee {
   text-overflow: clip;
   position: relative;
+  /* 同上：overflow: hidden 是滚动容器，里面装着超宽的那行字，能被横向推走。
+     换成 clip 之后它连 scrollLeft 都没有，谁也推不动它（2026-12-03）。
+     先写一遍 hidden 给不认 clip 的旧渲染器兽着。 */
+  overflow: hidden;
+  overflow: clip;
 }
 /* 右边用一层渐隐盖住，不用 mask：
    mask 会让容器每帧重新栅格化，动画一跑就有细微抖动（2026-12-03）。 */
