@@ -131,6 +131,25 @@ test("她说过「给自己做一个」：下一轮主动就带着她那张当�
   assert.ok(done?.doneAt, "送到才算还完");
 });
 
+test("她问一句「弄好了不」：当场就该开工，不再回一句「还没得」", OPTIONS, async (t) => {
+  const app = await boot(t);
+  const sent = await app.request("POST", "/turns", {
+    json: { agentId: AGENT, text: "不忙啦，你弄好了不？那俩表情包？", watching: true, clientMessageId: "errand_000001" },
+  });
+  assert.equal(sent.status, 200);
+  const rows = await waitFor(() => app.diagnostics().filter((row) => row.event === "chat.sticker.self" && row.errand === true), "当场开工的诊断");
+  assert.ok(rows, "欠条在、她又来问，就该直接动手");
+  await waitFor(() => (app.mediaCalls.length ? app.mediaCalls : null), "生图调用");
+  assert.equal(app.mediaCalls.length, 1, "真的调了一次生图");
+  const refs = app.mediaCalls[0].input.referenceImages ?? [];
+  assert.equal(refs.length, 2, "动作参考 + 角色参考");
+  const [row] = app.commissions();
+  assert.equal(row.sticker.path.endsWith(`${HER_IMAGE}.bin`), true);
+  await waitFor(() => reopenThread(app.dataDir, AGENT).find((item) => item.role === "assistant"
+    && (item.bubbles ?? []).some((piece) => String(piece).startsWith(STICKER_PREFIX))), "伙伴那条自制表情");
+  await waitFor(() => app.errand()?.doneAt, "欠条还完");
+});
+
 test("没记欠条就不该凭空做表情", OPTIONS, async (t) => {
   const app = await boot(t, { owed: false });
   await app.tick(0.99);

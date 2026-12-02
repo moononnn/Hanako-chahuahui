@@ -7295,7 +7295,8 @@ export function apply(ctx) {
         }
       }
       let cityIllustration = null;
-      if (photoShare && partnerCity.illustrations === true && !onlySelfPhoto) {
+      // 欠她那张表情包不能被城市插画顶掉：那是她自己点的单，不是可以换掉的背景（2026-12-02）。
+      if (photoShare && photoShare.source !== "sticker-errand" && partnerCity.illustrations === true && !onlySelfPhoto) {
         const localCity = activeCityDiscovery(agentId);
         let hasReference = false;
         try { hasReference = Boolean(imageReferences.current(agentId)?.id); } catch { /* 没角色参考照就沿用普通照片候选 */ }
@@ -7323,7 +7324,7 @@ export function apply(ctx) {
       // 真实街景自拍（低频）：只在「这一轮本来会发照片」的时候搭一段车，
       // 不另排定时器、不抢普通聊天，也不绕过照片那一层的冷却与额度。
       // 素材先在后台备好：这一轮不等网络，备好了就用，没备好就当没有这一条。
-      if (photoShare && streetReference) {
+      if (photoShare && photoShare.source !== "sticker-errand" && streetReference) {
         const usedAt = Date.parse(String(store.getProactiveState(agentId).streetView?.usedAt ?? "") || "") || 0;
         const cooled = now.getTime() - usedAt >= STREET_VIEW_COOLDOWN_MS;
         if (cooled && Math.random() < STREET_VIEW_CHANCE) {
@@ -9751,15 +9752,21 @@ export function apply(ctx) {
         now: Date.now(),
         day: dayKey(new Date()),
       });
-    const stickerRequest = (wantsSelfSticker || selfStickerDue)
+    // 欠条还挂着的时候，她一问进度（「弄好了不」）就该开工，而不是再回一句「还没得」。
+    // 节奏跟主动那条共用：参考在、额度在、隔够两小时、一天不到五张。
+    const errandDueNow = Boolean(owedErrand && !owedErrand.doneAt && !owedErrand.gaveUpAt
+      && imageEnabled
+      && errandRipe(owedErrand, { now: Date.now(), last: store.getProactiveState(agentId).selfSticker ?? null, day: dayKey(new Date()) }));
+    const stickerRequest = (wantsSelfSticker || selfStickerDue || errandDueNow)
       ? latestHerImageSource(agentId)
       : null;
     if (stickerRequest) {
-      if (selfStickerDue && !wantsSelfSticker) {
+      const selfInitiated = (selfStickerDue || errandDueNow) && !wantsSelfSticker;
+      if (selfInitiated) {
         const prev = store.getProactiveState(agentId).selfSticker ?? null;
         const sameDay = String(prev?.day ?? "") === dayKey(new Date());
         store.setProactiveState(agentId, { selfSticker: { at: new Date().toISOString(), day: dayKey(new Date()), count: (sameDay ? Number(prev?.count) || 0 : 0) + 1 } });
-        diagnostics({ event: "chat.sticker.self", agentId, sourceKind: stickerRequest.kind });
+        diagnostics({ event: "chat.sticker.self", agentId, sourceKind: stickerRequest.kind, errand: errandDueNow });
       } else {
         diagnostics({ event: "chat.sticker.requested", agentId, sourceKind: stickerRequest.kind });
       }
