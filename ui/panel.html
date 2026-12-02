@@ -146,7 +146,7 @@
           <div class="music-pane" id="music-pane-search" hidden>
             <div class="music-search">
               <input id="music-search" type="search" placeholder="搜歌名或歌手…" aria-label="搜歌">
-              <button id="music-search-go" type="button">搜</button>
+              <button id="music-search-go" type="button" aria-label="搜索" data-tip="搜索"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.6" cy="8.6" r="5.1"></circle><path d="M12.4 12.4 16.4 16.4"></path></svg></button>
             </div>
             <div class="music-source" id="music-source" role="tablist" aria-label="音源">
               <button type="button" data-source="netease" class="on" role="tab">网易云</button>
@@ -1216,7 +1216,29 @@
     function paintMusicBar() {
       paintMusicBarOnly();
       paintMusicStagePlayer();
+      paintMusicRowStates();
       syncMusicChrome();
+    }
+
+    /**
+     * 列表里那几行的播放按钮跟着真实状态走（2026-12-02）。
+     *
+     * 以前只有标题会变绿，三角永远是个三角：明明在放，看着像没点中。
+     * 现在正在放的那一行显示暂停符号，点它就是暂停，再点继续。
+     */
+    function paintMusicRowStates() {
+      if (!el.musicTracks) return;
+      const playingId = musicTrack?.id ?? "";
+      const paused = el.musicAudio.paused || !musicReady;
+      for (const row of el.musicTracks.querySelectorAll(".music-row")) {
+        const id = row.dataset.trackId || "";
+        const button = row.querySelector(".music-act.is-play");
+        if (!button) continue;
+        const isNow = Boolean(id) && id === playingId;
+        button.textContent = isNow && !paused ? "❚❚" : "▶";
+        button.dataset.tip = isNow && !paused ? "暂停" : "现在就听这首";
+        row.classList.toggle("on", isNow);
+      }
     }
 
     /**
@@ -1369,7 +1391,7 @@
         del.type = "button";
         del.className = "music-act";
         del.textContent = "×";
-        del.title = "从队列里拿掉";
+        del.dataset.tip = "从队列里拿掉";
         del.setAttribute("aria-label", `把《${track.title}》从队列里拿掉`);
         del.onclick = (event) => {
           event.stopPropagation();
@@ -1892,6 +1914,8 @@
         btn.classList.toggle("on", btn.dataset.pane === wanted);
       }
       if (wanted === "queue") paintMusicQueue();
+      // 切回歌单就把滚动重新接一遍：那一页刚才是 display:none，量不出来（2026-12-02）
+      if (wanted === "list") armMarquees(el.musicTracks);
     }
 
     /** 大面板上头的播放区：跟窄条同一份状态，只是画得更大。 */
@@ -2092,6 +2116,12 @@
         const run = box.querySelector(".music-run");
         const first = run?.firstElementChild;
         if (!run || !first) continue;
+        /*
+         * 看不见的时候不量（2026-12-02 实机：搜完再切回歌单，字就不滚了）。
+         * 切走的那个页是 display:none，clientWidth 是 0，一量下去就会把
+         * 已经接好的动画和类全清掉，切回来自然什么都不剩。
+         */
+        if (!box.clientWidth) continue;
         // 换行、改宽、切歌都可能让结论变，每次都从头量
         run.style.animationName = "none";
         run.style.transform = "translateX(0)";
@@ -2129,6 +2159,7 @@
       list.tracks.forEach((track) => {
         const row = document.createElement("div");
         row.className = `music-row${musicTrack && musicTrack.id === track.id ? " on" : ""}`;
+        row.dataset.trackId = track.id;
 
         const main = document.createElement("div");
         main.className = "music-row-main";
@@ -2146,7 +2177,7 @@
           tag.textContent = "B站";
           const url = biliVideoUrlOf(track);
           if (url) {
-            tag.title = "在 B 站打开这个视频";
+            tag.dataset.tip = "在 B 站打开这个视频";
             tag.setAttribute("aria-label", `在 B 站打开《${track.title}》的原视频`);
             tag.onclick = (event) => {
               event.stopPropagation();
@@ -2173,11 +2204,14 @@
         const play = document.createElement("button");
         play.type = "button";
         play.className = "music-act is-play";
-        play.textContent = "▶";
-        play.title = "现在听这首";
-        play.setAttribute("aria-label", `现在听《${track.title}》`);
+        const isCurrent = Boolean(musicTrack && musicTrack.id === track.id);
+        play.textContent = isCurrent && musicReady && !el.musicAudio.paused ? "❚❚" : "▶";
+        play.dataset.tip = isCurrent && musicReady && !el.musicAudio.paused ? "暂停" : "现在就听这首";
+        play.setAttribute("aria-label", `${isCurrent ? "暂停" : "现在听"}《${track.title}》`);
         play.onclick = (event) => {
           event.stopPropagation();
+          // 正在放的那首：这个按钮就是暂停键（2026-12-02）
+          if (isCurrent && musicReady) { toggleMusicPlay(); return; }
           playFromList(list.id, track);
         };
 
@@ -2185,7 +2219,7 @@
         add.type = "button";
         add.className = "music-act is-add";
         add.textContent = "＋";
-        add.title = "排进队列";
+        add.dataset.tip = "排进队列";
         add.setAttribute("aria-label", `把《${track.title}》排进队列`);
         add.onclick = (event) => {
           event.stopPropagation();
@@ -2260,7 +2294,7 @@
           play.type = "button";
           play.className = "music-act is-play";
           play.textContent = "▶";
-          play.title = "现在就听";
+          play.dataset.tip = "现在就听";
           play.setAttribute("aria-label", `现在就听《${song.title}》`);
           play.onclick = (event) => {
             event.stopPropagation();
@@ -2364,7 +2398,7 @@
           play.type = "button";
           play.className = "music-act is-play";
           play.textContent = "▶";
-          play.title = "现在就听";
+          play.dataset.tip = "现在就听";
           play.setAttribute("aria-label", `现在就听《${row.title}》`);
           play.onclick = async (event) => {
             event.stopPropagation();
@@ -2416,7 +2450,7 @@
           open.type = "button";
           open.className = "music-row-open";
           open.innerHTML = BILI_OPEN_ICON;
-          open.title = "在 B 站打开这个视频";
+          open.dataset.tip = "在 B 站打开这个视频";
           open.setAttribute("aria-label", `在 B 站打开《${row.title}》`);
           open.onclick = (event) => {
             event.stopPropagation();
@@ -2460,6 +2494,9 @@
         armMarquees(el.musicStageSub);
       }, 180);
     });
+
+    // 原生 title 换成自绘的气泡（2026-12-02）。
+    setupTooltips();
     el.musicStageMode.addEventListener("click", cycleMusicMode);
     el.musicBarMode.addEventListener("click", cycleMusicMode);
     el.musicStageVol.addEventListener("click", () => {
@@ -3550,8 +3587,65 @@
       return data;
     }
 
-    function setStatus(text) {
-      clearTimeout(statusTimer);
+    /**
+     * 自绘提示（2026-12-02）。
+     *
+     * 原生 title 的延时长、不能控样式，只有系统那一套灰黑方角。
+     * 这里统一走 data-tip：鼠标停 300 毫秒才出，贴着元素上方居中。
+     * 静态的 title 启动时全部转过来；新代码直接给 dataset.tip 赋值。
+     */
+    function setupTooltips() {
+      const tip = document.createElement("div");
+      tip.className = "app-tip";
+      document.body.appendChild(tip);
+      let timer = 0;
+      let shown = null;
+
+      const hide = () => {
+        clearTimeout(timer);
+        timer = 0;
+        shown = null;
+        tip.classList.remove("on");
+      };
+
+      const show = (target) => {
+        const text = String(target?.dataset?.tip ?? "").trim();
+        if (!text) return;
+        shown = target;
+        tip.textContent = text;
+        tip.classList.add("on");
+        const box = target.getBoundingClientRect();
+        const width = tip.offsetWidth;
+        const height = tip.offsetHeight;
+        const left = Math.max(8, Math.min(box.left + box.width / 2 - width / 2, window.innerWidth - width - 8));
+        // 上面放不下就挪到下面，不往屏幕外跑
+        const top = box.top - height - 8 >= 8 ? box.top - height - 8 : box.bottom + 8;
+        tip.style.left = `${left}px`;
+        tip.style.top = `${top}px`;
+      };
+
+      document.addEventListener("mouseover", (event) => {
+        const target = event.target?.closest?.("[data-tip]");
+        if (!target || target === shown) return;
+        clearTimeout(timer);
+        tip.classList.remove("on");
+        timer = setTimeout(() => show(target), 300);
+      });
+      document.addEventListener("mouseout", (event) => {
+        if (event.target?.closest?.("[data-tip]")) hide();
+      });
+      document.addEventListener("scroll", hide, true);
+      document.addEventListener("pointerdown", hide, true);
+      window.addEventListener("blur", hide);
+
+      // 已有的 title 全转过来，不然新旧两种提示会一起弹
+      for (const node of document.querySelectorAll("[title]")) {
+        if (!node.dataset.tip) node.dataset.tip = node.getAttribute("title") || "";
+        node.removeAttribute("title");
+      }
+    }
+
+    function setStatus(text) {      clearTimeout(statusTimer);
       const next = String(text || "");
       el.status.textContent = next;
       if (!next) return;
@@ -3977,7 +4071,7 @@
       const p = partners.find((x) => x.id === current);
       const box = messageAvatar(current, p?.name || "?");
       box.classList.add("poke-target");
-      box.title = "双击戳一下";
+      box.dataset.tip = "双击戳一下";
       box.addEventListener("dblclick", () => void doAction(current));
       return box;
     }
@@ -4342,7 +4436,7 @@
       const feed = document.createElement("div");
       feed.className = "message-feed from-partner";
       feed.setAttribute("aria-label", `ta 投喂了${text}，意思是她看到了`);
-      feed.title = "她看到了，没有要接话的意思";
+      feed.dataset.tip = "她看到了，没有要接话的意思";
       for (const item of items) {
         const unit = document.createElement("span");
         unit.className = "message-feed-item";
@@ -5302,7 +5396,7 @@
       duration.textContent = formatVoiceDuration(m.voice?.durationMs);
       const unplayed = document.createElement("span");
       unplayed.className = "voice-unplayed-dot";
-      unplayed.title = "还没播放过";
+      unplayed.dataset.tip = "还没播放过";
       unplayed.setAttribute("aria-label", "还没播放过");
       unplayed.hidden = Boolean(m.voice?.playedAt);
       const transcript = document.createElement("button");
@@ -5912,7 +6006,7 @@
         li.className = "friend";
         li.draggable = true;
         li.dataset.partnerId = p.id;
-        li.title = "拖动调整伙伴顺序";
+        li.dataset.tip = "拖动调整伙伴顺序";
         li.innerHTML = `
           <div class="avatar"><span class="ph"></span><img class="im" alt="" hidden><span class="state-pin" hidden></span></div>
           <div class="who">
@@ -6531,7 +6625,7 @@
           remove.type = "button";
           remove.className = "appearance-remove";
           remove.textContent = "删";
-          remove.title = "从背景图库删除这张图";
+          remove.dataset.tip = "从背景图库删除这张图";
           remove.addEventListener("click", (event) => {
             event.stopPropagation();
             openBackgroundDelete(agentId, item.file, loadSeq);

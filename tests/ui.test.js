@@ -2771,7 +2771,7 @@ test("去 B 站看：不用箭头，用小电视机；分 P 的链接要带 p（
 
   // 歌单里那条「B站」标签本身就是入口，不新增占位
   assert.match(panel, /const tag = document\.createElement\("button"\);[\s\S]{0,120}tag\.className = "music-src-tag"/);
-  assert.match(panel, /tag\.title = "在 B 站打开这个视频"/);
+  assert.match(panel, /tag\.dataset\.tip = "在 B 站打开这个视频"/);
   // B 站搜索结果行：图标按钮挂在行尾
   assert.match(panel, /open\.className = "music-row-open";[\s\S]{0,80}open\.innerHTML = BILI_OPEN_ICON/);
 });
@@ -2807,4 +2807,38 @@ test("提示条要压在听歌面板上面（不然点加入歌单看着像没�
   const stage = /\.music-stage \{[\s\S]{0,400}?z-index: (\d+);/.exec(panelCss);
   assert.ok(stage, "听歌面板的层级要能读到");
   assert.ok(Number(stage[1]) < 12, "提示条必须比面板高");
+});
+
+test("播放中的那一行：三角变暂停，不再是个死三角（2026-12-02）", () => {
+  assert.match(panel, /function paintMusicRowStates\(\)/);
+  assert.match(panel, /button\.textContent = isNow && !paused \? "❚❚" : "▶"/);
+  assert.match(panel, /if \(isCurrent && musicReady\) \{ toggleMusicPlay\(\); return; \}/, "点当前那首就是暂停");
+  assert.match(panel, /row\.dataset\.trackId = track\.id/);
+  assert.match(panelCss, /\.music-row\.on \.music-act\.is-play \{/);
+  // 播放状态一变就得重画按钮，不然暂停了图标不回来
+  assert.match(panel, /function paintMusicBar\(\) \{[\s\S]{0,140}paintMusicRowStates\(\)/);
+});
+
+test("自绘提示：原生 title 全部迁走，不再弹系统灰框", () => {
+  assert.match(panel, /function setupTooltips\(\)/);
+  assert.match(panel, /document\.addEventListener\("mouseover"[\s\S]{0,260}data-tip/, "鼠标移上去认 data-tip");
+  assert.match(panel, /node\.removeAttribute\("title"\)/, "搬完要把原生 title 删掉，不然两种提示一起弹");
+  assert.match(panelCss, /\.app-tip \{/);
+  assert.match(panel, /^    setupTooltips\(\);$/m);
+  // 音乐面板里的几处都要走 data-tip
+  assert.match(panel, /add\.dataset\.tip = "排进队列"/);
+  assert.match(panel, /open\.dataset\.tip = "在 B 站打开这个视频"/);
+});
+
+test("切走再切回歌单，滚动还得在（看不见的时候别量宽）", () => {
+  // 2026-12-02 实机：搜索页切回歌单，字不滚了。
+  // 原因是切走那一页 display:none，clientWidth 是 0，一量就把动画和类全清了。
+  assert.match(panel, /if \(!box\.clientWidth\) continue;/);
+  assert.match(panel, /if \(wanted === "list"\) armMarquees\(el\.musicTracks\);/);
+});
+
+test("搜索按钮用放大镜，不写字", () => {
+  assert.match(panel, /<button id="music-search-go" type="button" aria-label="搜索" data-tip="搜索"><svg viewBox="0 0 20 20"/);
+  assert.doesNotMatch(panel, /<button id="music-search-go"[^>]*>搜<\/button>/);
+  assert.match(panelCss, /\.music-search button svg \{/);
 });

@@ -1788,6 +1788,30 @@ button.send:disabled { opacity: .45; cursor: default; transform: none; }
  * z-index 得压过听歌面板（它是 6）：面板展开时提示正好落在它底边附近，
  * 以前是 4，被盖在里面，点「加入歌单」看着就像什么都没发生（2026-12-02 实机）。
  */
+/*
+ * 自绘的小提示（2026-12-02）。
+ *
+ * 浏览器原生 title 又慢又丑，就那一套灰黑方角。这里换成跟面板同一套颜色的圆角小、
+ * 300 毫秒才出来，贴着元素上方，不会一直跟着鼠标跑。
+ */
+.app-tip {
+  position: fixed;
+  z-index: 60;
+  max-width: 240px;
+  padding: 5px 9px;
+  border-radius: 8px;
+  background: rgba(50, 63, 56, .95);
+  color: #f6f4ee;
+  font-size: 11.5px;
+  line-height: 1.5;
+  box-shadow: 0 4px 12px rgba(40, 52, 45, .22);
+  pointer-events: none;
+  opacity: 0;
+  transform: translateY(2px);
+  transition: opacity .12s ease, transform .12s ease;
+}
+.app-tip.on { opacity: 1; transform: translateY(0); }
+
 .status-line {
   position: absolute;
   z-index: 12;
@@ -2770,14 +2794,26 @@ body.ob-open { overflow: hidden; }
 }
 .music-search button {
   flex: none;
-  padding: 0 14px;
-  font-size: 13px;
+  padding: 0;
+  width: 36px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   color: var(--primary-deep, var(--primary));
   background: var(--accent-soft);
   border: 1px solid rgba(93, 174, 142, .24);
   border-radius: var(--r-sm);
   cursor: pointer;
 }
+.music-search button svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+}
+.music-search button:hover { background: #e2f3ea; }
 .music-tabs { display: flex; align-items: center; gap: 6px; flex: none; overflow-x: auto; padding-bottom: 8px; }
 .music-tab {
   flex: none;
@@ -2911,6 +2947,13 @@ button.music-src-tag:hover { background: #d7ebe1; color: var(--primary-ink, #2f6
 }
 .music-act:hover { color: var(--primary-deep, var(--primary)); border-color: var(--line-soft); background: var(--accent-soft); }
 .music-act.is-play { color: var(--primary-deep, var(--primary)); }
+/* 正在放的那一行：三角变暂停，而且底色坐实一点，不用靠字色认 （2026-12-02） */
+.music-row.on .music-act.is-play {
+  color: var(--primary-ink, #2f6b52);
+  background: var(--accent-soft);
+  border-radius: 8px;
+  font-size: 11px;
+}
 .music-act.is-add:hover { color: var(--primary-deep, var(--primary)); }
 
 /* 抽屉顶部那一条「接下来」：只报数与前两首，不占地方 */
