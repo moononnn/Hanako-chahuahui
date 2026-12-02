@@ -2892,8 +2892,9 @@ test("标题不再能被横向推走：overflow: hidden 是个坑（2026-12-03�
 test("同样的图不重画：库存里那张直接用，她说要改才重新画（2026-12-03）", () => {
   // 她定的规矩：同样的图，除非我指出画错了、或者它自己看出不对，不然别重画。
   // 以前每要一次就真调一次生成，同一张脸一天画三遍。
-  assert.ok(app.includes("const SELF_STICKER_STOCK_FRESH_MS = 12 * 3600_000;"), "只认半天以内的库存");
-  assert.ok(app.includes("function latestSelfMadeSticker(agentId, { freshMs = SELF_STICKER_STOCK_FRESH_MS, now = Date.now() } = {})"));
+  // 表情包是资产：没有时效，做好了就一直用。
+  assert.ok(!app.includes("SELF_STICKER_STOCK_FRESH_MS"), "不许给库存加过期时间");
+  assert.match(app, /function latestSelfMadeSticker\(agentId, \{ sourceId = "" \} = \{\}\)/);
   assert.ok(app.includes('String(meta?.source?.kind ?? "") === "self-made-sticker"'), "只挑自己做的那张");
   assert.ok(app.includes('meta?.collection?.recalledSource !== true'), "源图撤回的不许再发");
   assert.ok(app.includes("const stock = stickerRedoAsk ? null : latestSelfMadeSticker(agentId);"), "她要改就不走库存");

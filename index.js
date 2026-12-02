@@ -2679,15 +2679,12 @@ export function apply(ctx) {
   /**
    * 手上现成的那张自制表情（2026-12-03）。
    *
-   * 她定的规矩：同样的图不重画，除非她指出画错了、或者它自己想改。
+   * 她定的规矩：表情包做好了就一直用。同样的图不重画，除非她指出画错了、或者它自己想改。
    * 所以先看库存：已经做成过、还收在表情里、字节还在的那张，再发一次就行。
    *
-   * 只认半天以内的：同一件事（同一张参考图、同一个要求）重复说，不该重画；
-   * 隔了大半天再提，那是想要个新的，应该让它重新画。
+   * （我一开始还给它加了个「半天以内」的时效，她当场就纠了：表情包是资产，做好了就一直用。）
    */
-  const SELF_STICKER_STOCK_FRESH_MS = 12 * 3600_000;
-
-  function latestSelfMadeSticker(agentId, { freshMs = SELF_STICKER_STOCK_FRESH_MS, now = Date.now() } = {}) {
+  function latestSelfMadeSticker(agentId, { sourceId = "" } = {}) {
     try {
       const rows = partnerAttachmentMetas(agentId)
         .filter((meta) => String(meta?.source?.kind ?? "") === "self-made-sticker")
@@ -2696,11 +2693,14 @@ export function apply(ctx) {
         .filter((meta) => meta?.collection?.recalledSource !== true)
         .filter((meta) => Boolean(meta?.id));
       if (!rows.length) return null;
-      rows.sort((a, b) => (Date.parse(String(a?.at ?? "")) || 0) - (Date.parse(String(b?.at ?? "")) || 0));
-      const one = rows[rows.length - 1];
-      const at = Date.parse(String(one?.at ?? ""));
-      if (!Number.isFinite(at) || now - at > freshMs) return null;
-      return one;
+      // 给了明确参考图就按图匹配；没给就用最新那张（同一张脸，不重画）。
+      const key = String(sourceId ?? "");
+      const pool = key
+        ? rows.filter((meta) => String(meta?.source?.sourceAttachmentId ?? "") === key)
+        : rows;
+      if (!pool.length) return null;
+      pool.sort((a, b) => (Date.parse(String(a?.at ?? "")) || 0) - (Date.parse(String(b?.at ?? "")) || 0));
+      return pool[pool.length - 1];
     } catch { return null; }
   }
 
@@ -10076,9 +10076,11 @@ export function apply(ctx) {
      * 先看库存（2026-12-03 她定的规矩）：同样的图不重画，除非她指出画错了、或者它自己想改。
      * 以前每要一次就真调一次生成，同一张脸一天画三遍，钱花了也看不出区别。
      */
-    const stickerRedoAsk = /改(?:一)?(?:改|下)|不对|不像|重新(?:画|做|弄)|重做|再画一张|换个|怪怪的/u.test(herRecentAsks);
+    const stickerRedoAsk = /改(?:一)?(?:改|下)|不对|不像|重新(?:画|做|弄)|重做|再画一张|换个|换一个|怪怪的|做个新的|要个新的|另一个表情/u.test(herRecentAsks);
     let stockStickerBubble = "";
     if (stickerRequest) {
+      // 表情包是资产：做好了就一直用，直接发库里最新那张。
+      // 只有她说要改、要新的，才重新画。
       const stock = stickerRedoAsk ? null : latestSelfMadeSticker(agentId);
       if (stock) {
         stockStickerBubble = String(stock.id);
