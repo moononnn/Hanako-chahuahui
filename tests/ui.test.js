@@ -30,6 +30,15 @@ test("发图窗口的「刚发过图」只算伙伴自己发的（她发图不�
   assert.match(app, /photoRecent3[\s\S]{0,200}row\.role === "assistant"/);
 });
 
+test("单发图不套气泡壳，图文混排才带框（她定的规则，两边一样）", () => {
+  // 2026-12-02：她说两张图一张有框一张没框看着乱，定规则：只有图/表情就不盖壳。
+  assert.match(panel, /if \(isBareImageMarker\(m\.text\) \|\| !String\(m\.text \?\? ""\)\.trim\(\)\) regular\.bubble\.classList\.add\("bare-media"\)/, "她单发一张图时不套壳");
+  assert.match(panel, /if \(!m\.text \|\| isBareImageMarker\(m\.text\)\) lastBubble\.classList\.add\("bare-media"\)/, "表情那条带图也不套壳");
+  assert.match(panel, /if \(isBareImageMarker\(piece\) \|\| !String\(piece \?\? ""\)\.trim\(\)\) rendered\.bubble\.classList\.add\("bare-media"\)/, "伙伴单发图片时不套壳");
+  assert.match(panelCss, /\.stream \.row\.me \.bubble\.bare-media,[\s\S]{0,120}background: none/, "无壳样式要能赢过气泡皮肤");
+  assert.match(panelCss, /\.bubble\.bare-media::before[\s\S]{0,80}display: none/, "插画角也得一起收");
+});
+
 test("点歌使用带授权的同源媒体地址，不等整首下载", () => {
   const start = panel.indexOf("    function musicMediaUrl(");
   const end = panel.indexOf("    function musicFmtTime(", start);

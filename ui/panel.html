@@ -4983,6 +4983,8 @@
             imageNode.alt = m.attachment.name || "发送的图片";
             imageNode.loading = "lazy";
             imageNode.dataset.visionNote = String(m.visionNote ?? "");
+            // 只发了张图、没带字：不套气泡壳，图自己就是那一条。
+            if (!m.text || isBareImageMarker(m.text)) lastBubble.classList.add("bare-media");
             appendImageToBubble(lastBubble, imageNode);
             mountAttachmentImage(imageNode, m.attachment.id, current, Boolean(opts.keepBottom));
             // 街景自拍那张图的来路：素材来自哪里、什么许可、谁拍的，写在图下面。
@@ -4997,6 +4999,8 @@
             imageNode.alt = m.attachment.name || "发送的图片";
             imageNode.loading = "lazy";
             imageNode.dataset.visionNote = String(m.visionNote ?? "");
+            // 只发了张图、没带字：不套气泡壳（她定的规则，两边一样）。
+            if (isBareImageMarker(m.text) || !String(m.text ?? "").trim()) regular.bubble.classList.add("bare-media");
             // 她发的那张：只有这种图才谈得上「允许作为表情动作参考」。
             imageNode.dataset.senderRole = "user";
             appendImageToBubble(regular.bubble, imageNode);
@@ -5066,6 +5070,8 @@
             imageNode.alt = m.attachment.name || "伙伴分享的照片";
             imageNode.loading = "lazy";
             imageNode.dataset.visionNote = String(m.attachment.description ?? "");
+            // 只发了张图、没带字：不套气泡壳（她定的规则，两边一样）。
+            if (isBareImageMarker(piece) || !String(piece ?? "").trim()) rendered.bubble.classList.add("bare-media");
             appendImageToBubble(rendered.bubble, imageNode);
             mountAttachmentImage(imageNode, m.attachment.id, current, Boolean(opts.keepBottom));
             drawn.add("image");

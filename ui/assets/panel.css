@@ -925,6 +925,23 @@ body.slot-embedded .chat.has-bg .composer::before {
   from { transform: scaleY(.72); opacity: .45; }
   to { transform: scaleY(1.08); opacity: .9; }
 }
+/* 单发一张图、没字：不套气泡壳（2026-12-02 她定的规则，两边一样）。
+   文字跟图混在一起时照旧要气泡：不然图和字的关系看不出来。
+   选择器写到 .row.me/.row.ta 这一层：bubble-skins 里皮肤规则是 [data-x-skin] .row.xx .bubble，
+   特异度比单个 .bubble.bare-media 高，不写深一点会被皮肤秒回去。 */
+.stream .row.me .bubble.bare-media,
+.stream .row.ta .bubble.bare-media {
+  background: none;
+  border: 0;
+  box-shadow: none;
+  padding: 0;
+  border-radius: 0;
+}
+.stream .row.me .bubble.bare-media::before,
+.stream .row.me .bubble.bare-media::after,
+.stream .row.ta .bubble.bare-media::before,
+.stream .row.ta .bubble.bare-media::after { content: none; display: none; }
+.stream .row .bubble.bare-media .message-image { margin-top: 0; border-radius: 12px; }
 .message-image {
   display: block;
   max-width: min(320px, 100%);
