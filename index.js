@@ -3692,11 +3692,10 @@ export function apply(ctx) {
     diagnostics({ event: "photo.commission.opened", agentId, id, self: row.self, scene: row.scene?.kind ?? "", hasIllustration: Boolean(row.scene?.illustration), hasStreet: Boolean(row.scene?.street) });
     // 后台跑，不等它：这一轮的消息不能被一张图拖住。
     void runPhotoCommission(agentId, id);
-    const promise = hasImagePromise(row.caption);
-    // 表情那一单不能说成「我去拍一张」，否则下一句又被当成新的拍照承诺（2026-12-02 实机）。
+    // 正文原样发，不再替它换一句台词（2026-12-03）。
     return {
       attachment: null,
-      fallback: row.sticker ? stickerOpeningText(row.caption) : commissionOpeningText({ caption: row.caption, hasPromise: promise }),
+      fallback: row.sticker ? stickerOpeningText(row.caption) : commissionOpeningText({ caption: row.caption }),
       commission: row,
     };
   }
@@ -5829,7 +5828,7 @@ export function apply(ctx) {
     const commissionedText = commissioned?.commission
       ? (stickerErrandSource
         ? stickerOpeningText(String(text ?? "").trim())
-        : commissionOpeningText({ caption: String(text ?? "").trim(), hasPromise: hasImagePromise(text) }))
+        : commissionOpeningText({ caption: String(text ?? "").trim() }))
       : (photoRequest && hasImagePromise(text) ? String(commissioned?.fallback ?? "") : "");
     const replyText = marker.keyword
       ? [commissionedText || text, `[表情:${marker.keyword}]`].filter(Boolean).join("\n")
@@ -9988,17 +9987,19 @@ export function apply(ctx) {
     // 否则同一轮里两条线路各拍一张，画面就成了先拍照、再拍一张（2026-12-02 13:10 实机）。
     const openStickerCommission = store.getPhotoCommissions(agentId).some((row) => row.status === "pending" && row.sticker);
     if (!photoRequest && imageEnabled && !askingSticker && !wantsSelfSticker && !openStickerCommission && hasImagePromise(cleanedText) && !hasStickerPromise(cleanedText)) {
-      const shot = photoCandidates[0]
-        ?? buildMomentCandidates({
-          city: effectiveCityFor(agentId)?.city ?? "",
-          now: new Date(),
-          limit: 1,
-          hasReference: hasImageReference,
-          todayLook: todayLookOf(agentId)?.look ?? "",
-        })[0] ?? null;
+      /*
+       * 只认这一轮话题里真该有的画面。
+       *
+       * 以前候选空了会拿 buildMomentCandidates 现拗一个出来，等于不管她在聊什么都能拍一张，
+       * 图跟话对不上，看着就乱（2026-12-03）。现在没候选就不拍，它这话落空一次，
+       * 比硬塞一张不相关的图强。
+       */
+      const shot = photoCandidates[0] ?? null;
       if (shot) {
         photoRequest = { prompt: shot.prompt, self: Boolean(shot.self), ...(shot.outfit ? { outfit: shot.outfit } : {}) };
         diagnostics({ event: "chat.image.promise.captured", agentId, self: Boolean(shot.self) });
+      } else {
+        diagnostics({ event: "chat.image.promise.skipped", agentId, reason: "no-candidate" });
       }
     }
     // 自制表情（2026-12-02）：她发了图、又说「照着做一个你的」，当场做一张。
@@ -10129,6 +10130,15 @@ export function apply(ctx) {
     if (bubbles.length === 0 && !replyAttachment) {
       const staleEmpty = supersededResult("empty");
       if (staleEmpty) return staleEmpty;
+      /*
+       * 它这一轮只想发图、没别的话：图已经在后台拍了，拍好另起一条送到。
+       * 这里不再硬塞一句台词。以前是「我去拍一张，等会儿发你哈～」，
+       * 每个字都一样，连着好几轮撞车（2026-12-03 她点出来）。
+       */
+      if (preparedImage?.commission) {
+        diagnostics({ event: "chat.image.only", agentId, commissionId: preparedImage.commission.id });
+        return { ok: true, reason: "image-pending", generationMs };
+      }
       // 伙伴只想甩图，但这次没有可用匹配：跟安静收尾一样结束，别把图库缺图伪装成模型失败重试。
       if (marker.keyword) {
         diagnostics({ event: "reply.silent", agentId, generationMs, reason: "sticker-unavailable" });

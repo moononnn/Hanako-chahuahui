@@ -102,15 +102,18 @@ test("委托过期、档位关掉、换了参考照，都不再拍", () => {
   assert.equal(commissionStillValid({ ...fresh, status: "sent" }, { referenceId: "ref_1", tier: "normal", now }), false);
 });
 
-test("这一轮先发的话：正文干净就照讲，空头承诺换成实话", () => {
-  assert.equal(commissionOpeningText({ caption: "今天这杯拿铁好看", hasPromise: false }), "今天这杯拿铁好看");
-  assert.match(commissionOpeningText({ caption: "给你看看", hasPromise: true }), /我去拍一张/);
-  assert.match(commissionOpeningText({ caption: "", hasPromise: false }), /我去拍一张/);
+test("这一轮先发的话：它写了什么就发什么，一个字不改（2026-12-03）", () => {
+  // 以前会把「给你看看」整句换掉，换成写死的「我去拍一张，等会儿发你哈～」，
+  // 她连着好几轮看到一模一样的句子，模型自己想说的话从来没露过面。
+  assert.equal(commissionOpeningText({ caption: "今天这杯拿铁好看" }), "今天这杯拿铁好看");
+  assert.equal(commissionOpeningText({ caption: "给你看看" }), "给你看看", "正文原样发，不再替换");
+  assert.equal(commissionOpeningText({ caption: "" }), "", "没写正文就不替它开口");
 });
 
-test("图拍好之后的配文：原话不重发一遍，空头承诺换成有图为证", () => {
+test("图拍好之后不补字：图自己就是答复（2026-12-03）", () => {
   // 同一句话连发两遍（第二遍还顶着图）实机看过一回：像卡住了重发一次。
-  assert.equal(commissionCaptionText({ caption: "今天这杯拿铁好看", hasPromise: false }), "");
-  assert.match(commissionCaptionText({ caption: "给你看看", hasPromise: true }), /拍好了/);
-  assert.match(commissionCaptionText({ caption: "", hasPromise: false }), /拍好了/);
+  // 「拍好了，给你看看～」也是写死的，反复出现像复读。
+  assert.equal(commissionCaptionText({ caption: "今天这杯拿铁好看" }), "");
+  assert.equal(commissionCaptionText({ caption: "给你看看" }), "", "承诺过也不补，图到了就是兑现");
+  assert.equal(commissionCaptionText({ caption: "" }), "");
 });

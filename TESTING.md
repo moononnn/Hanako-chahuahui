@@ -1,5 +1,13 @@
 # TESTING · 茶话会
 
+## 不再替伙伴开口（2026-12-03）
+
+- 来处：她翻聊天记录，说发图乱套，「我去拍一张」一字不差撞了好几轮（之前还让我删过相关记录），怀疑是关键词硬触发。
+- 查到的：`lib/photo-commission.js` 四句台词全是写死的，命中「像承诺」就把模型整句换掉；图到了再补一句写死的。模型自己的话从来没露过面。
+- 改：`commissionOpeningText` 只返原文；`commissionCaptionText` 不再补字；只写标记不写正文的轮次不再塞台词（登 `chat.image.only`，图随后到）；承诺捕获不再拿 `buildMomentCandidates` 现拗画面，只认这一轮真有的候选（没候选登 `chat.image.promise.skipped`）；提示词拆掉「别写给你看看」，只留「别把话说成已经拍好」。
+- 验证：`node --test "tests/**/*.test.js"` → 3747 项（见下）。本轮单独跑过 photo-commission、photo-commission-flow、chat-image、chat-image-app、chat-image-proactive、photo-reason。
+- 未验：收紧门之后真实聊天里的出图率会不会掉太多；这是故意的取舍。
+
 ## 抖动与暂停回位（2026-12-03 凌晨）
 
 - 实机：鼠标停上去那一行会莫名抖，而且移开后标题停在半截（截图里出现「Cinder Gwyn, Lo」这种前后接不上的错位）。

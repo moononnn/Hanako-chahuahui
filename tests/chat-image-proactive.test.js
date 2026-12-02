@@ -61,7 +61,8 @@ test("真主动调度：主动消息先开口，图随后单独送到，只生�
   assert.equal(result.status, 200);
   assert.equal(app.mediaCalls.length, 1, JSON.stringify(result.body));
   const [message] = app.photos(); assert.ok(message);
-  assert.match(message.text, /拍好了|给你看看/, "图随后单独送到，配文是「拍好了」那一类");
+  // 图到了不补字：图自己就是答复（2026-12-03）。以前这里会补一句写死的「拍好了，给你看看～」。
+  assert.equal(String(message.text ?? ""), "");
   assert.equal(message.proactiveKind, "proactive");
   assert.equal(JSON.stringify(message).includes("[生图:"), false);
   assert.equal((await app.request("GET", `/attachment/${AGENT}/${message.attachment.id}`)).status, 200);
@@ -70,7 +71,8 @@ test("真主动调度：主动消息先开口，图随后单独送到，只生�
   // 这一轮先回的是一句话，不带图，也不等图。
   const spoken = reopenThread(app.dataDir, AGENT).filter(row => row.proactive && !row.attachment);
   assert.equal(spoken.length, 1, "主动消息先到，图随后");
-  assert.doesNotMatch(String(spoken[0].text ?? ""), /给你看看/);
+  // 它写的「给你看看…」原样发，系统不再换成写死的那句（2026-12-03）。
+  assert.doesNotMatch(String(spoken[0].text ?? ""), /我去拍一张/);
   const prompt = app.prompts.find(req => req.systemPrompt.includes("【聊天照片】"))?.systemPrompt;
   assert.match(prompt, /【发图意愿：适中】/, "主动分享也按伙伴档位，不取全局少一些");
   assert.doesNotMatch(prompt, /【发图意愿：少一些】/);
@@ -302,8 +304,8 @@ test("慢生图期间先落一句话，成功时另起一条带图消息落库�
   finish({ status: "completed" });
   await waitUntil(commissionEnded(app));
   const [message] = app.photos(); assert.ok(message);
-  // 原文是空头承诺（“给你瞅瞅”），所以补发那条说的是“拍好了”，不是承诺。
-  assert.match(message.text, /拍好了|给你看看/);
+  // 图到了不补字：图自己就是答复（2026-12-03）。
+  assert.equal(String(message.text ?? ""), "");
   assert.equal(message.voice, undefined);
 });
 test("失败只结算这一次，不自动重试，也不补一条声称出图的配文", OPTIONS, async t => {
@@ -313,7 +315,9 @@ test("失败只结算这一次，不自动重试，也不补一条声称出图�
   const spoken = reopenThread(app.dataDir, AGENT).filter(row => row.proactive);
   assert.equal(spoken.length, 1, "只有那一句先开口的话");
   assert.equal(spoken[0].attachment, undefined, "没拍出来就不补带图的消息");
-  assert.doesNotMatch(String(spoken[0].text ?? ""), /给你瞅瞅/, "空头承诺不能发出去");
+  // 系统不再替它换台词，说了就照发；也不再补「我去拍一张」那种写死的句子（2026-12-03）。
+  assert.match(String(spoken[0].text ?? ""), /给你瞅瞅/);
+  assert.doesNotMatch(String(spoken[0].text ?? ""), /我去拍一张/);
   const usage = (await app.request("GET", `/image/partner/${AGENT}`)).body.usage;
   assert.equal(usage.partnerUsed, 0); assert.equal(usage.partnerPending, 0);
 });

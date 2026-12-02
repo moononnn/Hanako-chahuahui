@@ -51,7 +51,8 @@ test("真apply聊天纯图请求只生成一次，附件真实落库并可读，
   const app = await boot(); const id = app.partner.id;
   await app.request("PUT", "/settings/global", { json: { imageTier: "more" } });
   await app.request("PUT", `/settings/partner/${id}`, { json: { imageTier: "less" } });
-  app.models.answer(req => /【聊天照片】/.test(String(req.systemPrompt)), '[生图:{"prompt":"窗边的一杯咖啡，不出现人物","self":false}]');
+  // 正文得有一句它自己的话：只写标记不写话的轮次现在不硬塞台词（2026-12-03）。
+  app.models.answer(req => /【聊天照片】/.test(String(req.systemPrompt)), '刚冲了杯咖啡[生图:{"prompt":"窗边的一杯咖啡，不出现人物","self":false}]');
   const started = await app.request("POST", "/turns", { json: { agentId: id, text: "让我看看你手边的咖啡", watching: true, clientMessageId: "photo_request_001" } });
   assert.equal(started.body.ok, true);
   const deadline = Date.now() + 8000;

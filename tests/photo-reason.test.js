@@ -206,14 +206,17 @@ test("安静时段、额度用完、档位关闭时由头照片一律不出", OP
   }
 });
 
-test("生图没成时：预告过图的换成一句实话再发，独立完整正文原样发出", OPTIONS, async t => {
+test("生图没成时：原话照发、不补写死台词，独立完整正文原样发出", OPTIONS, async t => {
   const promised = await boot(t, { answer: `窗边这杯给你瞅瞅。${PHOTO}` });
   promised.ctx.media.getTask = async () => ({ status: "failed", error: "测试失败" });
   await promised.tick(0.1);
   assert.equal(promised.mediaCalls.length, 1);
   const promisedRows = reopenThread(promised.dataDir, AGENT).filter(row => row.proactive);
   assert.equal(promisedRows.length, 1, "这一轮还是发了，但说的是实话");
-  assert.doesNotMatch(String(promisedRows[0].text ?? ""), /给你瞅瞅/, "空头承诺不发");
+  // 2026-12-03：系统不再替它换台词。它说了「给你瞅瞅」就照发，图在后台努力跟；
+  // 拍不成也不补一句「我去拍一张」——那句写死的台词反复出现，比承诺落空更难看。
+  assert.match(String(promisedRows[0].text ?? ""), /给你瞅瞅/, "原话照发");
+  assert.doesNotMatch(String(promisedRows[0].text ?? ""), /我去拍一张/, "不许再冒出写死的那句");
   assert.equal(promisedRows[0].attachment, undefined);
 
   const standalone = await boot(t, { answer: `今天风挺大，出门记得穿外套。${PHOTO}` });

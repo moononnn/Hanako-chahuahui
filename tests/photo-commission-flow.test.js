@@ -18,7 +18,7 @@ import { bootChahuahui, reopenThread } from "./helpers/app-harness.js";
 const AGENT = "nova";
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jhAAAAABJRU5ErkJggg==", "base64");
 
-async function boot(t, { answer = '[生图:{"prompt":"窗边的一杯咖啡，不出现人物","self":false}]', always = false } = {}) {
+async function boot(t, { answer = '刚冲了杯咖啡[生图:{"prompt":"窗边的一杯咖啡，不出现人物","self":false}]', always = false } = {}) {
   const mediaCalls = [];
   const app = await bootChahuahui({ seed(store, ctx) {
     store.setGlobalSettings({ imageTier: "more" });
@@ -71,8 +71,9 @@ test("模型写了生图标记：这一轮先回话，图在后台拍完再单�
   assert.ok(withPhoto, "图应当作为另一条消息送到");
   assert.notEqual(withPhoto.id, first.id, "图不是塞回原来那条里的");
   // 2026-12-02 实机：带图那条下面多挂了一个空气泡，因为把 [图片] 也当一个气泡推进去了。
-  // 有配文时图就是这条的附件，不该再占一个气泡。
-  assert.deepEqual(withPhoto.bubbles, [String(withPhoto.text ?? "")], "有配文时不该多出一个 [图片] 气泡");
+  // 现在图到了不补配文，只有图就只挂一个图气泡，不多出一个空的。
+  assert.equal(String(withPhoto.text ?? ""), "", "图到了不补字");
+  assert.deepEqual(withPhoto.bubbles, ["[图片]"], "只有图的时候就一个气泡");
   assert.equal((await app.request("GET", `/attachment/${AGENT}/${withPhoto.attachment.id}`)).status, 200);
 
   const rows = app.commissions();
@@ -85,16 +86,28 @@ test("模型写了生图标记：这一轮先回话，图在后台拍完再单�
   assert.ok(events.includes("photo.commission.delivered"));
 });
 
-test("空头承诺不发给用户：换成一句实话，图随后自己来", async t => {
+test("它说的话不再被换掉：写了什么就发什么，图随后自己来（2026-12-03）", async t => {
+  // 以前这一步会把「给你看看」整句替成写死的「我去拍一张，等会儿发你哈～」，
+  // 图到了又是写死的「拍好了，给你看看～」。她连着几轮撞见一模一样的两句，点出来了。
   const app = await boot(t, { answer: '给你看看[生图:{"prompt":"窗边的一杯咖啡","self":false}]' });
   await app.request("POST", "/turns", { json: { agentId: AGENT, text: "给我看看你手边的咖啡", watching: true, clientMessageId: "commission_002" } });
   const first = await waitFor(() => reopenThread(app.dataDir, AGENT).find((row) => row.role === "assistant"));
   assert.ok(first);
-  assert.doesNotMatch(String(first.text ?? ""), /给你看看/, "空头承诺不能单独发出去");
-  assert.match(String(first.text ?? ""), /我去拍一张|等会儿/);
+  assert.match(String(first.text ?? ""), /给你看看/, "原话照发，不再替换成系统台词");
+  assert.doesNotMatch(String(first.text ?? ""), /我去拍一张/, "不许再冒出那句写死的");
   const withPhoto = await waitFor(() => reopenThread(app.dataDir, AGENT).find((row) => row.role === "assistant" && row.attachment?.id));
   assert.ok(withPhoto, "图随后自己来");
-  assert.match(String(withPhoto.text ?? ""), /拍好了|给你看看/);
+  assert.equal(String(withPhoto.text ?? ""), "", "图到了不补「拍好了」，图自己就是答复");
+});
+
+test("只写了标记、一个字没写：不硬塞台词，图随后单独到（2026-12-03）", async t => {
+  const app = await boot(t, { answer: '[生图:{"prompt":"窗边的一杯咖啡","self":false}]' });
+  await app.request("POST", "/turns", { json: { agentId: AGENT, text: "给我看看你手边的咖啡", watching: true, clientMessageId: "commission_003" } });
+  const withPhoto = await waitFor(() => reopenThread(app.dataDir, AGENT).find((row) => row.role === "assistant" && row.attachment?.id));
+  assert.ok(withPhoto, "图还是要送到");
+  const words = reopenThread(app.dataDir, AGENT).filter((row) => row.role === "assistant" && !row.attachment?.id);
+  assert.equal(words.length, 0, "这一轮没有别的话，就不该冒出一句台词");
+  assert.ok(app.diagnostics().some((row) => row.event === "chat.image.only"), "要说清这一轮是只发图");
 });
 
 test("候选式拍图：她只挑编号，画面由系统按候选表补齐", async t => {
