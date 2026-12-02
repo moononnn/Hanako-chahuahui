@@ -126,6 +126,8 @@ test("她说过「给自己做一个」：下一轮主动就带着她那张当�
     "伙伴那条自制表情",
   );
   assert.equal(delivered.attachment, undefined, "表情当气泡发，不挂附件");
+  assert.equal((delivered.bubbles ?? []).includes("[图片]"), false, "表情不该再挂一个「[图片]」占位");
+  assert.ok(String(delivered.text ?? "").trim(), "只发一张图不说话，看着像发错了");
   // 还完了：欠条留做成时间，不再重做。
   const done = app.errand();
   assert.ok(done?.doneAt, "送到才算还完");

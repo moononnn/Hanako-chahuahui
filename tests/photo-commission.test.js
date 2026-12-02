@@ -6,7 +6,9 @@ import {
   commissionOpeningText,
   commissionStillValid,
   normalizeCommissions,
+  stickerDeliveryText,
 } from "../lib/photo-commission.js";
+import { stickerDraftPrompt } from "../lib/pending-shares.js";
 
 function row(id, extra = {}) {
   return {
@@ -19,6 +21,20 @@ function row(id, extra = {}) {
     ...extra,
   };
 }
+
+test("自制表情送到时得有一句话，还必须是表情气泡不是附件图", () => {
+  // 实机（2026-12-02）：只丢一张图、上面还顶着一条「[图片]」，看着像发错了。
+  assert.equal(stickerDeliveryText(""), "我那张弄好了，给你看", "什么都没写也得有一句交代");
+  assert.equal(stickerDeliveryText("那我去试试哈\n真弄出来了第一张就甩给你"), "真弄出来了第一张就甩给你", "当初应下的那句就是兜现的话");
+  assert.equal(stickerDeliveryText("今天天气还行"), "我那张弄好了，给你看", "没提到做图的就换默认句");
+});
+
+test("自制表情的提示词要把画风与手里的东西也当成参考", () => {
+  const prompt = stickerDraftPrompt();
+  assert.match(prompt, /画风也照它来/, "她自己做图会加参考画风，工具这边不能只借动作");
+  assert.match(prompt, /手里拿的东西|瓶子/, "手里的道具照参考，不换成别的东西");
+  assert.doesNotMatch(prompt, /不照搬它的人物身份、背景与画风/, "旧口径只说不用画风，做出来就只剩自己的 OC 味");
+});
 
 test("自制表情的委托不能把动作参考丢在归一化这一步", () => {
   // 实机（2026-12-02）：归一化只留了 scene/meta，sticker 被吃了，

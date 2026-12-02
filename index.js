@@ -572,6 +572,7 @@ import {
 import {
   COMMISSION_CAP,
   commissionCaptionText,
+  stickerDeliveryText,
   commissionOpeningText,
   commissionStillValid,
 } from "./lib/photo-commission.js";
@@ -3655,11 +3656,17 @@ export function apply(ctx) {
         return;
       }
       const promise = hasImagePromise(row.caption);
-      const text = commissionCaptionText({ caption: row.caption, hasPromise: promise });
+      // 自制表情不是附件图：它走表情气泡，不该再挂一个「[图片]」占位，也不能一声不吧丢张图过去。
+      // 实机（2026-12-02）：表情送到时 bubbles 是 ["[图片]", 表情]，界面上先闪一个空泡。
+      const text = stickerScene
+        ? stickerDeliveryText(row.caption)
+        : commissionCaptionText({ caption: row.caption, hasPromise: promise });
       // 有配文时，图就是这条消息的附件，不再单独占一个气泡；
       // 没配文才用 [图片] 占个位（前端按它渲染成图）。
       // 以前两个都给，界面上就多出一个空空气泡（2026-12-02 实机：拍好了… 下面还挂一条空白）。
-      const bubbles = text ? [text] : ["[图片]"];
+      const bubbles = stickerScene
+        ? (text ? [text] : [])
+        : (text ? [text] : ["[图片]"]);
       const meta = row.meta || null;
       // 自制表情送到了（2026-12-02）：它不走“附件图”，走表情气泡——
       // 记进自己的图库，之后能反复用；不挂附件，免得一条消息里两张图。
