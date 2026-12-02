@@ -9,6 +9,27 @@ const navigation = fs.readFileSync(new URL("../ui/navigation.html", import.meta.
 const settings = fs.readFileSync(new URL("../ui/settings.html", import.meta.url), "utf8");
 const app = fs.readFileSync(new URL("../index.js", import.meta.url), "utf8");
 
+test("它答应了要做一张就真的去做（不写标记也替它拍）", () => {
+  // 2026-12-02 实机：它回「我这就去弄一张来 你等着」，一个标记没写，额度也充足，
+  // 那句话就悬在那儿。现在普通回复里认到承诺就补一次真正生成。
+  const at = app.indexOf("chat.image.promise.captured");
+  assert.ok(at > 0, "接线要在普通回复里");
+  assert.match(app, /!photoRequest && imageEnabled && !askingSticker && !wantsSelfSticker && hasImagePromise\(cleanedText\) && !hasStickerPromise\(cleanedText\)/, "认承诺、表情话题不拿照片顶、要表情时不走照片承诺");
+  const chunk = app.slice(Math.max(0, at - 120), at + 40);
+  assert.match(chunk, /chat\.image\.promise\.captured/);
+});
+
+test("发图窗口的「刚发过图」只算伙伴自己发的（她发图不该把窗口顶死）", () => {
+  // 2026-12-02 实机：她连着发截图、OC 图，最近四条里总有她一张，伙伴的发图窗口就一直关着。
+  const start = app.indexOf("const recentPhotoSent = ");
+  assert.ok(start >= 0, "普通回复里要能找到发图窗口那个判定");
+  const chunk = app.slice(start, start + 400);
+  assert.match(chunk, /row\?\.role === "assistant"/, "只认伙伴自己发出的图");
+  assert.match(chunk, /attachment\?\.id/);
+  // 主动消息那条一直是对的，两处不能又叉回去
+  assert.match(app, /photoRecent3[\s\S]{0,200}row\.role === "assistant"/);
+});
+
 test("点歌使用带授权的同源媒体地址，不等整首下载", () => {
   const start = panel.indexOf("    function musicMediaUrl(");
   const end = panel.indexOf("    function musicFmtTime(", start);
@@ -1068,7 +1089,7 @@ test("起跑线：自动量那边的痕迹，也能自己定从哪儿算，只�
   assert.match(app, /isFirstProactiveOfLifeDay\(state\.lastSentAt, now\)/, "首条联系按四点生活日计算");
   assert.match(app, /const morningFirst = firstOfLifeDay && isMorningPart\(now\)/, "晨间开口只由生活日首条且实际时段决定");
   assert.ok(app.includes("&& !followup?.read && !wakeEcho && !greetingOnly"), "只有纯招呼才跳过兴趣素材");
-  assert.match(app, /const greetingOnly = morningFirst\s+&& !todoHere\s+&& !wakeEcho\s+&& !followup\s+&& !farewellSend\s+&& !seed\s+&& !discovery\s+&& !video\s+&& !news\s+&& !videoLoginNotice\s+&& !gate\.exception/u, "有待办、回声、等回音、视频、新闻或兴趣素材时不走纯招呼抽签");
+  assert.match(app, /const greetingOnly = !photoMoment && morningFirst\s+&& !todoHere\s+&& !wakeEcho\s+&& !followup\s+&& !farewellSend\s+&& !seed\s+&& !discovery\s+&& !video\s+&& !news\s+&& !videoLoginNotice\s+&& !gate\.exception/u, "有待办、回声、等回音、视频、新闻或兴趣素材时不走纯招呼抽签；照片主动到点也不走");
   assert.ok(app.includes('if (!exception && kind === "proactive" && !String(todoNudge ?? "").trim() && isNighttimeSleepQuestion(text, now))'), "只拦普通闲聊主动消息，不丢到点提醒或晚安/夜间例外");
   // 锚点门（2026-10-06）：内容型开口先看她那边有没有真凭据，免得又出一条她插不进嘴的自说自话
   assert.match(app, /const anchor = proactiveAnchor\(\{/, "内容型开口要过锚点门");
@@ -2492,7 +2513,7 @@ test("生理期也能成为主动找我的由头：一个周期只给一次，�
   assert.match(app, /periodNoteDecision,/, "周期判断得用共用那段纯逻辑");
   assert.match(app, /if \(daybookOn\(\)\) \{\s*\n\s*const snapshot = await readDaybook\(ctx\);/, "生理期由头归「拾光记今日情境」这一个开关管，不另开一层");
   assert.match(app, /const decision = periodNoteDecision\(store\.getGlobalSettings\(\)\.proactivePeriodNote, \{\s*\n\s*day: today,\s*\n\s*period: daybookEntry\(snapshot, ""\)\?\.period === true,/, "只认共享快照里的那个布尔，不去猜天数");
-  assert.match(app, /buildAmbientContextText\(snapshot, \{ periodNote: decision\.include \}\)/);
+  assert.match(app, /buildAmbientContextText\(snapshot, \{ periodNote: decision\.include, userName: USER_NAME \}\)/);
   assert.match(app, /if \(periodNotePending\) \{\s*\n\s*store\.setGlobalSettings\(\{ proactivePeriodNote: \{ day: dayKey\(now\), noted: true \} \}\)/, "记账得在真的发出去之后，不能在拼提示词时就算数");
   assert.match(app, /periodNotePending = decision\.include;/);
   // 记账必须落在 appendPartnerMessage 之后：前面那些空正文、重复措辞、清楚度复核拦下的都不算。

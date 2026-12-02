@@ -108,6 +108,9 @@ test("主动消息只取共享天气，不重复搬整段日子账本", () => {
   const text = buildAmbientContextText(SNAPSHOT);
   assert.ok(text.includes("窗外阴着，风不大"));
   assert.ok(text.includes("24°C"));
+  // 天气主语不能省：那是她那边的天，不是 ta 自己窗外
+  assert.ok(text.includes("她那边的窗外："));
+  assert.ok(text.includes("不是你窗外"));
   assert.ok(!text.includes("给圆宝买狗粮"));
   assert.equal(buildAmbientContextText({ schemaVersion: DAYBOOK_SCHEMA_VERSION, weather: null }), "");
 });

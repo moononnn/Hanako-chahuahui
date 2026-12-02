@@ -153,8 +153,18 @@ test("今天这一段：只摊事实，不写规矩", () => {
   });
   assert.match(text, /【今天】/);
   assert.match(text, /今天是：重阳节。/);
-  assert.match(text, /窗外：/);
+  // 天气查的是她那边的地点：主语不能省，否则 ta 会把这片天说成自己的窗外。
+  assert.match(text, /她那边的窗外：/);
+  assert.doesNotMatch(text, /^窗外：/m);
+  assert.match(text, /不是你那边/);
   assert.match(text, /别逐项播报/);
+
+  // 名字不是她时跟着走（分享版）
+  const named = buildOwnDayText({ weather: { line: "阴天", temp: 4 }, userName: "阿舟" });
+  assert.match(named, /阿舟那边的窗外：阴天（4°C）/);
+  assert.doesNotMatch(named, /她那边/);
+  // 没有天气就不该多嘴提窗外
+  assert.doesNotMatch(buildOwnDayText({ festivals: [{ name: "重阳节" }] }), /窗外/);
 
   assert.equal(buildOwnDayText({}), "");
   assert.equal(buildOwnFestivalResponseText({ festival: "" }), "");

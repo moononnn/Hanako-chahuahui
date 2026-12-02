@@ -41,6 +41,8 @@ function seedVideo(store) {
 async function boot(t, {
   answer = PHOTO, photoOpportunityAt = null, imageTier = "normal", partnerImageTier = "normal",
   context = true, video = true, quotaSpent = 0, asleep = false, illustration = false,
+  // 照片主动（2026-12-02）：默认按“今天已经用满”摆，老用例继续只验视频让位那一路。
+  photoMomentUsed = 2, photoMomentAt = time(0),
 } = {}) {
   const mediaCalls = [], prompts = [];
   const app = await bootChahuahui({ seed(store, ctx) {
@@ -85,6 +87,7 @@ async function boot(t, {
         }] }
         : { lastFetchAt: time(0), lastDomainId: "", items: [], history: [] },
       ...(photoOpportunityAt ? { photoOpportunity: { at: photoOpportunityAt } } : {}),
+      photoMoment: { at: photoMomentAt, day: dateKey(new Date()), count: photoMomentUsed },
     });
     if (context) {
       store.appendMessage(AGENT, { role: "user", text: "今天想喝热咖啡", at: time(-2 * HOUR) });
@@ -228,4 +231,47 @@ test("优先机会不新开设置、不新开定时器、不碰网络", () => {
   assert.match(lib, /export const PHOTO_OPPORTUNITY_CHANCE = 0\.35;/);
   assert.match(lib, /export const PHOTO_OPPORTUNITY_GAP_MS = 8 \* 60 \* 60_000;/);
   assert.doesNotMatch(lib, /fetch\(/u, "照片这一层始终不联网");
+});
+
+// ─── 照片主动（2026-12-02）：不靠关键词，到点就自己带着图来找她 ───
+
+test("照片主动到点：有视频候选也让位，图出得来，视频留着下一轮", OPTIONS, async t => {
+  const app = await boot(t, { answer: PHOTO, photoMomentUsed: 0, photoMomentAt: time(-8 * HOUR) });
+  await app.tick(0.99);
+  assert.ok(app.diagnostics().some(row => row.event === "proactive.photo.moment"), JSON.stringify(app.diagnostics().filter(row => /photo/.test(String(row.event)))));
+  assert.equal(app.mediaCalls.length, 1, "这一轮该真的去生图");
+  const [photo] = app.photos();
+  assert.ok(photo, "图要发出去");
+  assert.equal(photo.photoScene.source, "moment");
+  // 视频候选只是被让了一次，没算分享，下一轮还在。
+  const book = app.videoBook();
+  assert.equal(book.pending.length, 1);
+  assert.equal(book.shares.length, 0);
+});
+
+test("照片主动有间隔：刚发过就不抢，视频照常发", OPTIONS, async t => {
+  const app = await boot(t, { answer: VIDEO_TEXT, photoMomentUsed: 0, photoMomentAt: time(-1 * HOUR) });
+  await app.tick(0.99);
+  assert.equal(app.mediaCalls.length, 0);
+  assert.equal(app.diagnostics().some(row => row.event === "proactive.photo.moment"), false);
+  const sent = reopenThread(app.dataDir, AGENT).filter(row => row.proactive);
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].videoId, "BV1bXt9z9ESP:2", "视频这一轮该怎么发还怎么发");
+});
+
+test("照片主动一天两次就收：第三次不再抢视频", OPTIONS, async t => {
+  const app = await boot(t, { answer: VIDEO_TEXT, photoMomentUsed: 2, photoMomentAt: time(-8 * HOUR) });
+  await app.tick(0.99);
+  assert.equal(app.mediaCalls.length, 0);
+  assert.equal(app.diagnostics().some(row => row.event === "proactive.photo.moment"), false);
+  assert.ok(reopenThread(app.dataDir, AGENT).some(row => row.proactive && row.videoId));
+});
+
+test("照片主动那一轮提示词：由头就是这张图，候选真摆出来", OPTIONS, async t => {
+  const app = await boot(t, { answer: PHOTO, photoMomentUsed: 0, photoMomentAt: time(-8 * HOUR) });
+  await app.tick(0.99);
+  const text = app.prompts.map(row => JSON.stringify(row)).join("\n");
+  assert.match(text, /这一轮你带着一张图来找她/, "由头得说清楚：手头有图先用手里的");
+  assert.match(text, /先看你手头留着的那些/, "先用手里的，手头没有才现拍");
+  assert.match(text, /此刻的窗外|今天这身|手边/, "手头都不合适时，也得有能现拍的画面");
 });

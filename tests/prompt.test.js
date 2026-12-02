@@ -92,6 +92,14 @@ test("闲聊里说话有底气：不先垫免责声明，讲错了再改", () =>
   assert.match(CHAT_HOUSE_STYLE, /分清事实、状态与联想/);
 });
 
+test("她那边的人和物不能写成自己的日常（圆宝不归 ta）", () => {
+  // 2026-12-02 实机：ta 主动说「我自己是刚把圆宝放出去溜了一圈」，
+  // 把她的狗当自己的；天气同轮也说成自己窗外的四度。
+  assert.match(CHAT_HOUSE_STYLE, /她那边的人和物都还是她的/);
+  assert.match(CHAT_HOUSE_STYLE, /不能写成自己的经历、自己的日常、自己替她做的事/);
+  assert.match(CHAT_HOUSE_STYLE, /别把你自己当时的处境、动作说成她的/, "反向那条也不能被顶掉");
+});
+
 test("回应先接具体内容再选形式，不能用泛态度代替接话，也不强制文字互怼", () => {
   const text = replyChoiceBlock({ userName: "阿舟" });
   assert.match(text, /先看她递来的具体内容/);

@@ -70,6 +70,9 @@ test("模型写了生图标记：这一轮先回话，图在后台拍完再单�
   const withPhoto = await waitFor(() => reopenThread(app.dataDir, AGENT).find((row) => row.role === "assistant" && row.attachment?.id));
   assert.ok(withPhoto, "图应当作为另一条消息送到");
   assert.notEqual(withPhoto.id, first.id, "图不是塞回原来那条里的");
+  // 2026-12-02 实机：带图那条下面多挂了一个空气泡，因为把 [图片] 也当一个气泡推进去了。
+  // 有配文时图就是这条的附件，不该再占一个气泡。
+  assert.deepEqual(withPhoto.bubbles, [String(withPhoto.text ?? "")], "有配文时不该多出一个 [图片] 气泡");
   assert.equal((await app.request("GET", `/attachment/${AGENT}/${withPhoto.attachment.id}`)).status, 200);
 
   const rows = app.commissions();

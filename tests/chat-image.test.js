@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseChatImage, normalizeImageTier, chatImagePrompt, pickPhotoShare, photoSharePrompt, shouldDegradePhotoShare } from "../lib/chat-image.js";
+import { parseChatImage, normalizeImageTier, chatImagePrompt, pickPhotoShare, photoSharePrompt, shouldDegradePhotoShare, hasImagePromise, hasStickerPromise, pickSelfSticker } from "../lib/chat-image.js";
 import { createImageQuota } from "../lib/image-quota.js";
 function setup(t, global = "more", partner = "less") {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "chahuahui-image-quota-"));
@@ -174,4 +174,26 @@ test("坏次数账本停止而不重置额度", t => {
   fs.writeFileSync(file, "{");
   assert.throws(() => createImageQuota(dir, options), /停止聊天生图/);
   assert.equal(fs.readFileSync(file, "utf8"), "{");
+});
+
+test("空头承诺要认全：说了要弄一张也算，但不能把表情当成照片", () => {
+  // 2026-12-02 实机：它回「我这就去弄一张来 你等着」，旧正则一个都没认出来，
+  // 系统以为它什么都没说，也就没人去追那一张。
+  assert.equal(hasImagePromise("我这就去弄一张来 你等着"), true);
+  assert.equal(hasImagePromise("等我做一张给你"), true);
+  assert.equal(hasImagePromise("待会儿给你看看"), true);
+  assert.equal(hasImagePromise("好主意 我真该有一张自己的"), false, "说自己想要，不是承诺发图");
+  assert.equal(hasStickerPromise("我这就去做个表情包"), true);
+  assert.equal(hasStickerPromise("我这就去弄一张来 你等着"), false, "没提表情就不算表情");
+});
+
+test("自主做表情：小概率、一天一张、隔四小时，不连着跟", () => {
+  const base = { enabled: true, tier: "normal", hasSource: true, day: "2026-12-02" };
+  assert.equal(pickSelfSticker({ ...base, random: () => 0.1 }), true, "概率内就做");
+  assert.equal(pickSelfSticker({ ...base, random: () => 0.9 }), false, "概率外不做");
+  assert.equal(pickSelfSticker({ ...base, hasSource: false, random: () => 0.1 }), false, "她没发图就无从跟");
+  assert.equal(pickSelfSticker({ ...base, tier: "off", random: () => 0.1 }), false, "档位关着不做");
+  assert.equal(pickSelfSticker({ ...base, random: () => 0.1, last: { day: "2026-12-02", count: 1, at: new Date().toISOString() } }), false, "一天一张");
+  assert.equal(pickSelfSticker({ ...base, random: () => 0.1, last: { day: "2026-12-01", count: 1, at: new Date(Date.now() - 3600_000).toISOString() } }), false, "四小时内不连做");
+  assert.equal(pickSelfSticker({ ...base, random: () => 0.1, last: { day: "2026-12-01", count: 1, at: new Date(Date.now() - 5 * 3600_000).toISOString() } }), true, "隔够四小时、又跨天了，就该轮到");
 });

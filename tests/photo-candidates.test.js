@@ -2,7 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import {
+  buildMomentCandidates,
   buildPhotoCandidates,
+  buildProactiveCandidates,
   formatPhotoCandidates,
   hasExplicitPhotoAsk,
   resolvePhotoPick,
@@ -111,4 +113,30 @@ test("标记协议认得候选编号，坏编号一律不算数", () => {
   const old = parseChatImage('话[生图:{"prompt":"一杯咖啡","self":false}]');
   assert.equal(old.status, "valid");
   assert.equal(old.request.prompt, "一杯咖啡");
+});
+
+test("主动候选：聊天里凑不出东西时，用此刻眼前的光景兜底", () => {
+  // 2026-12-02：她不想为了看图而往关键词上靠，主动带图不能靠聊天凑名词。
+  const rows = buildProactiveCandidates({
+    userText: "哈哈哈", assistantText: "", city: "成都市", hasReference: true,
+    now: new Date(2026, 11, 2, 9, 0, 0),
+  });
+  assert.ok(rows.length >= 2, "至少给出窗外和手边两个画面");
+  assert.deepEqual(rows.map((row) => row.id), rows.map((_, index) => index + 1), "编号从 1 连续排");
+  assert.ok(rows.some((row) => /成都/.test(row.title)), "窗外那条用伙伴自己的城市");
+  assert.ok(rows.some((row) => row.title === "桌上那杯刚倒的水"), "早上给早上的手边");
+  // 天气查的是她那边的地点，不能拿来说成 ta 窗外
+  assert.ok(rows.every((row) => !/阴|晴|雨|雪|度/.test(row.prompt)), "不拿她那边的天气描述窗外");
+  assert.ok(rows.every((row) => row.id && row.prompt));
+});
+
+test("主动候选：想你了不拿静物凑，夜里给夜里的手边", () => {
+  const selfOnly = buildProactiveCandidates({
+    userText: "有点想你了", hasReference: false, todayLook: "", selfOnly: true, city: "成都市",
+    now: new Date(2026, 11, 2, 23, 0, 0),
+  });
+  assert.deepEqual(selfOnly, [], "没有穿搭就没有可出镜的人，宁可这一轮不出图");
+  const night = buildMomentCandidates({ city: "成都市", now: new Date(2026, 11, 2, 23, 30, 0), limit: 2 });
+  assert.match(night[1].title, /台灯/);
+  assert.equal(night[1].self, false);
 });

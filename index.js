@@ -552,12 +552,13 @@ import {
   listHostImageProviders,
   mimeOfImageBytes,
 } from "./lib/host-image.js";
-import { normalizeImageTier, chatImagePrompt, parseChatImage, pickPhotoShare, pickPhotoOpportunity, pickReasonPhoto, hasImagePromise, photoSharePrompt, streetViewPhotoPrompt, shouldDegradePhotoShare, photoShareBlockers, imageSceneExclusions, registerDevImageTier, IMAGE_TIERS, GLOBAL_IMAGE_LIMITS } from "./lib/chat-image.js";
+import { normalizeImageTier, chatImagePrompt, parseChatImage, pickPhotoShare, pickPhotoOpportunity, pickPhotoMoment, pickReasonPhoto, pickSelfSticker, hasImagePromise, hasStickerPromise, photoSharePrompt, streetViewPhotoPrompt, shouldDegradePhotoShare, photoShareBlockers, imageSceneExclusions, registerDevImageTier, IMAGE_TIERS, GLOBAL_IMAGE_LIMITS } from "./lib/chat-image.js";
 // 今日穿搭（2026-11-26）：一天一套，跨天作废；只负责状态与提示词，不另开生图通道。
 import { readTodayLook, shouldShareOutfit, outfitPhotoPrompt, outfitConsistencyHint, apparelContextText } from "./lib/outfit.js";
 import { createImageQuota } from "./lib/image-quota.js";
 // 此刻能拍的具体画面（2026-11-27）：发图窗口与候选拍图。
 import {
+  buildMomentCandidates,
   buildPhotoCandidates,
   buildProactiveCandidates,
   formatPhotoCandidates,
@@ -2705,6 +2706,32 @@ export function apply(ctx) {
   }
 
   /**
+   * 她最近发来的那张图（2026-12-02）：做自制表情时拿它当动作参考。
+   *
+   * 只看她自己发的、没撤回的，取最晚一张——她刚说「照着做一个你的」，
+   * 指的就是眼前这张，不用再去猜是哪张。
+   */
+  function latestHerImageSource(agentId) {
+    const messages = store.getThread(agentId).messages;
+    for (let i = messages.length - 1, seen = 0; i >= 0 && seen < 12; i -= 1, seen += 1) {
+      const row = messages[i];
+      if (row?.role !== "user" || row.recalled) continue;
+      if (row.attachment?.id) {
+        const path = attachmentPath(row.attachment.id);
+        if (path && fs.existsSync(path)) {
+          return { id: row.attachment.id, kind: "attachment", path, title: String(row.attachment.description ?? "").slice(0, 80) };
+        }
+      }
+      if (row.kind === "sticker") {
+        const id = (row.bubbles ?? []).map((piece) => stickerIdFromBubble(String(piece))).find(Boolean) ?? "";
+        const path = id ? ownStickerPath(ctx.dataDir, id) : null;
+        if (path) return { id, kind: "conversation-sticker", path, title: "" };
+      }
+    }
+    return null;
+  }
+
+  /**
    * 这张动作参考现在还合不合法。
    *
    * 表情来源：开关撤了、那张图没了、那条话被撤回了，都算作废。
@@ -3493,7 +3520,7 @@ export function apply(ctx) {
    *
    * 返回值跟 prepareChatImage 同形，好让调用方不用改：没有附件，只有一句先发的话。
    */
-  async function commissionPhoto(agentId, request, { caption = "", scene = null, meta = null } = {}) {
+  async function commissionPhoto(agentId, request, { caption = "", scene = null, meta = null, sticker = null } = {}) {
     if (!request) return { attachment: null, fallback: "" };
     // 额度不够就别登记：登记了却拍不成，她那边只会等一张不来的图。
     if (!imageQuota?.available(agentId)) return { attachment: null, fallback: "这会儿先不拍，陪你聊会儿。" };
@@ -3522,6 +3549,13 @@ export function apply(ctx) {
       } : null,
       // 由头与分类：图是随后才送到的，但这条消息当初属于哪一类、是哪一场照片，
       // 得跟着图一起过去，不能因为晚了一步就丢掉。
+      // 自制表情（2026-12-02）：动作参考与她那张图的来路也跟着走，后台照它画。
+      sticker: sticker ? {
+        path: String(sticker.path ?? ""),
+        title: String(sticker.title ?? "").slice(0, 120),
+        sourceAttachmentId: String(sticker.sourceAttachmentId ?? ""),
+        sourceStickerId: String(sticker.sourceStickerId ?? ""),
+      } : null,
       meta: meta && typeof meta === "object" ? {
         proactiveKind: String(meta.proactiveKind ?? ""),
         proactiveExpression: String(meta.proactiveExpression ?? ""),
@@ -3563,12 +3597,20 @@ export function apply(ctx) {
     };
     try {
       const scene = row.scene || null;
+      const stickerScene = row.sticker && row.sticker.path ? row.sticker : null;
       const prepared = await prepareChatImage(agentId, { prompt: row.prompt, self: row.self, outfit: row.outfit }, {
-        purpose: scene?.kind === "street" ? "street"
+        purpose: stickerScene ? "sticker" : scene?.kind === "street" ? "street"
           : scene?.kind === "illustration" ? "illustration"
             : scene?.kind === "outfit" ? "outfit" : "commission",
         street: scene?.kind === "street" ? scene.street : null,
         illustration: scene?.kind === "illustration" ? scene.illustration : null,
+        // 自制表情：动作参考在前、角色参考在后，两张都在才能画（跟后台备稿同一条路）。
+        sticker: stickerScene ? {
+          path: stickerScene.path,
+          title: stickerScene.title ?? "",
+          sourceAttachmentId: stickerScene.sourceAttachmentId ?? "",
+          sourceStickerId: stickerScene.sourceStickerId ?? "",
+        } : null,
         stillCurrent: () => commissionStillValid(row, {
           referenceId: imageReferences.view(agentId)?.currentId ?? "",
           // 全局或伙伴任一档位关掉，这张就不该再拍：档位是她的开关，不是我的。
@@ -3583,13 +3625,30 @@ export function apply(ctx) {
       }
       const promise = hasImagePromise(row.caption);
       const text = commissionCaptionText({ caption: row.caption, hasPromise: promise });
-      const bubbles = [text, "[图片]"].filter(Boolean);
+      // 有配文时，图就是这条消息的附件，不再单独占一个气泡；
+      // 没配文才用 [图片] 占个位（前端按它渲染成图）。
+      // 以前两个都给，界面上就多出一个空空气泡（2026-12-02 实机：拍好了… 下面还挂一条空白）。
+      const bubbles = text ? [text] : ["[图片]"];
       const meta = row.meta || null;
+      // 自制表情送到了（2026-12-02）：它不走“附件图”，走表情气泡——
+      // 记进自己的图库，之后能反复用；不挂附件，免得一条消息里两张图。
+      if (stickerScene && prepared.attachment) {
+        try {
+          writeCollectionMeta(agentId, prepared.attachment.id, {
+            sticker: true, origin: "self-made-sticker", at: new Date().toISOString(), sourceAt: Date.now(),
+            sourceMessageId: "", sourceImageMessageId: "", sourceRole: "assistant",
+          });
+        } catch (error) {
+          diagnostics({ event: "photo.commission.sticker.collect.failed", agentId, id, error: describeError(error) });
+        }
+        bubbles.push(encodeStickerBubble(prepared.attachment.id));
+      }
       const stored = appendPartnerMessage(agentId, {
         role: "assistant",
         text,
         bubbles,
-        attachment: { ...prepared.attachment, description: row.prompt },
+        // 表情当气泡发，不挂附件；普通照片才挂。
+        ...(stickerScene ? {} : { attachment: { ...prepared.attachment, description: row.prompt } }),
         proactive: true,
         form: "word",
         proactiveKind: meta?.proactiveKind || "photo-commission",
@@ -5004,7 +5063,7 @@ export function apply(ctx) {
             day: today,
             period: daybookEntry(snapshot, "")?.period === true,
           });
-          contextText = buildAmbientContextText(snapshot, { periodNote: decision.include });
+          contextText = buildAmbientContextText(snapshot, { periodNote: decision.include, userName: USER_NAME });
           periodNotePending = decision.include;
           const previous = store.getGlobalSettings().proactivePeriodNote;
           if (JSON.stringify(previous ?? null) !== JSON.stringify(decision.state)) {
@@ -5212,8 +5271,14 @@ export function apply(ctx) {
     const pendingShareIds = new Map(pendingShares.map((row) => [row.attachmentId, row.kind]));
     // 存货主动（2026-11-27）：这一轮是专程来送图的，候选放宽、指令提到最前。
     const isStockOutreach = reason?.kind === "stock";
-    const stockPick = selectPendingShareCandidates(pendingShares, { keyword: proactiveKeyword, limit: isStockOutreach ? 4 : 3 });
-    const pendingShareText = formatPendingShareCandidates(stockPick.rows);
+    // 照片主动（2026-12-02）：这一轮先用手头留着的图，没有合适的才现拍。
+    const photoFirst = photoShare?.source === "moment";
+    const stockPick = selectPendingShareCandidates(pendingShares, {
+      keyword: proactiveKeyword,
+      limit: isStockOutreach || photoFirst ? 4 : 3,
+      preferStickers: photoFirst,
+    });
+    const pendingShareText = formatPendingShareCandidates(stockPick.rows, { preferStickers: photoFirst });
     const stockLead = isStockOutreach
       ? [
         "【这一轮就为了一张存货】你手上有几张早先备好的图一直没送出去。这一轮是专程来把其中一张给她看的。",
@@ -5242,6 +5307,7 @@ export function apply(ctx) {
         maskNames: [partnerName, USER_NAME].filter(Boolean),
         // 想你了这类只给能出本人的画面；静物空景跟“想你”配不上。
         selfOnly: photoShare?.selfOnly === true,
+        now,
       })
       : [];
     const photoShareText = streetView
@@ -5271,12 +5337,21 @@ export function apply(ctx) {
     // 之前只靠中段那段“可以考虑发图”，后面还紧跟着一句“不必硬凑”，
     // 模型基本都选了省事的那条（2026-11-27 实机：四次机会一次标记都没写）。
     const photoLead = photoShare
-      ? [
-        "【这一轮你决定给她看点什么】照片机会已经抽中，这一轮可以发一张照片，不是必须。",
-        "照片在后台拍，拍好了会作为另一条消息发到她那儿：你这一轮就开口说话，别假装照片已经到了。",
-        "话里给这张图留个位置：说清你为什么现在想给她看（刚看到什么、正在做什么、忽然想到谁），让图和话是一件事。留不出这个位置，就别发图，只说文字。",
-        "要发图就把标记写出来（挑上面一个编号就写 [生图:{\"pick\":编号}]，或者自己写画面）；定不出来才退回普通文字。",
-      ].join("\n")
+      ? (photoShare.source === "moment"
+        // 照片主动（2026-12-02）：这一轮的由头就是这张图。素材已经让位，
+        // 再不写标记，这条消息就变成空口一句找话。
+        ? [
+          "【这一轮你带着一张图来找她】别的没什么事，你就是想给她看样东西。",
+          "先看你手头留着的那些（下面【你之前留的图】里列着）：有贴得上你此刻想说的、或者贴得上她最近状态的，就发那一张，写 [旧图:{\"id\":\"img_xxx\",\"as\":\"image\"}]；是你自己做的表情就写 as:\"sticker\"，头一回发，可以顺口一句是你自己弄的，像给她看个新鲜东西。",
+          "手头一张都不合适，或者你确实有幅眼前的画面想给她看，才现拍：从下面候选里挑个编号，写 [生图:{\"pick\":编号}]。",
+          "照片在后台拍，别假装已经到了。这一轮最多一张图，旧图和现拍别一起发；真没什么可给的，说一句也就够了。",
+        ].join("\n")
+        : [
+          "【这一轮你决定给她看点什么】照片机会已经抽中，这一轮可以发一张照片，不是必须。",
+          "照片在后台拍，拍好了会作为另一条消息发到她那儿：你这一轮就开口说话，别假装照片已经到了。",
+          "话里给这张图留个位置：说清你为什么现在想给她看（刚看到什么、正在做什么、忽然想到谁），让图和话是一件事。留不出这个位置，就别发图，只说文字。",
+          "要发图就把标记写出来（挑上面一个编号就写 [生图:{\"pick\":编号}]，或者自己写画面）；定不出来才退回普通文字。",
+        ].join("\n"))
       : "";
     const systemPrompt = withNamePlate([photoLead, stockLead, spec.systemPrompt, places, badgeHint, imagePromptText, photoShareTextFull, oldImageText, pendingShareText, pendingStockText].filter(Boolean).join("\n\n"), partnerName);
         const generate = async (prompt, userText, maxTokens, options = {}) => (await generateReply(ctx, {
@@ -6869,6 +6944,29 @@ export function apply(ctx) {
         video = null;
       }
 
+      // 照片主动（2026-12-02）：她要的是「伙伴时不时自己带着图来找我」，不靠她那句话碰上哪个关键词。
+      // 所以这一路不看聊天内容、不靠视频/新闻让位，只给它自己的节奏（一天两次、间隔六小时）。
+      // 抢的是「这一轮拿什么开口」，不是联系频率；到点待办、睡前收尾、醒来回声、已读未回这些一概不碰。
+      // 视频让位那条（photoOpportunity）先跑：它只顺带把这一轮换成照片，没抽中才轮到这一路专程来。
+      const photoMoment = !photoOpportunity && pickPhotoMoment({
+        enabled: photoEnabled,
+        tier: settings.imageTier,
+        hardBlocked: Boolean(todoHere || farewellSend || wakeEcho || followup || gate.exception || videoLoginNotice || publicEvent),
+        recentPhoto: photoRecent3,
+        last: store.getProactiveState(agentId).photoMoment ?? null,
+        now: now.getTime(),
+        day: dayKey(now),
+      });
+      if (photoMoment) {
+        store.setProactiveState(agentId, { photoMoment: { at: new Date(photoMoment.at).toISOString(), day: photoMoment.day, count: photoMoment.used } });
+        // 素材让位：这一轮的由头就是「给你看这个」，不是又一条视频或新闻。
+        if (video) video = null;
+        if (news) news = null;
+        if (seed) seed = null;
+        if (discovery) discovery = null;
+        diagnostics({ event: "proactive.photo.moment", agentId, tier: settings.imageTier, used: photoMoment.used });
+      }
+
       // 关系式由头（2026-10-12）：长期兴趣之外，再给「没事也想找她」留几条路。
       // 只在这一轮已经过了门、且没有更高优先级的由头时才挑：
       //   · 到点待办、醒来回声、已读未回跟进、睡前收尾、夜间例外——一个都不动
@@ -6892,6 +6990,7 @@ export function apply(ctx) {
       // 发存货不耗生图额度（挂的是早就备好的图），所以这里不查额度。
       const stockPhotoCount = store.getPendingShares(agentId).filter((row) => row.kind === "photo").length;
       const stockOutreach = Boolean(reasonEligible)
+        && !photoMoment
         && shouldStockOutreach({
           photos: stockPhotoCount,
           lastAt: store.getProactiveState(agentId).stockOutreach?.at ?? null,
@@ -6946,7 +7045,8 @@ export function apply(ctx) {
       }
 
       // 手上没有待办、醒来回声、等回音或兴趣素材时，晨间首条才按档位抽签决定要不要打招呼。
-      const greetingOnly = morningFirst
+      // 照片主动已经到点时不走纯招呼：那一轮本来就是来给她看东西的。
+      const greetingOnly = !photoMoment && morningFirst
         && !todoHere
         && !wakeEcho
         && !followup
@@ -6965,7 +7065,7 @@ export function apply(ctx) {
       // 依据看照片专用那份 photoContext：ta 中间主动说过几句，不该把最近那轮面对面聊天抹掉。
       // photoRecent3 / photoSceneUsed / photoEnabled / photoOpportunity 都在上面算过（优先机会要用）。
       // 存货主动这一轮专程发旧图：不要再抽一张新拍的，两个会抢同一个消息位。
-      const photoBlocked = !reasonEligible || greetingOnly || Boolean(seed || discovery) || stockOutreach;
+      const photoBlocked = photoMoment ? false : (!reasonEligible || greetingOnly || Boolean(seed || discovery) || stockOutreach);
       // 由头照片（2026-11-23）：由头先站住，照片只是这轮的表达方式。
       // 以前照片只认最近那轮面对面聊天，没聊过的日子一张都发不出来；这里只补“由头在、聊天依据不在”这一种。
       // 落点、间隔、日上限、静默时段、额度全在别处；带图后最近三句也算近期发过，不会连着刷。
@@ -7004,14 +7104,17 @@ export function apply(ctx) {
           sceneUsed: photoSceneUsed,
         }),
       ];
-      const photoSceneKey = photoContext?.at ?? (reasonPhoto ? `reason:${reasonForSend?.kind ?? ""}` : null);
-      let photoShare = (photoOpportunity || reasonPhoto || pickPhotoShare({
+      // 照片主动这一轮的场景钥匙自带时间戳：不拿面对面那轮聊天当依据，也不跟它撞车。
+      const photoSceneKey = photoMoment
+        ? `moment:${new Date(photoMoment.at).toISOString()}`
+        : (photoContext?.at ?? (reasonPhoto ? `reason:${reasonForSend?.kind ?? ""}` : null));
+      let photoShare = (photoMoment || photoOpportunity || reasonPhoto || pickPhotoShare({
         enabled: photoEnabled,
         tier: settings.imageTier,
         hasContext: Boolean(photoContext),
         blocked: photoBlocked,
         recentPhoto: photoRecent3 || photoSceneUsed,
-      })) && !photoBlocked && photoSceneKey ? { key: photoSceneKey, source: "scene" } : null;
+      })) && !photoBlocked && photoSceneKey ? { key: photoSceneKey, source: photoMoment ? "moment" : "scene" } : null;
       // 「想你了」这类由头只配得上她本人出镜的画面：静物空景替不了人（2026-11-28）。
       // 没有参考照就出不了本人，这一轮干脆不发图，别让一句想你了后面跟着一瓶花。
       const onlySelfPhoto = reasonForSend?.kind === "affection";
@@ -8844,7 +8947,8 @@ export function apply(ctx) {
     // 自己的那份排在前面：同一件事只说一遍——拾光记那段里重复的节日/天气行就摘掉。
     let mergedDaybook = daybookText;
     if (ownFestival) mergedDaybook = mergedDaybook.replace(/^今天是：.*$/m, "");
-    if (ownWeather?.line) mergedDaybook = mergedDaybook.replace(/^窗外：.*$/m, "");
+    // 拾光记那份可能还是旧的「窗外：」，新写法是「她那边的窗外：」——两种都得能摘掉。
+    if (ownWeather?.line) mergedDaybook = mergedDaybook.replace(/^(?:.*那边的)?窗外：.*$/m, "");
     mergedDaybook = mergedDaybook.replace(/\n{3,}/g, "\n\n").trim();
     // 节日那一段优先；没有节日才轮到节气；两个都空才用拾光记自己那份。
     daybookText = [ownDayText, mergedDaybook, ownFestivalText || ownSolarTermText || festivalText].filter(Boolean).join("\n\n");
@@ -8963,8 +9067,10 @@ export function apply(ctx) {
     const partnerImageTier = store.getPartnerSettings(agentId).imageTier;
     const lastAssistantText = String([...threadMessages].reverse()
       .find((row) => row?.role === "assistant" && !row.recalled)?.text ?? "");
+    // 2026-12-02：「刚发过图」要只看伙伴自己发的。她发图（截图、OC图）也算进来时，
+    // 最近四条里有她一张，窗口就一直关着 —— 她越发图，伙伴越发不出图。
     const recentPhotoSent = [...threadMessages].reverse().slice(0, 4)
-      .some((row) => row?.attachment?.id && !row.recalled);
+      .some((row) => row?.role === "assistant" && row?.attachment?.id && !row.recalled);
     const photoWindowOpen = shouldOfferPhotoWindow({
       enabled: imageEnabled,
       userText: String(latestUser?.text ?? ""),
@@ -9001,6 +9107,19 @@ export function apply(ctx) {
     }).map(({ row }) => row));
     const chatPendingPick = selectPendingShareCandidates(chatPendingShares.filter((row) => matchedShares.has(row)), { keyword: oldImageKeyword, limit: 2 });
     const chatPendingText = formatPendingShareCandidates(chatPendingPick.rows);
+    // 手里的图先用（2026-12-02）：她定的路线是「手头有合适的就发它，
+    // 聊到具体画面但手头没有，才现场生一张」。这里只把优先级说清，不替它选。
+    const imageFirstText = chatPendingPick.rows.length
+      ? "【手里的先用】下面【你之前留的图】里有贴得上这轮的：本来想发图就发那张，不用为了现拍把手里的放下；手头都不合适，才按上面说的现拍一张。一轮最多一张。"
+      : "";
+    // 做表情这件事（2026-12-02）：她连着要两回早安表情包，它两次都答应了、两次都没做到，
+    // 第二次还变成乱拍一张窗外。现在手里只有外貌参考、没有动作参考，真做不出来，
+    // 就别拿一句「我记到了」换她再等一回。
+    const askingStickerNow = [...threadMessages].slice(-8)
+      .some((row) => row?.role === "user" && /表情(?:包)?/u.test(String(row?.text ?? "")));
+    const stickerLimitText = askingStickerNow
+      ? "【做表情这件事】你这会儿做不出一张新的自制表情（手上只有自己的外貌参考，缺一张动作参考）。别答应「我去做一张」，也别拿一张随手拍的照片顶上去交差；直接说清楚这一轮弄不了，或者问她要不要先用你现成的那几张。"
+      : "";
     // 轮换：这一轮露过面的挪到队尾，下次就轮到别的。不另存时间戳，顺序就是账。
     if (chatPendingPick.rows.length) {
       const pickedIds = new Set(chatPendingPick.rows.map((row) => row.id));
@@ -9224,7 +9343,7 @@ export function apply(ctx) {
         if (!seesImages) await describeImagesForDegradedModel(agentId, messages, signal);
         try {
           const out = await generateReply(ctx, {
-            systemPrompt: [system, lifePlacesPrompt({ ...store.getGlobalSettings(), lifeCity: effectiveCityFor(agentId).city }), imagePromptText, focusText, feedbackPrompt].filter(Boolean).join('\n\n'),
+            systemPrompt: [system, lifePlacesPrompt({ ...store.getGlobalSettings(), lifeCity: effectiveCityFor(agentId).city }), imagePromptText, imageFirstText, stickerLimitText, focusText, feedbackPrompt].filter(Boolean).join('\n\n'),
             messages: seesImages ? messagesWithBody : attachNativeImage(messages, agentId, { withBody: false }),
             diagnostics,
             // 图组/已有玩法留足标记空间；普通文字沿用原预算，不另开学习请求。
@@ -9389,12 +9508,77 @@ export function apply(ctx) {
     }
     // 生图不在这一轮等：登记成委托，图转到后台去拍，拍好了再单独发一条。
     // 这一轮只回话，所以这条消息不会因为一张图干等一两分钟。
-    const preparedImage = photoRequest
-      ? await commissionPhoto(agentId, photoRequest, { caption: cleanedText })
-      : await prepareChatImage(agentId, null, {
-        purpose: "chat",
-        signal, stillCurrent: () => (!isCurrent || isCurrent()) && targetStillLive() && !superseded()?.superseded,
+    // 说了就要做（2026-12-02）：它答应“我这就去弄一张”，却一个标记都没写，
+    // 那一句就成了空头。这里替它把这一张拍掉，图随后自己送到；
+    // 表情那种要动作参考的另算，不往照片上硬抛。
+    // 上下文在说表情（表情包）时，不拿照片顶上去（2026-12-02 实机：
+    // 她连着要两回表情包，它答应一句「我去拍一张」，这边就替它拍了两张窗外，全不对题）。
+    // 看的是她最近说过的话：要表情就是表情，不能拿一张照片交差。
+    // 自制表情（2026-12-02）：她发了图、又说「照着做一个你的」，就当场做一张。
+    // 以前这条路压根没接，它只能回一句「我记到了」，或者拿一张照片乱顶。
+    // 先于“承诺捕获”判定：这一轮本来就是要表情，不能先被当成拍照片。
+    const herRecentAsks = [...threadMessages].slice(-8)
+      .filter((row) => row?.role === "user")
+      .map((row) => String(row?.text ?? "")).join("\n");
+    const wantsSelfSticker = /(?:做|弄|画|整|搞)[^。！？\n]{0,8}(?:一个|一张)[^。！？\n]{0,8}(?:你自己|你的)|(?:参考|照|按)[^。！？\n]{0,6}(?:这个|这张)[^。！？\n]{0,10}(?:做|弄|画)/u.test(herRecentAsks);
+    const askingSticker = [...windowed].slice(-8)
+      .some((row) => row?.role === "user" && /表情(?:包)?/u.test(String(row?.text ?? "")));
+    if (!photoRequest && imageEnabled && !askingSticker && !wantsSelfSticker && hasImagePromise(cleanedText) && !hasStickerPromise(cleanedText)) {
+      const shot = photoCandidates[0]
+        ?? buildMomentCandidates({
+          city: effectiveCityFor(agentId)?.city ?? "",
+          now: new Date(),
+          limit: 1,
+          hasReference: hasImageReference,
+          todayLook: todayLookOf(agentId)?.look ?? "",
+        })[0] ?? null;
+      if (shot) {
+        photoRequest = { prompt: shot.prompt, self: Boolean(shot.self), ...(shot.outfit ? { outfit: shot.outfit } : {}) };
+        diagnostics({ event: "chat.image.promise.captured", agentId, self: Boolean(shot.self) });
+      }
+    }
+    // 自制表情（2026-12-02）：她发了图、又说「照着做一个你的」，当场做一张。
+    // 以前这条路压根没接，它只能回一句「我记到了」，或者拿一张照片乱顶。
+    // 动作参考用她最近发的那张，角色参考用它的参考照，两张都在才画。
+    // 自主那一档（2026-12-02）：她发了个好玩的，它自己也想弄一个，不用她开口。
+    // 小概率、一天一张、隔四小时，不连着跟。
+    const herLatestTurn = [...threadMessages].reverse().find((row) => row?.role === "user" && !row.recalled) ?? null;
+    const herPicture = Boolean(herLatestTurn && (herLatestTurn.attachment?.id || herLatestTurn.kind === "sticker"));
+    const herPictureFun = Boolean(herLatestTurn)
+      && (herLatestTurn.kind === "sticker" || /表情|贴纸|梗|可爱|贴图/u.test(String(herLatestTurn.attachment?.description ?? "")));
+    const recentSelfSticker = [...threadMessages].reverse().slice(0, 6)
+      .some((row) => row?.role === "assistant" && (row?.attachment?.source?.kind === "self-made-sticker" || row?.attachment?.title === "伙伴自制表情"));
+    const selfStickerDue = !photoRequest && !wantsSelfSticker && imageEnabled && herPicture && herPictureFun && !recentSelfSticker
+      && pickSelfSticker({
+        enabled: true,
+        tier: store.getPartnerSettings(agentId).imageTier,
+        hasSource: true,
+        recent: false,
+        last: store.getProactiveState(agentId).selfSticker ?? null,
+        now: Date.now(),
+        day: dayKey(new Date()),
       });
+    const stickerRequest = (wantsSelfSticker || selfStickerDue)
+      ? latestHerImageSource(agentId)
+      : null;
+    if (stickerRequest) {
+      if (selfStickerDue && !wantsSelfSticker) {
+        const prev = store.getProactiveState(agentId).selfSticker ?? null;
+        const sameDay = String(prev?.day ?? "") === dayKey(new Date());
+        store.setProactiveState(agentId, { selfSticker: { at: new Date().toISOString(), day: dayKey(new Date()), count: (sameDay ? Number(prev?.count) || 0 : 0) + 1 } });
+        diagnostics({ event: "chat.sticker.self", agentId, sourceKind: stickerRequest.kind });
+      } else {
+        diagnostics({ event: "chat.sticker.requested", agentId, sourceKind: stickerRequest.kind });
+      }
+    }
+    const preparedImage = stickerRequest
+      ? await commissionPhoto(agentId, { prompt: stickerDraftPrompt(), self: true }, { caption: cleanedText, sticker: stickerRequest })
+      : photoRequest
+        ? await commissionPhoto(agentId, photoRequest, { caption: cleanedText })
+        : await prepareChatImage(agentId, null, {
+          purpose: "chat",
+          signal, stillCurrent: () => (!isCurrent || isCurrent()) && targetStillLive() && !superseded()?.superseded,
+        });
     if (preparedImage.stale) return { ok: false, reason: "stale", generationMs: Date.now() - startedAt };
     if (preparedImage.fallback) cleanedText = preparedImage.fallback;
     const replyText = marker.keyword && !preparedImage.fallback
@@ -10617,7 +10801,7 @@ export function apply(ctx) {
 
     const [partners, persona] = await Promise.all([
       listPartners(),
-      loadPersona(ctx, { agentsRoot, agentId, budget: ANALYZE_BUDGET, extra: ANALYZE_EXTRA_FILES }),
+      loadPersona(ctx, { agentsRoot, agentId, budget: ANALYZE_BUDGET, extra: ANALYZE_EXTRA_FILES, chatMemory: false }),
     ]);
     const partner = partners.find((row) => row.id === agentId) ?? { id: agentId, name: agentId };
     const material = renderAnalyzeMaterial(persona);
@@ -10754,7 +10938,7 @@ export function apply(ctx) {
       listPartners(),
       store.localPartner(agentId)
         ? getPersona(agentId)
-        : loadPersona(ctx, { agentsRoot, agentId, budget: ANALYZE_BUDGET, extra: ANALYZE_EXTRA_FILES }),
+        : loadPersona(ctx, { agentsRoot, agentId, budget: ANALYZE_BUDGET, extra: ANALYZE_EXTRA_FILES, chatMemory: false }),
     ]);
     const partner = partners.find((row) => row.id === agentId) ?? { id: agentId, name: agentId };
     // 素材分两块：伙伴自己写的（记忆、经验）＋ 跟这个人真正说过的话。

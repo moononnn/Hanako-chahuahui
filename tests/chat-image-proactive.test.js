@@ -2,6 +2,7 @@ import fs from "node:fs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { bootChahuahui, reopenThread } from "./helpers/app-harness.js";
+import { dateKey } from "../lib/clock.js";
 const HAS_DEV_ROUTE = /const DEV_TOOLS = true;/.test(fs.readFileSync(new URL("../index.js", import.meta.url), "utf8"));
 const OPTIONS = { skip: HAS_DEV_ROUTE ? false : "正式包不含手动主动巡检路由" };
 const AGENT = "nova", HOUR = 3600_000;
@@ -17,7 +18,9 @@ async function boot(t, { enabled = true, answer = PHOTO } = {}) {
     store.setPartnerSettings(AGENT, { proactiveEnabled: true, tier: "often", imageTier: enabled ? "normal" : "off", model: { provider: "test-provider", model: "test-model" }, hobbySeedTryAt: time(0), sleep: { shape: 2, start: clock(far.getHours()), hours: 7, nap: { start: clock(far.getHours() + 1), minutes: 20 } }, voice: { enabled: false } });
     const knowing = store.getKnowing(AGENT);
     store.saveKnowing(AGENT, { ...knowing, personality: { surface: { tags: ["俏皮"], signals: [] }, inner: { tags: [], signals: [] } }, relationship: { ...knowing.relationship, familiarity: { ...knowing.relationship.familiarity, turns: 120, activeDays: 50 }, intimacy: { ...knowing.relationship.intimacy, score: 18 } }, worldInterests: [{ id: "wi_craft", name: "手作", domains: ["手作"], sources: ["B站"], createdAt: time(0), updatedAt: time(0) }] });
-    store.setProactiveState(AGENT, { nextDueAt: time(-HOUR), lastSentAt: time(-HOUR), interestLearning: { curiosity: { startedAt: time(0), thresholdMs: 7 * 24 * HOUR } }, topicSeeds: { lastGrowAt: time(0), seeds: [] }, newsBook: { lastFetchAt: time(0), lastDomainId: "", items: [], history: [] } });
+    store.setProactiveState(AGENT, { nextDueAt: time(-HOUR), lastSentAt: time(-HOUR), interestLearning: { curiosity: { startedAt: time(0), thresholdMs: 7 * 24 * HOUR } }, topicSeeds: { lastGrowAt: time(0), seeds: [] }, newsBook: { lastFetchAt: time(0), lastDomainId: "", items: [], history: [] },
+      // 照片主动（2026-12-02）默认按今天已用满摆：这个文件只验“聊天语境转照片”那一路。
+      photoMoment: { at: time(0), day: dateKey(new Date()), count: 2 } });
     store.appendMessage(AGENT, { role: "user", text: "今天想喝热咖啡", at: time(-2 * HOUR) });
     store.appendMessage(AGENT, { role: "assistant", text: "我一会儿也去冲一杯", at: time(-2 * HOUR + 1000) });
     const request = ctx.bus.request;
