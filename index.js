@@ -5133,9 +5133,9 @@ export function apply(ctx) {
    */
   function stickerErrandPrompt() {
     return [
-      "【这一轮你把答应她的那张表情包做出来】你之前说过要给她做一版自己的表情，现在手上有她那张当动作参考。",
-      "按她那张的神态与动作，从下面候选里挑一个编号，写 [生图:{\"pick\":编号}]。",
-      "表情在后台做，做好了会作为表情发到她那儿：这一轮别假装已经做好了。",
+      "【这一轮你在弄答应她的那张表情包】你之前说过要给她做一版自己的表情，手上她那张就是照子。",
+      "图已经在后台做了，你**不用写任何图标记**，也不用挑画面：就照你平时说话那样对她提一句你在弄这张就行。",
+      "别假装已经做好，也别又把这事推给「等腾出手」。",
     ].join("\n");
   }
 
@@ -5497,8 +5497,8 @@ export function apply(ctx) {
         // 欠她的那张表情包（2026-12-02）：这一轮就是来交这件东西的。
         ? [
           "【这一轮你就是来交那张表情包的】别的事都可以放一放。",
-          "按她那张的神态与动作，从下面候选里挑一个编号，写 [生图:{\"pick\":编号}]。",
-          "表情在后台做，做好了会作为表情发到她那儿；这一轮别假装已经做好了。",
+          "图已经在后台做了，这一轮不用写图标记、不用挑画面；就提一句你在弄这张。",
+          "别假装已经做好。",
         ].join("\n")
         : photoShare.source === "moment"
         // 照片主动（2026-12-02）：这一轮的由头就是这张图。素材已经让位，
@@ -5682,7 +5682,26 @@ export function apply(ctx) {
     // 她这一轮先开口（正文里不出现“给你看看”这类空头承诺），照片在后台拍，
     // 拍好了随后作为另一条消息送到。
     let commissioned = null;
-    if (photoRequest) {
+    if (stickerErrandSource) {
+      // 欠她那张表情包不靠模型想起来写标记：她点的这张，系统直接开工，模型只管配那句话。
+      // 实机（2026-12-02 12:59）：主动那轮已抽中欠条，模型却只回了「我这张表情还没弄出来」，一张图都没做。
+      commissioned = await commissionPhoto(agentId, { prompt: stickerDraftPrompt(), self: true }, {
+        caption: String(text ?? "").trim(),
+        sticker: stickerErrandSource,
+        meta: {
+          proactiveKind: kind,
+          proactiveExpression: "",
+          photoScene: { key: photoShare?.key ?? "", source: "sticker-errand" },
+          stickerErrandAt: String(photoShare?.errandAt ?? ""),
+        },
+      });
+      if (commissioned?.commission) {
+        const prev = store.getProactiveState(agentId).selfSticker ?? null;
+        const sameDay = String(prev?.day ?? "") === dayKey(now);
+        store.setProactiveState(agentId, { selfSticker: { at: new Date().toISOString(), day: dayKey(now), count: (sameDay ? Number(prev?.count) || 0 : 0) + 1 } });
+        diagnostics({ event: "proactive.sticker.errand.commissioned", agentId });
+      }
+    } else if (photoRequest) {
       const photoScene = streetView
         ? { kind: "street", street: { city: streetView.city, lifeCityCode: streetView.lifeCityCode, referenceId: photoReferenceId, path: streetView.path, scene: streetView.scene } }
         : cityIllustration ? { kind: "illustration", illustration: cityIllustration }
@@ -5693,14 +5712,11 @@ export function apply(ctx) {
         caption: String(text ?? "").trim(),
         // 系统定好的画面（真实街景自拍、城市插画、今日穿搭）原样带过去，后台照它重建。
         scene: photoScene,
-        // 欠她的那张表情包：动作参考跟着走，后台两张参考一起画。
-        sticker: stickerErrandSource,
         // 由头与分类跟着图一起过去：图是随后才送到，但这条当初属于哪一类不能丢。
         meta: {
           proactiveKind: kind,
           proactiveExpression: photoShare ? "photo" : "",
-          photoScene: stickerErrandSource ? { key: photoShare?.key ?? "", source: "sticker-errand" }
-            : streetView ? { key: photoShare?.key ?? "", source: "street", city: streetView.city }
+          photoScene: streetView ? { key: photoShare?.key ?? "", source: "street", city: streetView.city }
             : cityIllustration ? { key: photoShare?.key ?? "", source: "city-illustration", city: cityIllustration.city }
               : photoShare ?? null,
           streetView: streetView ? {
@@ -5709,17 +5725,8 @@ export function apply(ctx) {
             licenseUrl: streetView.scene?.licenseUrl ?? "", descriptionUrl: streetView.scene?.descriptionUrl ?? "",
           } : null,
           cityIllustration: cityIllustration ? { city: cityIllustration.city, title: cityIllustration.title, url: cityIllustration.url, label: "城市插画" } : null,
-          // 账上那张欠条跟这单绑在一起：真送到她手上才算还完。
-          stickerErrandAt: stickerErrandSource ? String(photoShare?.errandAt ?? "") : "",
         },
       });
-      // 自制表情的日账（一天几张、隔多久）跟聊天里当场做共用一个本子。
-      if (stickerErrandSource && commissioned?.commission) {
-        const prev = store.getProactiveState(agentId).selfSticker ?? null;
-        const sameDay = String(prev?.day ?? "") === dayKey(now);
-        store.setProactiveState(agentId, { selfSticker: { at: new Date().toISOString(), day: dayKey(now), count: (sameDay ? Number(prev?.count) || 0 : 0) + 1 } });
-        diagnostics({ event: "proactive.sticker.errand.commissioned", agentId });
-      }
     }
     const commissionedText = commissioned?.commission
       ? commissionOpeningText({ caption: String(text ?? "").trim(), hasPromise: hasImagePromise(text) })

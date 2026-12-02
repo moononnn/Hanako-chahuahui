@@ -109,7 +109,9 @@ async function waitFor(fn, what, deadlineMs = 8000) {
 }
 
 test("她说过「给自己做一个」：下一轮主动就带着她那张当动作参考去画", OPTIONS, async (t) => {
-  const app = await boot(t, { answer: PHOTO_SELF });
+  // 模型这轮只说话、不写任何图标记：实机 12:59 就是这样，一张图都没做出去。
+  // 她点的这张不该靠模型想起来写标记，系统要自己开工。
+  const app = await boot(t, { answer: "我这就去弄，弄好了给你看。" });
   await app.tick(0.99);
   const rows = app.diagnostics();
   assert.ok(rows.some((row) => row.event === "proactive.sticker.errand.ready"), JSON.stringify(rows.slice(-8)));
