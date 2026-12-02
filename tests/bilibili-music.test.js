@@ -11,6 +11,7 @@ import {
   videoToTracks,
   biliVideoToTracks,
   resolveBiliAudioUrl,
+  durationToMs,
 } from "../lib/bilibili-music.js";
 import { createMusicLists, normalizeTrack } from "../lib/music-lists.js";
 
@@ -206,6 +207,16 @@ test("取播放地址：没有音轨、非 https、接口拒绝，都如实说�
   const counter = async () => { called += 1; return { ok: false, status: 404 }; };
   assert.equal((await resolveBiliAudioUrl(counter, { bvid: "坏号", cid: 1 })).ok, false);
   assert.equal(called, 0);
+});
+
+test("时长两种写法都要接：搜索给「3:56」，别处给数字", () => {
+  // 2026-12-02 实机：搜索那一支直接把 "3:56" 丢给 Number，时长全是 0，
+  // 界面上那一行就只剩播放量，看不出歌有多长。
+  assert.equal(durationToMs("3:56"), 236_000);
+  assert.equal(durationToMs("1:02:03"), 3_723_000);
+  assert.equal(durationToMs(245), 245_000);
+  assert.equal(durationToMs(""), 0);
+  assert.equal(durationToMs("乱写的"), 0);
 });
 
 test("videoToTracks 对残缺的 meta 不给半截结果", () => {

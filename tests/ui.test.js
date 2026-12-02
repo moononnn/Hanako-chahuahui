@@ -2767,12 +2767,35 @@ test("去 B 站看：不用箭头，用小电视机；分 P 的链接要带 p（
   assert.match(panel, /function biliVideoUrlOf\(track\)/);
   assert.match(panel, /page > 1 \? `\?p=\$\{page\}` : ""/);
   // 走宿主那条能力，没有宿主才退到普通链接
-  assert.match(panel, /await hana\.external\.open\(url\)/);
-  assert.match(panel, /if \(result && result\.ok === false\) throw new Error/);
+  assert.match(panel, /opened = !\(result && result\.ok === false\)/);
 
   // 歌单里那条「B站」标签本身就是入口，不新增占位
   assert.match(panel, /const tag = document\.createElement\("button"\);[\s\S]{0,120}tag\.className = "music-src-tag"/);
   assert.match(panel, /tag\.title = "在 B 站打开这个视频"/);
   // B 站搜索结果行：图标按钮挂在行尾
   assert.match(panel, /open\.className = "music-row-open";[\s\S]{0,80}open\.innerHTML = BILI_OPEN_ICON/);
+});
+
+test("api 调用不许塞第五个参数（那个坑把三个按钮一起弄哑）", () => {
+  // 2026-12-02 实机：写成了 api("POST", url, body, null, { timeoutMs })，
+  // 而签名是 (method, sub, body, { timeoutMs }) —— 第四个 null 解构当场抛
+  // TypeError，播放、加入歌单、去 B 站三个按钮全哑，提示只闪三秒没人看得见。
+  assert.match(panel, /async function api\(method, sub, body, \{ timeoutMs = 30000 \} = \{\}\)/);
+  assert.match(panel, /const data = await api\("POST", "music\/bili\/tracks", \{ bvid, page \}, \{ timeoutMs: 35000 \}\);/);
+  assert.doesNotMatch(panel, /api\("POST"[^\n]{0,200}?,\s*null\s*,/, "POST 不要给 api 塞第五个参数");
+});
+
+test("打开原视频要一层一层退，不许点了跟没点一样", () => {
+  assert.match(panel, /opened = !\(result && result\.ok === false\)/);
+  assert.match(panel, /const win = window\.open\(url, "_blank", "noopener"\)/);
+  assert.match(panel, /await writeClipboard\(url\)/, "两层都不行就把地址给她");
+  assert.match(panel, /setStatus\(`没打开，地址已复制：\$\{url\}`\)/);
+});
+
+test("副行不进滚动结构：套一层包裹会让父级的省略号失效", () => {
+  // 2026-12-02 实机：副行也包了 music-run，于是 text-overflow: ellipsis 不生效，
+  // 字直接硬裁，末尾连省略号都没有。
+  assert.doesNotMatch(panel, /marqueeLine\("music-row-sub"/);
+  assert.match(panel, /const sub = document\.createElement\("div"\);\s*\n\s*sub\.className = "music-row-sub";/);
+  assert.doesNotMatch(panel, /querySelectorAll\("\.music-row-title, \.music-row-sub/);
 });

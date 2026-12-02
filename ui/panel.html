@@ -2058,17 +2058,25 @@
      */
     async function openBiliVideo(url) {
       if (!url) { setStatus("这条没有原视频地址"); return; }
+      // 宿主那条能力有可能没被授权，也可能在开发环境里根本不存在。
+      // 一层不行就往下一层退，不能点了跟没点一样。
+      let opened = false;
       try {
         if (typeof hana !== "undefined" && hana?.external?.open) {
           const result = await hana.external.open(url);
-          if (result && result.ok === false) throw new Error(result.error || "宿主没放行");
-          return;
+          opened = !(result && result.ok === false);
         }
-      } catch (error) {
-        setStatus(`没打开：${error.message}`);
-        return;
+      } catch {
+        opened = false;
       }
-      window.open(url, "_blank", "noopener");
+      if (opened) return;
+      try {
+        const win = window.open(url, "_blank", "noopener");
+        if (win) return;
+      } catch { /* 接着往下退 */ }
+      // 两层都不行：至少把地址给她，不要让她在一堆字里找链接。
+      try { await writeClipboard(url); } catch { /* 剪贴板也写不进去就只能把地址摆出来 */ }
+      setStatus(`没打开，地址已复制：${url}`);
     }
 
     function armMarquees(root) {
@@ -2076,10 +2084,10 @@
       const boxes = [];
       // 传进来的可能就是这个盒子本身（播放器那两行），querySelectorAll 只找后代，会漏掉它
       if (typeof root.matches === "function"
-        && root.matches(".music-row-title, .music-row-sub, .music-stage-title, .music-stage-sub")) {
+        && root.matches(".music-row-title, .music-stage-title, .music-stage-sub")) {
         boxes.push(root);
       }
-      boxes.push(...root.querySelectorAll(".music-row-title, .music-row-sub, .music-stage-title, .music-stage-sub"));
+      boxes.push(...root.querySelectorAll(".music-row-title, .music-stage-title, .music-stage-sub"));
       for (const box of boxes) {
         const run = box.querySelector(".music-run");
         const first = run?.firstElementChild;
@@ -2147,13 +2155,14 @@
           }
           titleLine.appendChild(tag);
         }
-        const sub = marqueeLine("music-row-sub", [track.artists, track.album].filter(Boolean).join(" · "));
+        // 副行不进滚动结构：套一层 inline 包裹后父级的省略号会失效，
+        // 它本来也短，该省略就省。
+        const sub = document.createElement("div");
+        sub.className = "music-row-sub";
+        sub.textContent = [track.artists, track.album].filter(Boolean).join(" · ");
         // 正在放的那一条一直慢滚，其他静止（她选的方案 A）。
         const playing = Boolean(musicTrack && musicTrack.id === track.id);
-        if (playing) {
-          title.dataset.playing = "1";
-          sub.dataset.playing = "1";
-        }
+        if (playing) title.dataset.playing = "1";
         main.append(titleLine, sub);
         // 点整行 = 现在听这首（从它往后排），跟行尾那个 ▶ 同一件事。
         main.onclick = () => playFromList(list.id, track);
@@ -2237,7 +2246,9 @@
           const main = document.createElement("div");
           main.className = "music-row-main";
           const title = marqueeLine("music-row-title", song.title);
-          const sub = marqueeLine("music-row-sub", [song.artists, song.album].filter(Boolean).join(" · "));
+          const sub = document.createElement("div");
+          sub.className = "music-row-sub";
+          sub.textContent = [song.artists, song.album].filter(Boolean).join(" · ");
           main.append(title, sub);
           // 搜到一首想听的：点整行就直接放，不必先进歌单再绕一圈。
           main.onclick = () => playOneTrack(song);
@@ -2312,7 +2323,7 @@
      * 这边拿到几条就是几条，不自己按标题猜。
      */
     async function expandBiliVideo(bvid, page = 1) {
-      const data = await api("POST", "music/bili/tracks", { bvid, page }, null, { timeoutMs: 35000 });
+      const data = await api("POST", "music/bili/tracks", { bvid, page }, { timeoutMs: 35000 });
       const tracks = Array.isArray(data?.tracks) ? data.tracks : [];
       if (!tracks.length) throw new Error("这个视频里没有能放的音轨");
       return tracks;
@@ -2341,7 +2352,9 @@
           const main = document.createElement("div");
           main.className = "music-row-main";
           const title = marqueeLine("music-row-title", row.title);
-          const sub = marqueeLine("music-row-sub", biliMetaLine(row));
+          const sub = document.createElement("div");
+          sub.className = "music-row-sub";
+          sub.textContent = biliMetaLine(row);
           main.append(title, sub);
 
           const act = document.createElement("div");
