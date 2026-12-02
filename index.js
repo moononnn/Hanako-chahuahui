@@ -31,10 +31,10 @@ import {
 import { hasPalette, isPaletteDone, normalizePalette, paletteToText } from "./lib/palette.js";
 import { createAvatarReader, looksLikeImage, toBytes } from "./lib/avatar.js";
 import { registerTavernImportService, renderImportedPersona } from "./lib/character-import.js";
-import { buildSystemPrompt, buildTeaseText, identityBlock, PAGE_TOOL_TEXT, pickVoiceSamples, replyChoiceBlock, searchToolText, shouldQuietClose, threadToMessages, voiceSamplesBlock, VOICE_REQUEST_TEXT } from "./lib/prompt.js";
+import { buildSystemPrompt, buildTeaseText, identityBlock, PAGE_TOOL_TEXT, pickVoiceSamples, replyChoiceBlock, searchToolText, shouldQuietClose, threadToMessages, voiceSamplesBlock, RELATION_RESET_TEXT, VOICE_REQUEST_TEXT } from "./lib/prompt.js";
 import { selectMemesForAgent, markMemeUsed, formatMemePrompt } from "./lib/meme-pool.js";
 // 口吻漂移守卫（2026-11-30）：每轮生成前算一次，只读本地文本，不调模型。
-import { detectVoiceDrift } from "./lib/voice-drift.js";
+import { detectRelationDefense, detectVoiceDrift } from "./lib/voice-drift.js";
 import { buildAmbientContextText, buildDaybookText, buildFestivalResponseText, daybookAvailable, daybookEntry, daybookHash, daybookQueryTopics, periodNoteDecision, previousAssistantBeforeUser, readDaybook, readDaybookVerbose, shouldUseDaybook } from "./lib/daybook.js";
 // 茶话会自己的一天（2026-10-31）：天气与节日不借拾光记，自己查自己记。
 import {
@@ -9034,6 +9034,12 @@ export function apply(ctx) {
     if (voiceDrift.drifted) {
       diagnostics({ event: "voice.drift", agentId, inject: voiceDrift.inject, signals: voiceDrift.signals });
     }
+    // 关系自辩/算账（2026-12-02）：另一条独立信号，跟口吻漂移无关。
+    // 只看 ta 自己近期说的话，不看她这句说了什么；命中两次以上才算，节奏跟口吻守卫一致。
+    const relationDefense = detectRelationDefense(threadMessages);
+    if (relationDefense.detected) {
+      diagnostics({ event: "voice.relation", agentId, inject: relationDefense.inject, count: relationDefense.count });
+    }
     const systemPromptBase = buildSystemPrompt({
       ruleProfile: agentId === compactReplyPilotId ? "compact-v1" : "legacy",
       partnerId: agentId,
@@ -9084,6 +9090,9 @@ export function apply(ctx) {
         }),
         { drifted: voiceDrift.inject },
       ),
+      // 关系回正（2026-12-02）：只在关系自辩重复出现、且这一轮轮到注入时给一句短的。
+      // 不加样本、不点名旧提示：普通回复这一轮照平时的相处方式接就行。
+      relationResetText: relationDefense.inject ? RELATION_RESET_TEXT : "",
       searchText: chatSearch.context,
       // 她这一轮递了一个视频过来：材料摆在她那句话旁边。
       videoText,

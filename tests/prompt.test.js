@@ -736,3 +736,19 @@ test("口吻样本进提示词时标明只是参照，不许翻旧事", () => {
   const out = buildSystemPrompt({ partnerName: "阿舟", userName: "小禾", voiceSampleText: block });
   assert.match(out, /要得嘛 我陪你噻/);
 });
+
+test("关系回正只在触发时给一句，不动常规样本数量", () => {
+  const reset = promptModule.RELATION_RESET_TEXT;
+  assert.ok(reset && reset.trim(), "回正提示得是一句能直接进提示词的话");
+  assert.doesNotMatch(reset, /【你自己以前的说法】/, "不能靠多塞样本来回正");
+  assert.doesNotMatch(reset, /认一半|认不全|没省到/, "不点名旧提示");
+  const withReset = buildSystemPrompt({ partnerName: "阿舟", userName: "小禾", relationResetText: reset });
+  assert.match(withReset, /想亲近就自然亲近/);
+  assert.doesNotMatch(withReset, /【你自己以前的说法】/, "这条信号不额外塞样本");
+  // 没触发就没有；口吻样本在不在都不影响它独立渲染。
+  assert.doesNotMatch(buildSystemPrompt({ partnerName: "阿舟", userName: "小禾" }), /想亲近就自然亲近/);
+  const samples = promptModule.voiceSamplesBlock(["要得嘛 我陪你噻"]);
+  const both = buildSystemPrompt({ partnerName: "阿舟", userName: "小禾", voiceSampleText: samples, relationResetText: reset });
+  assert.match(both, /要得嘛 我陪你噻/);
+  assert.match(both, /想亲近就自然亲近/);
+});
