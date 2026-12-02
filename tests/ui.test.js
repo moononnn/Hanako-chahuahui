@@ -14,7 +14,7 @@ test("它答应了要做一张就真的去做（不写标记也替它拍）", ()
   // 那句话就悬在那儿。现在普通回复里认到承诺就补一次真正生成。
   const at = app.indexOf("chat.image.promise.captured");
   assert.ok(at > 0, "接线要在普通回复里");
-  assert.match(app, /!photoRequest && imageEnabled && !askingSticker && !wantsSelfSticker && hasImagePromise\(cleanedText\) && !hasStickerPromise\(cleanedText\)/, "认承诺、表情话题不拿照片顶、要表情时不走照片承诺");
+  assert.match(app, /!photoRequest && imageEnabled && !askingSticker && !wantsSelfSticker && !openStickerCommission && hasImagePromise\(cleanedText\) && !hasStickerPromise\(cleanedText\)/, "认承诺、表情话题不拿照片顶、要表情时不走照片承诺、表情单在挂时不再开相机");
   const chunk = app.slice(Math.max(0, at - 120), at + 40);
   assert.match(chunk, /chat\.image\.promise\.captured/);
 });

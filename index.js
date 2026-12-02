@@ -573,6 +573,7 @@ import {
   COMMISSION_CAP,
   commissionCaptionText,
   stickerDeliveryText,
+  stickerOpeningText,
   commissionOpeningText,
   commissionStillValid,
 } from "./lib/photo-commission.js";
@@ -3600,7 +3601,12 @@ export function apply(ctx) {
     // 后台跑，不等它：这一轮的消息不能被一张图拖住。
     void runPhotoCommission(agentId, id);
     const promise = hasImagePromise(row.caption);
-    return { attachment: null, fallback: commissionOpeningText({ caption: row.caption, hasPromise: promise }), commission: row };
+    // 表情那一单不能说成「我去拍一张」，否则下一句又被当成新的拍照承诺（2026-12-02 实机）。
+    return {
+      attachment: null,
+      fallback: row.sticker ? stickerOpeningText(row.caption) : commissionOpeningText({ caption: row.caption, hasPromise: promise }),
+      commission: row,
+    };
   }
 
   /**
@@ -5729,7 +5735,9 @@ export function apply(ctx) {
       });
     }
     const commissionedText = commissioned?.commission
-      ? commissionOpeningText({ caption: String(text ?? "").trim(), hasPromise: hasImagePromise(text) })
+      ? (stickerErrandSource
+        ? stickerOpeningText(String(text ?? "").trim())
+        : commissionOpeningText({ caption: String(text ?? "").trim(), hasPromise: hasImagePromise(text) }))
       : (photoRequest && hasImagePromise(text) ? String(commissioned?.fallback ?? "") : "");
     const replyText = marker.keyword
       ? [commissionedText || text, `[表情:${marker.keyword}]`].filter(Boolean).join("\n")
@@ -9748,7 +9756,10 @@ export function apply(ctx) {
     const wantsSelfSticker = /(?:做|弄|画|整|搞)[^。！？\n]{0,8}(?:一个|一张)[^。！？\n]{0,8}(?:你自己|你的)|(?:参考|照|按)[^。！？\n]{0,6}(?:这个|这张)[^。！？\n]{0,10}(?:做|弄|画)/u.test(herRecentAsks);
     const askingSticker = [...windowed].slice(-8)
       .some((row) => row?.role === "user" && /表情(?:包)?/u.test(String(row?.text ?? "")));
-    if (!photoRequest && imageEnabled && !askingSticker && !wantsSelfSticker && hasImagePromise(cleanedText) && !hasStickerPromise(cleanedText)) {
+    // 已经把那张表情托出去了（上一轮开的单还没送到）：这一句「我去弄」不能又被当成照片承诺，
+    // 否则同一轮里两条线路各拍一张，画面就成了先拍照、再拍一张（2026-12-02 13:10 实机）。
+    const openStickerCommission = store.getPhotoCommissions(agentId).some((row) => row.status === "pending" && row.sticker);
+    if (!photoRequest && imageEnabled && !askingSticker && !wantsSelfSticker && !openStickerCommission && hasImagePromise(cleanedText) && !hasStickerPromise(cleanedText)) {
       const shot = photoCandidates[0]
         ?? buildMomentCandidates({
           city: effectiveCityFor(agentId)?.city ?? "",
@@ -9796,6 +9807,8 @@ export function apply(ctx) {
         ? (imageSourceById(agentId, owedErrand.sourceId) ?? latestHerImageSource(agentId, { lookback: 400 }))
         : (wantsSelfSticker ? latestHerImageSource(agentId, { lookback: 200 }) : latestHerImageSource(agentId)))
       : null;
+    // 这一轮已经要做表情了，就不能再拍一张照片：她要的是那张表情，不是两张图。
+    if (stickerRequest) photoRequest = null;
     if (stickerRequest) {
       const selfInitiated = (selfStickerDue || errandDueNow) && !wantsSelfSticker;
       if (selfInitiated) {

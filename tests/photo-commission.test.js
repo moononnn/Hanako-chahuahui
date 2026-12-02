@@ -7,8 +7,10 @@ import {
   commissionStillValid,
   normalizeCommissions,
   stickerDeliveryText,
+  stickerOpeningText,
 } from "../lib/photo-commission.js";
 import { stickerDraftPrompt } from "../lib/pending-shares.js";
+import { hasImagePromise, hasStickerPromise } from "../lib/chat-image.js";
 
 function row(id, extra = {}) {
   return {
@@ -29,10 +31,19 @@ test("自制表情送到时得有一句话，还必须是表情气泡不是附�
   assert.equal(stickerDeliveryText("今天天气还行"), "我那张弄好了，给你看", "没提到做图的就换默认句");
 });
 
+test("自制表情那一轮不开照片单：说「去弄」不算拍照承诺", () => {
+  // 实机（2026-12-02 13:10）：表情单那轮回「我去拍一张」，下一轮这句话又被当成拍照承诺，
+  // 两条线路各开一单，先来一张表情再来一张窗外。
+  const stickerLine = stickerOpeningText("");
+  assert.equal(hasStickerPromise(stickerLine), true, "这句话是表情承诺，要能被表情那一路认出来，不能拐去拍照");
+  assert.match(stickerLine, /表情/);
+  assert.equal(stickerOpeningText("好好好 我这就去弄 弄好就丢给你看"), "好好好 我这就去弄 弄好就丢给你看", "有正文就用正文");
+});
+
 test("自制表情的提示词要把画风与手里的东西也当成参考", () => {
   const prompt = stickerDraftPrompt();
-  assert.match(prompt, /画风也照它来/, "她自己做图会加参考画风，工具这边不能只借动作");
-  assert.match(prompt, /手里拿的东西|瓶子/, "手里的道具照参考，不换成别的东西");
+  assert.match(prompt, /画风照它/, "她自己做图会加参考画风，工具这边不能只借动作");
+  assert.match(prompt, /手里拿的东西|小方瓶/, "手里的道具照参考，不换成别的东西");
   assert.doesNotMatch(prompt, /不照搬它的人物身份、背景与画风/, "旧口径只说不用画风，做出来就只剩自己的 OC 味");
 });
 
