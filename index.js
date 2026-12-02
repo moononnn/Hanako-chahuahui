@@ -2717,9 +2717,10 @@ export function apply(ctx) {
    * 只看她自己发的、没撤回的，取最晚一张——她刚说「照着做一个你的」，
    * 指的就是眼前这张，不用再去猜是哪张。
    */
-  function latestHerImageSource(agentId) {
+  function latestHerImageSource(agentId, { lookback = 12 } = {}) {
     const messages = store.getThread(agentId).messages;
-    for (let i = messages.length - 1, seen = 0; i >= 0 && seen < 12; i -= 1, seen += 1) {
+    const span = Math.max(1, Math.floor(Number(lookback) || 12));
+    for (let i = messages.length - 1, seen = 0; i >= 0 && seen < span; i -= 1, seen += 1) {
       const row = messages[i];
       if (row?.role !== "user" || row.recalled) continue;
       if (row.attachment?.id) {
@@ -2734,6 +2735,22 @@ export function apply(ctx) {
         if (path) return { id, kind: "conversation-sticker", path, title: "" };
       }
     }
+    return null;
+  }
+
+  /**
+   * 按编号把她那张图找回来。
+   *
+   * 欠条是跨轮存的，轮到兜现时已经聊过去很多句，靠「最近 12 条」找不回那张图，
+   * 欠条里存了编号就按编号拿（2026-12-02）。
+   */
+  function imageSourceById(agentId, id) {
+    const safe = String(id ?? "").trim();
+    if (!safe) return null;
+    const path = attachmentPath(safe);
+    if (path && fs.existsSync(path)) return { id: safe, kind: "attachment", path, title: "" };
+    const stickerPath = ownStickerPath(ctx.dataDir, safe);
+    if (stickerPath) return { id: safe, kind: "conversation-sticker", path: stickerPath, title: "" };
     return null;
   }
 
@@ -7262,7 +7279,9 @@ export function apply(ctx) {
       // 欠她那张自制表情（2026-12-02）：她明确要过的那张不看概率，只看节奏和账。
       // 参考还在、生图可用、没撞上待办与夜间这些硬护栏，就这一轮把它做出来。
       const owedErrand = normalizeErrand(store.getProactiveState(agentId).selfStickerErrand);
-      const errandSource = owedErrand && !owedErrand.doneAt && !owedErrand.gaveUpAt ? latestHerImageSource(agentId) : null;
+      const errandSource = owedErrand && !owedErrand.doneAt && !owedErrand.gaveUpAt
+        ? (imageSourceById(agentId, owedErrand.sourceId) ?? latestHerImageSource(agentId, { lookback: 400 }))
+        : null;
       const errandBlocked = Boolean(todoHere || farewellSend || wakeEcho || followup || gate.exception || videoLoginNotice || publicEvent);
       const errandReady = Boolean(errandSource && photoEnabled && !errandBlocked && errandRipe(owedErrand, {
         now: now.getTime(),
@@ -9292,7 +9311,7 @@ export function apply(ctx) {
     // 她发过好笑的表情（手上有动作参考）时这句不该再塞：那时候真能做，说了只会把它嘴堵上。
     const askingStickerNow = [...threadMessages].slice(-8)
       .some((row) => row?.role === "user" && /表情(?:包)?/u.test(String(row?.text ?? "")));
-    const stickerSourceNow = askingStickerNow ? latestHerImageSource(agentId) : null;
+    const stickerSourceNow = askingStickerNow ? latestHerImageSource(agentId, { lookback: 400 }) : null;
     const stickerLimitText = askingStickerNow && !stickerSourceNow
       ? "【做表情这件事】你这会儿做不出一张新的自制表情（手上只有自己的外貌参考，缺一张动作参考）。别答应「我去做一张」，也别拿一张随手拍的照片顶上去交差；直接说清楚这一轮弄不了，或者问她要不要先用你现成的那几张。"
       : "";
@@ -9758,7 +9777,10 @@ export function apply(ctx) {
       && imageEnabled
       && errandRipe(owedErrand, { now: Date.now(), last: store.getProactiveState(agentId).selfSticker ?? null, day: dayKey(new Date()) }));
     const stickerRequest = (wantsSelfSticker || selfStickerDue || errandDueNow)
-      ? latestHerImageSource(agentId)
+      ? (errandDueNow && !wantsSelfSticker && !selfStickerDue
+        // 欠条那条要按编号把当初那张拿回来；聊过去很多句之后，「最近 12 条」早就找不到了。
+        ? (imageSourceById(agentId, owedErrand.sourceId) ?? latestHerImageSource(agentId, { lookback: 400 }))
+        : (wantsSelfSticker ? latestHerImageSource(agentId, { lookback: 200 }) : latestHerImageSource(agentId)))
       : null;
     if (stickerRequest) {
       const selfInitiated = (selfStickerDue || errandDueNow) && !wantsSelfSticker;
@@ -9775,7 +9797,14 @@ export function apply(ctx) {
       // 不记的话，口头应一句「我记到了」就真的没了——她已经这样等了整整一天（2026-12-02）。
       const owed = normalizeErrand(store.getProactiveState(agentId).selfStickerErrand);
       if (!owed || owed.doneAt) {
-        store.setProactiveState(agentId, { selfStickerErrand: { at: new Date().toISOString(), said: String(errandAsk).slice(0, 120) } });
+        store.setProactiveState(agentId, {
+          selfStickerErrand: {
+            at: new Date().toISOString(),
+            said: String(errandAsk).slice(0, 120),
+            // 记住「照哪张」：跨轮兜现时她可能又发过别的图，不能换成后来那张。
+            sourceId: String(stickerSourceNow?.id ?? ""),
+          },
+        });
         diagnostics({ event: "chat.sticker.errand.saved", agentId, hasSource: Boolean(stickerSourceNow) });
       }
     }

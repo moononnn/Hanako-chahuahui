@@ -150,6 +150,20 @@ test("她问一句「弄好了不」：当场就该开工，不再回一句「�
   await waitFor(() => app.errand()?.doneAt, "欠条还完");
 });
 
+test("聊过去很多句之后，欠条仍能找回当初那张参考", OPTIONS, async (t) => {
+  const app = await boot(t);
+  // 把她的图挤出「最近 12 条」：实机 20:18 就是撞在这里——图还在盘上，窗口早滑过去了。
+  for (let i = 0; i < 20; i += 1) {
+    app.store.appendMessage(AGENT, { role: i % 2 === 0 ? "user" : "assistant", text: `闲聊第${i}句`, at: time(-60_000 * (20 - i)) });
+  }
+  await app.request("POST", "/turns", { json: { agentId: AGENT, text: "你现在再试试作图？", watching: true, clientMessageId: "errand_000002" } });
+  await waitFor(() => (app.mediaCalls.length ? app.mediaCalls : null), "生图调用");
+  assert.equal(app.mediaCalls.length, 1);
+  const refs = app.mediaCalls[0].input.referenceImages ?? [];
+  assert.equal(refs.length, 2, "动作参考还是她那张，不是后来聊出来的别的东西");
+  assert.equal(String(refs[0]?.path ?? "").endsWith(`${HER_IMAGE}.bin`), true);
+});
+
 test("没记欠条就不该凭空做表情", OPTIONS, async (t) => {
   const app = await boot(t, { owed: false });
   await app.tick(0.99);
