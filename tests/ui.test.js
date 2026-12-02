@@ -2842,3 +2842,21 @@ test("搜索按钮用放大镜，不写字", () => {
   assert.doesNotMatch(panel, /<button id="music-search-go"[^>]*>搜<\/button>/);
   assert.match(panelCss, /\.music-search button svg \{/);
 });
+
+test("专注浏览：列表往下滚就收起上面那几块，滚回顶部再放回来（2026-12-02）", () => {
+  // 她的原话：浏览搜索结果时只有下半部分能滚，很别扭；滚轮往下滑就自动缩放。
+  assert.match(panel, /function bindFocusScroll\(box\)/);
+  assert.match(panel, /if \(!compact && box\.scrollTop > 48\) el\.musicStage\.classList\.add\("compact"\)/);
+  assert.match(panel, /else if \(compact && box\.scrollTop < 12\) el\.musicStage\.classList\.remove\("compact"\)/, "两个阀值要分开，不然在临界点上来回抽");
+  assert.match(panel, /bindFocusScroll\(el\.musicTracks\)/);
+  assert.match(panel, /bindFocusScroll\(el\.musicResultsRows\)/);
+  assert.match(panel, /bindFocusScroll\(el\.musicQueueList\)/);
+  // 换页要还原，不然收起状态被带到新那一页
+  assert.match(panel, /el\.musicStage\.classList\.remove\("compact"\)/);
+
+  assert.match(panelCss, /\.music-stage\.compact \.music-stage-player,/, "收起时封面那一块要跟着收");
+  assert.match(panelCss, /max-height: 0;/);
+  assert.match(panelCss, /cubic-bezier\(\.22, \.61, \.36, 1\)/, "要丝滑过渡，不要匀速");
+  // 初始 max-height 要贴着真实高度，给 200 那种会让收起时卡一下才动
+  assert.match(panelCss, /\.music-stage-player \{ max-height: 84px; \}/);
+});

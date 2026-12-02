@@ -1905,6 +1905,29 @@
     }
 
     /** 三页切换。歌单 / 搜索 / 接下来。 */
+    /**
+     * 专注浏览（2026-12-02）。
+     *
+     * 列表往下滚一截，上面那几块常驻的就把高度收起来，把空间让给列表；
+     * 滚回顶部再放回来。两个阀值分开（进 48、出 12），不然在临界点上会来回抽。
+     * 三个列表都要接：歌单、搜索结果、队列。
+     */
+    function bindFocusScroll(box) {
+      if (!box || box.dataset.focusBound === "1") return;
+      box.dataset.focusBound = "1";
+      box.addEventListener("scroll", () => {
+        const compact = el.musicStage.classList.contains("compact");
+        if (!compact && box.scrollTop > 48) el.musicStage.classList.add("compact");
+        else if (compact && box.scrollTop < 12) el.musicStage.classList.remove("compact");
+      }, { passive: true });
+    }
+
+    function bindFocusScrollAll() {
+      bindFocusScroll(el.musicTracks);
+      bindFocusScroll(el.musicResultsRows);
+      bindFocusScroll(el.musicQueueList);
+    }
+
     function setMusicPane(pane) {
       const wanted = pane === "search" || pane === "queue" ? pane : "list";
       el.musicPaneList.hidden = wanted !== "list";
@@ -1916,6 +1939,8 @@
       if (wanted === "queue") paintMusicQueue();
       // 切回歌单就把滚动重新接一遍：那一页刚才是 display:none，量不出来（2026-12-02）
       if (wanted === "list") armMarquees(el.musicTracks);
+      // 换了页就把紧凑态还原：新那一页还没滚，收起状态不该带过来
+      el.musicStage.classList.remove("compact");
     }
 
     /** 大面板上头的播放区：跟窄条同一份状态，只是画得更大。 */
@@ -2497,6 +2522,8 @@
 
     // 原生 title 换成自绘的气泡（2026-12-02）。
     setupTooltips();
+    // 列表往下滚就收起上面那几块（2026-12-02）。
+    bindFocusScrollAll();
     el.musicStageMode.addEventListener("click", cycleMusicMode);
     el.musicBarMode.addEventListener("click", cycleMusicMode);
     el.musicStageVol.addEventListener("click", () => {

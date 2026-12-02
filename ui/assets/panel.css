@@ -1789,6 +1789,47 @@ button.send:disabled { opacity: .45; cursor: default; transform: none; }
  * 以前是 4，被盖在里面，点「加入歌单」看着就像什么都没发生（2026-12-02 实机）。
  */
 /*
+ * 专注浏览（2026-12-02，她要的那一下“滚轮往下就自动缩放”）。
+ *
+ * 列表往下滚超过一截，上面那几块常驻的（封面、进度、控制键、音源切换）
+ * 就把高度收到零，把空间让给列表；滚回顶部再放回来。
+ * 中间留一段回差：进 48、出 12，不然在临界点上会一直抽。
+ */
+.music-stage-player,
+.music-stage-progress,
+.music-stage-ctrls,
+.music-source {
+  overflow: hidden;
+  transition: max-height .32s cubic-bezier(.22, .61, .36, 1), opacity .18s ease, padding .32s cubic-bezier(.22, .61, .36, 1);
+}
+/* 每块的初始 max-height 要贴着自己的真实高度，
+   给个大数（比如 200）会让过渡前敏大半段看不出变化，收起时像“卡一下才塔”。 */
+.music-stage-player { max-height: 84px; }
+.music-stage-progress { max-height: 36px; }
+.music-stage-ctrls { max-height: 60px; }
+.music-source { max-height: 40px; }
+.music-stage-titlebar { transition: padding .28s ease; }
+.music-stage.compact .music-stage-player,
+.music-stage.compact .music-stage-progress,
+.music-stage.compact .music-stage-ctrls,
+.music-stage.compact .music-source {
+  max-height: 0;
+  opacity: 0;
+  padding-top: 0;
+  padding-bottom: 0;
+}
+.music-stage.compact .music-stage-titlebar { padding-top: 1px; }
+/* 紧凑时右上角那两个按钮先让位：那一行只留“在看什么” */
+.music-stage.compact #music-invite,
+.music-stage.compact #music-decline { display: none; }
+@media (prefers-reduced-motion: reduce) {
+  .music-stage-player,
+  .music-stage-progress,
+  .music-stage-ctrls,
+  .music-source { transition: none; }
+}
+
+/*
  * 自绘的小提示（2026-12-02）。
  *
  * 浏览器原生 title 又慢又丑，就那一套灰黑方角。这里换成跟面板同一套颜色的圆角小、
