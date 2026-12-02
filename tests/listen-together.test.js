@@ -19,10 +19,10 @@ function tempDir() {
 }
 
 /** 建一个最小 ctx，把注册到的工具抓出来。 */
-function makeTool(playback) {
+function makeTool(playback, extra = {}) {
   let captured = null;
   const ctx = { tools: { register: (definition) => { captured = definition; } } };
-  registerListenTogetherTool(ctx, { playback });
+  registerListenTogetherTool(ctx, { playback, ...extra });
   assert.ok(captured, "工具应该注册上");
   return {
     definition: captured,
@@ -128,4 +128,109 @@ test("参数里的 agentId 可以兜底（宿主上下文没给的时候）", as
   const result = await tool.call({ action: "accept", agentId: "hana" });
 
   assert.equal(result.ok, true);
+});
+
+/* ── 反过来：ta 主动邀她（2026-12-02）─────────────────────── */
+
+/** 一个最小歌单仓库，只要 of() 够用。 */
+function fakeLists(agentId, tracks) {
+  return {
+    of: (who) => (who === agentId ? [{ id: "lst_ta", agentId, name: "夜里开车的", tracks }] : []),
+  };
+}
+
+const taTracks = [
+  { id: "900", title: "第一首", artists: "某人", cover: "https://x/a.jpg", durationMs: 1000 },
+  { id: "901", title: "第二首", artists: "某人" },
+];
+
+test("ta 没有自己的歌单就不该邀：邀过去她点开也没东西放", async () => {
+  const playback = createMusicPlayback(tempDir());
+  const tool = makeTool(playback, { musicLists: { of: () => [] } });
+
+  const result = await tool.call({ action: "invite" }, { agentId: "hana" });
+
+  assert.equal(result.ok, false);
+  assert.match(result.error, /歌单/u);
+  assert.equal(playback.get().together, null);
+});
+
+test("ta 邀她：记下是谁发起的、听哪份歌单、从哪首开始，并发出一条消息", async () => {
+  const playback = createMusicPlayback(tempDir());
+  const sent = [];
+  const tool = makeTool(playback, {
+    musicLists: fakeLists("hana", taTracks),
+    sendInvite: async (payload) => { sent.push(payload); return true; },
+  });
+
+  const result = await tool.call({ action: "invite", reply: "这首你听听" }, { agentId: "hana" });
+
+  assert.equal(result.ok, true);
+  assert.equal(result.delivered, true);
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].track.id, "900", "不指定就取歌单第一首");
+  assert.equal(sent[0].note, "这首你听听");
+
+  const together = playback.get().together;
+  assert.equal(together.by, "partner");
+  assert.equal(together.state, "invited");
+  assert.equal(together.listId, "lst_ta");
+  assert.equal(together.trackId, "900");
+});
+
+test("ta 可以指定自己歌单里的某一首", async () => {
+  const playback = createMusicPlayback(tempDir());
+  const tool = makeTool(playback, {
+    musicLists: fakeLists("hana", taTracks),
+    sendInvite: async () => true,
+  });
+
+  const result = await tool.call({ action: "invite", trackId: "901" }, { agentId: "hana" });
+
+  assert.equal(result.ok, true);
+  assert.equal(playback.get().together.trackId, "901");
+});
+
+test("ta 不能自己答自己发的那场邀请，回话的是她", async () => {
+  const playback = createMusicPlayback(tempDir());
+  const tool = makeTool(playback, {
+    musicLists: fakeLists("hana", taTracks),
+    sendInvite: async () => true,
+  });
+  await tool.call({ action: "invite" }, { agentId: "hana" });
+
+  const result = await tool.call({ action: "accept" }, { agentId: "hana" });
+
+  assert.equal(result.ok, false);
+  assert.match(result.error, /你邀的她/u);
+  assert.equal(playback.get().together.state, "invited");
+});
+
+test("同一场邀请不能反复发", async () => {
+  const playback = createMusicPlayback(tempDir());
+  let count = 0;
+  const tool = makeTool(playback, {
+    musicLists: fakeLists("hana", taTracks),
+    sendInvite: async () => { count += 1; return true; },
+  });
+  await tool.call({ action: "invite" }, { agentId: "hana" });
+
+  const again = await tool.call({ action: "invite" }, { agentId: "hana" });
+
+  assert.equal(again.ok, false);
+  assert.equal(count, 1, "只该发出去一条消息");
+});
+
+test("发消息失败也要留下状态：ta 知道自己邀过，不会当成没发生", async () => {
+  const playback = createMusicPlayback(tempDir());
+  const tool = makeTool(playback, {
+    musicLists: fakeLists("hana", taTracks),
+    sendInvite: async () => { throw new Error("写不进去"); },
+  });
+
+  const result = await tool.call({ action: "invite" }, { agentId: "hana" });
+
+  assert.equal(result.ok, true);
+  assert.equal(result.delivered, false);
+  assert.equal(playback.get().together.state, "invited");
 });

@@ -1,5 +1,14 @@
 # TESTING · 茶话会
 
+## 一起听双向 + ta 自己的歌单（2026-12-02）
+
+- 来处：她定「随时切、随时退，谁发起就听谁的歌单」，ta 主动邀她走消息流，ta 的歌单要按 ta 的性格提前准备、而且得是真实存在的歌。
+- 新增 `lib/music-taste.js`（纯逻辑）：生成材料只取 ta 自己的人格偏好与兴趣；歌名归一去括号/现场版/feat/重制年份；`trackLooksSame` 要求歌名像且歌手对得上（同名翻唱不能冒充）；`verifyMusicTaste` 逐首真搜，撞冷却就停手；`createMusicTasteBook` 记生成账与 `missed`，失败也算一次（24 小时节流）。
+- 歌单落库走新 `createWithTracks`：顺序不倒、每首保留 `why`。
+- 一起听：`together` 增 `by`、`listId`、`trackId`；工具新动作 `invite`（无歌单则拒绝）；接受时后端用 `musicQueue.fromList(list, trackId)` 换队列；新增 `leave` 动作供她单方退出；面板主按钮按状态分三路。
+- 验证：`node --test tests/music-taste.test.js tests/listen-together.test.js tests/music-queue.test.js` → 19/19（其中 listen 14 项含双向 6 项）；`tests/ui.test.js` 161 项通过；全量 `node --test "tests/**/*.test.js"` → **3719 项、3715 通过、0 失败**。
+- 未覆盖：`/music/together` 路由里「接受后换队列并开声」这一段只有实机验收（需真跑一次 ta 发起、她接下的完整链路）；ta 歌单的真实生成受网易云闸门影响，首次生成预计 30 秒以上，需在真机上确认 `music.taste.ready` 诊断出现。
+
 ## 欠她一张自制表情 + 生图节奏放宽（2026-12-02）
 
 - 来处：她说「你也可以照着做一个你的」，伙伴口头应下之后一整天没做。查到三层原因：那条路只在她说那句话的那一轮顺手做；能触发的句式太窄（「给自己做一个」不认）；只要她提「表情」就注入的「这会儿做不出新的自制表情」跟真能做打架。

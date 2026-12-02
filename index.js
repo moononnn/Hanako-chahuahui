@@ -216,6 +216,14 @@ import { createAudioUnderstanding } from "./lib/audio-enhance.js";
 import { createAudioQuota } from "./lib/audio-quota.js";
 // 歌单与播放（2026-11-30）：歌单按人分，播放状态只管「听到哪一句」。
 import { createMusicLists, MAX_TRACKS_PER_LIST } from "./lib/music-lists.js";
+import {
+  createMusicTasteBook,
+  musicTasteSpec,
+  parseMusicTasteReply,
+  verifyMusicTaste,
+  MIN_TASTE_TRACKS,
+  TASTE_RETRY_MS,
+} from "./lib/music-taste.js";
 import { createMusicPlayback, DEFAULT_PLAYBACK, playbackLine } from "./lib/music-playback.js";
 import { createMusicQueue } from "./lib/music-queue.js";
 import { createMusicCache } from "./lib/music-cache.js";
@@ -799,6 +807,8 @@ export function apply(ctx) {
   const musicQueue = createMusicQueue(ctx.dataDir);
   // 听过的完整版留在盘上，下次点同一首不用再下载一遍。
   const musicCache = createMusicCache(ctx.dataDir);
+  // ta 自己那份歌单的生成账（什么时候试过、核对了几首、丢了几首）。
+  const musicTasteBook = createMusicTasteBook(ctx.dataDir);
 
   /**
    * 她在听什么、听到哪一句、在不在邀 ta 一起听（2026-12-01）。
@@ -810,14 +820,45 @@ export function apply(ctx) {
    * 三态：invited（她发了邀请、等 ta 答）、joined（在一起听）、
    * declined（ta 拒了，状态留着但不再催）。没邀请时只说她自己在听。
    */
+  /**
+   * ta 发起的那一场，要放的是 ta 自己歌单里的哪一首（2026-12-02）。
+   *
+   * 她还没答应的时候队列里没这首歌（队列还是她之前放的东西），
+   * 所以得从歌单里直接把那一首捞出来，不然 ta 在注入里看不到自己邀的是哪首。
+   */
+  function togetherTrack(together) {
+    if (!together || together.by !== "partner" || !together.listId || !together.trackId) return null;
+    const list = musicLists.get(together.listId);
+    if (!list) return null;
+    return list.tracks.find((one) => one.id === together.trackId) ?? null;
+  }
+
   function musicContextText(agentId, partnerName = "") {
     const playback = musicPlayback.get();
-    const track = musicQueue.get().current;
-    if (!track) return "";
-    const line = playbackLine(playback, track, { partnerName });
-    if (!line) return "";
     const together = playback.together && playback.together.agentId === agentId ? playback.together : null;
+    const invited = togetherTrack(together);
+    const track = invited ?? musicQueue.get().current;
     const state = together?.state ?? "";
+
+    if (!track) {
+      // 一首都没在放。ta 至少该知道自己手上有没有能邀她的东西。
+      if (state === "invited" && together?.by === "partner") {
+        return `${USER_NAME}还没回你那条一起听的邀请，别重复发。`;
+      }
+      return "";
+    }
+
+    // 「一起听」那半句自己拼，不让 playbackLine 代劳：它只知道有个 joined，不知道是谁邀的。
+    const line = playbackLine({ ...playback, together: null }, track, {});
+    if (!line) return "";
+
+    if (state === "invited" && together.by === "partner") {
+      return [
+        `你刚把《${track.title}》${track.artists ? `（${track.artists}）` : ""} 发给她听了（这是你自己歌单里的），还等她回一句。`,
+        `${USER_NAME}${line}，但那首是你邀的，不是她现在在放的。`,
+        "别重复邀同一首；她没回就当没看见，不要催。",
+      ].join("");
+    }
     if (state === "invited") {
       return [
         `${USER_NAME}${line}。`,
@@ -826,9 +867,12 @@ export function apply(ctx) {
       ].join("");
     }
     if (state === "joined") {
+      const whose = together.by === "partner" ? "这一场放的是你的歌单" : "这一场放的是她的歌单";
       return [
         `${USER_NAME}${line}。`,
-        "你们现在是一起听的。上面那个「听到哪一句」就是她此刻的位置，就着那一句接话就行，不用报时。",
+        `你们现在是一起听的（${whose}）。`, 
+        "上面那个「听到哪一句」就是两边共用的坐标，就着那一句接话就行，不用报时。",
+        "想切歌就切，想不听了就退，不用问过谁。",
       ].join("");
     }
     return `${USER_NAME}${line}。`;
@@ -956,8 +1000,37 @@ export function apply(ctx) {
   }
 
   try { registerPersonalityTool(ctx, { store, listPartners }); }  catch { ctx.logger?.error?.("[chahuahui] 性格档案工具注册失败，其余功能继续装载"); }
-  // 一起听的回应口：她点了邀请，ta 靠这个答 accept / decline。
-  try { registerListenTogetherTool(ctx, { playback: musicPlayback }); } catch { ctx.logger?.error?.("[chahuahui] 一起听工具注册失败，其余功能继续装载"); }
+  // 一起听的口：她点了邀请，ta 靠这个答 accept / decline；ta 也能用 invite 反过来邀她。
+  try {
+    registerListenTogetherTool(ctx, {
+      playback: musicPlayback,
+      musicLists,
+      // ta 主动邀她：进聊天流，不能只在面板里亮一块牌——她可能根本没开面板。
+      sendInvite: async ({ agentId, listId, listName, track, note }) => {
+        const title = String(track?.title ?? "").trim();
+        const line = String(note ?? "").trim() || `来听这个，《${title}》，我歌单里的。`;
+        store.appendMessage(agentId, {
+          role: "assistant",
+          kind: "music-invite",
+          text: line.slice(0, 200),
+          proactive: true,
+          musicInvite: {
+            listId: String(listId ?? ""),
+            listName: String(listName ?? "").slice(0, 24),
+            track: {
+              id: String(track?.id ?? ""),
+              title: title.slice(0, 120),
+              artists: String(track?.artists ?? "").slice(0, 120),
+              cover: String(track?.cover ?? ""),
+              durationMs: Number(track?.durationMs) || 0,
+            },
+          },
+        });
+        diagnostics({ event: "music.together.invite.sent", agentId, trackId: String(track?.id ?? "") });
+        return true;
+      },
+    });
+  } catch { ctx.logger?.error?.("[chahuahui] 一起听工具注册失败，其余功能继续装载"); }
   // 凭据仅供B站内部请求，公开状态不带凭据，且不进入设置、诊断或模型上下文。
   // 扫码登录只保存经nav验证的SESSDATA；现有读写函数使用Windows DPAPI，网络未知时保留。
   const videoLoginManager = createVideoLogin({
@@ -8219,6 +8292,116 @@ export function apply(ctx) {
   }
 
   /**
+   * ta 自己那份歌单（2026-12-02）。
+   *
+   * 一起听改成「谁发起听谁的」之后，ta 这边必须真的有一份能放的歌单。
+   * 做法只有两条路可选：要么凭空生一份像样的，要么把模型报的歌逐首拿去网易云核对。
+   * 只做前一半会得到一份满是死歌的歌单，所以这里两半都做：
+   *
+   *   报单（一次模型，几秒）→ 逐首核对（每首一道闸门，两秒起）→ 够数才落库
+   *
+   * 核对是整个流程里最贵的一段，所以只放后台跑，绝不挡在对话里。
+   * 失败一律不写空：她那时看到的应该是「ta 在翻自己的歌单」，而不是一张空壳。
+   */
+  const musicTasteInFlight = new Set();
+
+  function taHasOwnMusicList(agentId) {
+    return musicLists.of(agentId).some((list) => Array.isArray(list.tracks) && list.tracks.length > 0);
+  }
+
+  async function maybeSeedPartnerMusic(agentId, { force = false } = {}) {
+    const partner = (await listPartners()).find((row) => row.id === agentId);
+    if (!partner) return { ok: false, reason: "no-partner" };
+    if (taHasOwnMusicList(agentId)) {
+      const ready = musicLists.of(agentId).find((list) => list.tracks.length) ?? null;
+      return { ok: true, reason: "ready", listId: ready?.id ?? "" };
+    }
+    if (musicTasteInFlight.has(agentId)) return { ok: false, reason: "busy" };
+    if (!force && Date.now() - musicTasteBook.lastTryAt(agentId) < TASTE_RETRY_MS) {
+      return { ok: false, reason: "throttled" };
+    }
+
+    musicTasteInFlight.add(agentId);
+    // 先记一笔：生成要几十秒，期间再有人来问就是 throttled，不会又开一轮。
+    musicTasteBook.save(agentId, { listId: "", tried: 0, found: 0, missed: [] });
+    try {
+      const knowing = store.getKnowing(agentId);
+      const spec = musicTasteSpec({
+        partnerName: partner.name ?? agentId,
+        personalityText: nativeInterestSeed(knowing.personality),
+        hobbies: knowing.hobbies,
+        worldInterests: knowing.worldInterests,
+      });
+      let wanted = { listName: "", tracks: [] };
+      try {
+        const raw = await askCheap(spec.systemPrompt, spec.userText, 900);
+        wanted = parseMusicTasteReply(raw);
+      } catch (error) {
+        diagnostics({ event: "music.taste.plan.failed", agentId, error: describeError(error) });
+        return { ok: false, reason: "plan" };
+      }
+      if (!wanted.tracks.length) {
+        diagnostics({ event: "music.taste.plan.empty", agentId });
+        return { ok: false, reason: "empty" };
+      }
+
+      const verified = await verifyMusicTaste(wanted.tracks, {
+        search: (keyword) => searchSongs(ctx.network, { keyword, limit: 10 }),
+      });
+
+      if (verified.tracks.length < MIN_TASTE_TRACKS) {
+        musicTasteBook.save(agentId, {
+          tried: verified.tried,
+          found: verified.tracks.length,
+          missed: verified.missed,
+        });
+        diagnostics({
+          event: "music.taste.thin",
+          agentId,
+          wanted: wanted.tracks.length,
+          found: verified.tracks.length,
+          tried: verified.tried,
+          stopped: verified.stopped,
+        });
+        return { ok: false, reason: "thin", found: verified.tracks.length };
+      }
+
+      const list = musicLists.createWithTracks({
+        agentId,
+        name: wanted.listName,
+        tracks: verified.tracks,
+      });
+      musicTasteBook.save(agentId, {
+        listId: list.id,
+        tried: verified.tried,
+        found: verified.tracks.length,
+        missed: verified.missed,
+      });
+      diagnostics({
+        event: "music.taste.ready",
+        agentId,
+        listId: list.id,
+        name: list.name,
+        tracks: list.tracks.length,
+        missed: verified.missed.length,
+      });
+      return { ok: true, list };
+    } catch (error) {
+      diagnostics({ event: "music.taste.failed", agentId, error: describeError(error) });
+      return { ok: false, reason: "threw" };
+    } finally {
+      musicTasteInFlight.delete(agentId);
+    }
+  }
+
+  /** 后台去弄。不 await，出错只落诊断——这件事永远不该把她那一轮拖住。 */
+  function kickMusicTaste(agentId) {
+    if (!agentId) return;
+    if (taHasOwnMusicList(agentId) || musicTasteInFlight.has(agentId)) return;
+    void maybeSeedPartnerMusic(agentId).catch(() => {});
+  }
+
+  /**
    * 新闻取料（2026-10-20）。
    *
    * 这一层是补上「搜索只长考据」那个洞：查询词由世界领域确定性拼出来，
@@ -11895,6 +12078,10 @@ export function apply(ctx) {
 
       app.get("/music/lists", (c) => {
         const lists = musicLists.all();
+        // 切到某位伙伴时顺手在后台把 ta 那份歌单弄出来。不 await：
+        // 逐首核对要几十秒，不能让她为了看个歌单卡在这儿。
+        const who = String(c.req.query("agentId") ?? "").trim();
+        if (who) kickMusicTaste(who);
         // 留一行账：前端说「加了但看不见」的时候，先分清楚是没读到还是没画出来。
         diagnostics({
           event: "music.lists.read",
@@ -11963,7 +12150,7 @@ export function apply(ctx) {
         });
       };
 
-      app.get("/music/queue", (c) => c.json({ ok: true, queue: musicQueue.get() }));
+      app.get("/music/queue", (c) => c.json({ ok: true, queue: musicQueue.get(), playback: musicPlayback.get() }));
 
       app.post("/music/queue/play", async (c) => {
         const body = await c.req.json().catch(() => ({}));
@@ -12177,7 +12364,16 @@ export function apply(ctx) {
         return c.json({ ok: true, playback: next });
       });
 
-      /** 一起听的开与散。加入时按她的列表从头放，这是她定下的规矩。 */
+      /**
+       * 一起听的开与散（2026-12-02 改成双向）。
+       *
+       * 规矩：「谁发起就听谁的歌单」，两边都能随时切、随时退。
+       *   她发起 → 放的是她正在放的那张队列（她自己选的歌单）
+       *   ta 发起 → 放的是 ta 自己歌单里的某一首；她点「来听」才把队列换过去
+       *
+       * 所以这个接口有两条回来的路：一条是 ta 回她的邀请（走工具，不走这里），
+       * 一条是她回 ta 的邀请，就是这里的 accept / decline。
+       */
       app.post("/music/together", async (c) => {
         const body = await c.req.json().catch(() => ({}));
         const action = String(body?.action ?? "");
@@ -12192,24 +12388,48 @@ export function apply(ctx) {
         if (!agentId) return c.json({ ok: false, error: { message: "先说跟谁一起听" } }, 400);
 
         if (action === "invite") {
+          const queue = musicQueue.get();
           const next = musicPlayback.set({
-            together: { agentId, state: "invited", since: new Date().toISOString(), reply: "" },
+            together: {
+              agentId,
+              state: "invited",
+              since: new Date().toISOString(),
+              reply: "",
+              by: "user",
+              listId: String(queue?.source?.listId ?? ""),
+              trackId: String(queue?.current?.id ?? ""),
+            },
           });
           return c.json({ ok: true, playback: next });
         }
 
-        if (action === "join" || action === "decline") {
+        if (action === "accept" || action === "join" || action === "decline" || action === "leave") {
           if (!current.together || current.together.agentId !== agentId) {
             return c.json({ ok: false, error: { message: "这会儿没有待回的邀请" } }, 409);
           }
+          // 她发起的那一场不归她答：那是等 ta 回话。
+          if (current.together.by !== "partner") {
+            return c.json({ ok: false, error: { message: "这一场是你在邀 ta，等她回话" } }, 409);
+          }
+
+          if (action === "decline" || action === "leave") {
+            const next = musicPlayback.set({
+              together: { ...current.together, state: "declined", reply: String(body?.reply ?? "").slice(0, 200) },
+            });
+            return c.json({ ok: true, playback: next });
+          }
+
+          // 接受了：把队列换成 ta 那份歌单，从 ta 挑的那首开始。
+          const list = musicLists.get(current.together.listId);
+          const queue = list ? musicQueue.fromList(list, current.together.trackId) : null;
           const next = musicPlayback.set({
-            together: {
-              ...current.together,
-              state: action === "join" ? "joined" : "declined",
-              reply: String(body?.reply ?? "").slice(0, 200),
-            },
+            together: { ...current.together, state: "joined" },
+            playing: true,
+            progress: 0,
+            lyricsLine: "",
+            lyricsAt: 0,
           });
-          return c.json({ ok: true, playback: next });
+          return c.json({ ok: true, playback: next, queue });
         }
 
         return c.json({ ok: false, error: { message: "不认识这个动作" } }, 400);

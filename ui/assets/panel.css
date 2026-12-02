@@ -2642,6 +2642,46 @@ body.ob-open { overflow: hidden; }
 }
 .music-stage.loading .music-stage-lyric { color: var(--ink-soft); opacity: .85; }
 
+/* ta 邀你听歌的那张卡（2026-12-02）：挂在气泡下面，一眼能看出是歌不是话 */
+.music-invite-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 6px;
+  padding: 8px 10px;
+  border-radius: var(--r-md, 12px);
+  background: var(--paper);
+  border: 1px solid var(--line);
+  max-width: 320px;
+}
+.music-invite-cover {
+  width: 42px;
+  height: 42px;
+  flex: none;
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--accent-soft);
+  border: 1px solid var(--line-soft);
+}
+.music-invite-cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.music-invite-meta { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.music-invite-title { font-size: 13px; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.music-invite-sub { font-size: 11px; color: var(--ink-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.music-invite-go {
+  flex: none;
+  padding: 5px 12px;
+  font-family: inherit;
+  font-size: 12px;
+  color: #fff;
+  background: var(--primary);
+  border: 0;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background .15s ease;
+}
+.music-invite-go:hover { background: var(--primary-deep); }
+.music-invite-go:disabled { opacity: .6; cursor: default; }
+
 .music-stage-progress { flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 14px 0; }
 .music-stage-time { flex: none; font-size: 10.5px; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
 .music-stage-track { flex: 1 1 auto; height: 3px; border-radius: 3px; background: var(--line-soft); overflow: hidden; }

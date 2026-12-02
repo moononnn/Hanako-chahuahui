@@ -2701,3 +2701,36 @@ test("复制要真的进剪贴板：先走宿主那条，一层不行就往下�
   // 只有真写进去才敢说「复制好了」
   assert.match(panel, /await writeClipboard\(text\);\s*\n\s*closeMessageFeed\(\);\s*\n\s*setStatus\("复制好了"\)/);
 });
+
+test("一起听两头都能开：谁发起听谁的，谁都能退（2026-12-02）", () => {
+  const tool = fs.readFileSync(new URL("../lib/listen-together-tool.js", import.meta.url), "utf8");
+  // 她定的规矩：随时切、随时退；歌单归属看谁发起。
+  // 前端：主按钮按状态分三路（退 / 接 / 发邀请），拒的那一下有独立按钮。
+  assert.match(panel, /async function onMusicInviteClick\(\)/);
+  assert.match(panel, /if \(mine\?\.state === "joined"\) return leaveListenTogether\(\)/, "在一起听时主按钮是退出");
+  assert.match(panel, /if \(mine\?\.by === "partner" && mine\?\.state === "invited"\) return acceptTogetherInvite\(\)/, "ta 邀的要能接下");
+  assert.match(panel, /action: "leave"/, "退出不走 decline 那一条，得让后端知道是「不听了」");
+  assert.match(panel, /el\.musicDecline\?\.addEventListener\("click"/, "「算了」得接上");
+
+  // 接下邀请之后队列要换成 ta 那份，并真的开声
+  assert.match(panel, /async function acceptTogetherInvite\(\{ expectTrackId = "" \} = \{\}\)/);
+  assert.match(panel, /if \(data\?\.queue\) applyMusicQueue\(data\.queue\)/);
+  assert.match(panel, /await startTrack\(track\)/);
+
+  // 邀请走消息流，所以聊天里得有那张能点的卡
+  assert.match(panel, /if \(lastRow && m\.kind === "music-invite"\) renderMusicInviteCard\(lastRow, m\)/);
+  assert.match(panel, /void acceptTogetherInvite\(\{ expectTrackId: track\.id \}\)/);
+  assert.match(panelCss, /\.music-invite-card \{/);
+  assert.match(panelCss, /\.music-invite-go \{/);
+
+  // 后端：记住是谁发起的、听哪份歌单；接受时拿它建队列
+  assert.match(app, /const queue = list \? musicQueue\.fromList\(list, current\.together\.trackId\) : null/);
+  assert.match(app, /by: "user"/);
+  assert.match(tool, /by: "partner"/, "工具发起的那一场要标出是谁开的");
+  assert.match(app, /kind: "music-invite"/, "邀请要落进消息流，不能只在面板上亮牌");
+  assert.match(app, /registerListenTogetherTool\(\{?\s*[\s\S]{0,120}musicLists/, "工具要拿到歌单仓库才能挑歌");
+
+  // ta 的歌单：切到某位伙伴时后台预热，失败也别挡路
+  assert.match(app, /if \(who\) kickMusicTaste\(who\)/);
+  assert.match(app, /function kickMusicTaste\(agentId\)[\s\S]{0,220}void maybeSeedPartnerMusic\(agentId\)\.catch\(\(\) => \{\}\)/);
+});
