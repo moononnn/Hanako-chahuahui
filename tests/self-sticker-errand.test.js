@@ -77,3 +77,25 @@ test("认栽之后会有一句交代，说过一次就不再念", () => {
   assert.equal(errandOwedLine({ ...gaveUp, toldAt: at("2026-12-02T11:00:00.000Z") }), "", "说过了就不再念");
   assert.equal(errandOwedLine(errandDone(errand, { now: NOW })), "", "做成了不念");
 });
+
+test("点单那句话记进账里，同一句只认一次（2026-12-03）", () => {
+  // 实机：21:37 点的单 21:40 就做好了，21:41 下一轮那句老话还在窗口里，
+  // 又记一笔，于是 23:48 再还一次、第二天 06:49 又还一次，同一张表情包做了三遍。
+  const row = normalizeErrand({ at: at("2026-12-02T12:37:00.000Z"), said: "你自己做一个", askedId: "m_abc", askedDay: "2026-12-02" });
+  assert.equal(row.askedId, "m_abc");
+  assert.equal(row.askedDay, "2026-12-02");
+  // 老数据没这两个字段也不能炸
+  const old = normalizeErrand({ at: at("2026-12-02T12:37:00.000Z"), said: "你自己做一个" });
+  assert.equal(old.askedId, "");
+  assert.equal(old.askedDay, "");
+});
+
+test("欠条不跨天还：睡一觉起来不该突然说「我那张弄好了」（2026-12-03）", () => {
+  // 实机：21:47 点的单挂到第二天 06:49，她发张早安图就被拿去还账。
+  const owed = normalizeErrand({ at: at("2026-12-02T13:47:00.000Z"), said: "你自己做一个", askedDay: "2026-12-02" });
+  assert.equal(errandRipe(owed, { now: Date.parse("2026-12-02T21:50:00.000Z"), day: "2026-12-02" }), true, "当天内照还");
+  assert.equal(errandRipe(owed, { now: Date.parse("2026-12-02T22:49:00.000Z"), day: "2026-12-03" }), false, "跨天就不还了");
+  // 没记日期的老欠条不受这条影响
+  const legacy = normalizeErrand({ at: at("2026-12-02T13:47:00.000Z"), said: "你自己做一个" });
+  assert.equal(errandRipe(legacy, { now: Date.parse("2026-12-02T22:49:00.000Z"), day: "2026-12-03" }), true);
+});

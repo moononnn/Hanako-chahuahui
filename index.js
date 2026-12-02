@@ -9977,7 +9977,7 @@ export function apply(ctx) {
     // 自制表情（2026-12-02）：她发了图、又说「照着做一个你的」，就当场做一张。
     // 以前这条路压根没接，它只能回一句「我记到了」，或者拿一张照片乱顶。
     // 先于“承诺捕获”判定：这一轮本来就是要表情，不能先被当成拍照片。
-    const herRecentAsks = [...threadMessages].slice(-8)
+    const herRecentAsks = [...threadMessages].slice(-3)
       .filter((row) => row?.role === "user")
       .map((row) => String(row?.text ?? "")).join("\n");
     const wantsSelfSticker = /(?:做|弄|画|整|搞)[^。！？\n]{0,8}(?:一个|一张)[^。！？\n]{0,8}(?:你自己|你的)|(?:参考|照|按)[^。！？\n]{0,6}(?:这个|这张)[^。！？\n]{0,10}(?:做|弄|画)/u.test(herRecentAsks);
@@ -10008,8 +10008,14 @@ export function apply(ctx) {
     // 自主那一档（2026-12-02）：她发了个好玩的，它自己也想弄一个，不用她开口。
     // 小概率、一天一张、隔四小时，不连着跟。
     const herLatestTurn = [...threadMessages].reverse().find((row) => row?.role === "user" && !row.recalled) ?? null;
-    // 她这句话是在要一张「你自己的表情」吗（明确点单，或者只是放权说「想做就做」）
-    const errandAsk = detectSelfStickerErrand(herRecentAsks);
+    // 她哪句话在点单，就把那句的消息 id 一起记住：同一句只记一笔账（2026-12-03）。
+    // 只扫最近三条：以前扫八条，十分钟前的老话会一直被当成新的一次请求。
+    let errandAsk = "";
+    let errandFromId = "";
+    for (const row of [...threadMessages].reverse().filter((one) => one?.role === "user" && !one.recalled).slice(0, 3)) {
+      const hit = detectSelfStickerErrand(String(row?.text ?? ""));
+      if (hit) { errandAsk = hit; errandFromId = String(row?.id ?? ""); break; }
+    }
     const herPicture = Boolean(herLatestTurn && (herLatestTurn.attachment?.id || herLatestTurn.kind === "sticker"));
     const herPictureFun = Boolean(herLatestTurn)
       && (herLatestTurn.kind === "sticker" || /表情|贴纸|梗|可爱|贴图/u.test(String(herLatestTurn.attachment?.description ?? "")));
@@ -10052,16 +10058,30 @@ export function apply(ctx) {
       // 她想让做，这一轮却做不成（手上没动作参考、生图关着、额度紧）：记成欠条。
       // 不记的话，口头应一句「我记到了」就真的没了——她已经这样等了整整一天（2026-12-02）。
       const owed = normalizeErrand(store.getProactiveState(agentId).selfStickerErrand);
-      if (!owed || owed.doneAt) {
+      /*
+       * 同一句话只记一笔（2026-12-03）。
+       *
+       * 以前只看「上一张做完了没有」，而扫的是最近 8 条她的话：
+       * 21:37 点的那单 21:40 就做好了，21:41 下一轮那句老话还在窗口里，
+       * 又记一笔，于是 23:48 再还一次、今天 06:49 又还一次——同一张表情包做了三遍，
+       * 她那边看到的就是「昨天弄好了今天又弄一遍」。
+       * 现在按点单那句话的消息 id 认账：已经为这句记过，就不再重复记。
+       */
+      const handled = Boolean(owed && errandFromId && owed.askedId === errandFromId);
+      if (!handled && (!owed || owed.doneAt || owed.gaveUpAt)) {
         store.setProactiveState(agentId, {
           selfStickerErrand: {
             at: new Date().toISOString(),
             said: String(errandAsk).slice(0, 120),
             // 记住「照哪张」：跨轮兜现时她可能又发过别的图，不能换成后来那张。
             sourceId: String(stickerSourceNow?.id ?? ""),
+            askedId: errandFromId,
+            askedDay: dayKey(new Date()),
           },
         });
         diagnostics({ event: "chat.sticker.errand.saved", agentId, hasSource: Boolean(stickerSourceNow) });
+      } else if (handled) {
+        diagnostics({ event: "chat.sticker.errand.duplicate", agentId });
       }
     }
     const preparedImage = stickerRequest
