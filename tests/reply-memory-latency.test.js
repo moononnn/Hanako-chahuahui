@@ -9,6 +9,8 @@ const isChat = (entry) => String(entry?.systemPrompt ?? "").includes("茶话会"
 test("旧日账不挡第一轮；后台日账未结束时下一轮仍能生成，失败后不逐消息重试", async () => {
   const app = await bootChahuahui({ seed(store) {
     store.setPartnerSettings("nova", { phone: { holding: true, untilMs: Date.now() + 3600000 }, voice: { enabled: false } });
+    // 记忆整理只认「伙伴指定 / 全局 / 伙伴在Hana里的默认」，这里给这位伙伴指定一条。
+    store.setPartnerSettings("nova", { model: { provider: "test-provider", model: "test-model" } });
     store.appendMessage("nova", { role: "user", text: "旧日的聊天", at: new Date(Date.now() - 86400000).toISOString() });
     store.appendMessage("nova", { role: "assistant", text: "旧日的回应", at: new Date(Date.now() - 86399000).toISOString() });
   } });

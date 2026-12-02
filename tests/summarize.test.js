@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import {
+  boundMaterialRows,
   cleanSummary,
   dailySpec,
   isUsableSummary,
@@ -9,6 +10,11 @@ import {
   isProfileIdentitySafe,
   runSummary,
   segmentSpec,
+  DAILY_SYSTEM,
+  PROFILE_SYSTEM,
+  SEGMENT_SYSTEM,
+  INPUT_BUDGETS,
+  SUMMARY_LIMITS,
 } from "../lib/summarize.js";
 
 const msg = (role, text) => ({ role, text, at: "2026-09-12T01:00:00.000Z" });
@@ -31,11 +37,51 @@ test("摘要和日账折成一行，档案允许分段", () => {
   assert.equal(cleanSummary("第一段\n\n第二段", "profile"), "第一段\n\n第二段");
 });
 
-test("超长会截断并带上省略号", () => {
+test("清洗不再硬截：超上限交给上层判失败", () => {
   const long = "字".repeat(400);
   const out = cleanSummary(long, "segment");
-  assert.equal(out.length, 240);
-  assert.ok(out.endsWith("…"));
+  assert.equal(out.length, 400, "洗完的正文原样保留，不截一刀");
+  assert.ok(!out.endsWith("…"));
+});
+
+test("提示词要短而且完整", () => {
+  assert.match(SEGMENT_SYSTEM, /二百字/);
+  assert.match(DAILY_SYSTEM, /三百字/);
+  for (const prompt of [SEGMENT_SYSTEM, DAILY_SYSTEM, PROFILE_SYSTEM]) {
+    assert.match(prompt, /写完整/, "别留半句话，也别为省字漏掉关键的事");
+  }
+});
+
+test("关系档案只写描述性认识，长期相处规则留给独立的规则账", () => {
+  assert.match(PROFILE_SYSTEM, /描述性/);
+  assert.match(PROFILE_SYSTEM, /以后都|每次都/);
+  assert.match(PROFILE_SYSTEM, /独立的规则账/);
+  assert.match(PROFILE_SYSTEM, /别在这里新造/);
+});
+
+test("超上限的摘要算失败：不截、不落库", async () => {
+  const result = await runSummary(async () => "字".repeat(400), segmentSpec([msg("user", "累")]));
+  assert.equal(result.ok, false);
+  assert.equal(result.reason, "too-long");
+  assert.equal(result.limit, SUMMARY_LIMITS.segment);
+  assert.equal(result.length, 400);
+});
+
+test("档案超上限也算失败，旧稿留在原地", async () => {
+  const result = await runSummary(async () => "字".repeat(1200), profileSpec("旧档案", [msg("user", "在吗")], "阿舟"));
+  assert.equal(result.ok, false);
+  assert.equal(result.reason, "too-long");
+  assert.equal(result.limit, SUMMARY_LIMITS.profile);
+});
+
+test("缺模型算安静暂停，不当成模型炸了", async () => {
+  const result = await runSummary(async () => {
+    const error = new Error("记忆整理没有可用的伙伴聊天模型");
+    error.code = "MEMORY_NO_MODEL";
+    throw error;
+  }, segmentSpec([msg("user", "在吗")]));
+  assert.equal(result.ok, false);
+  assert.equal(result.reason, "no-model");
 });
 
 test("太短或空的当没写出来", () => {
@@ -126,4 +172,104 @@ test("没有 spec 直接返回失败，不发请求", async () => {
   }, null);
   assert.equal(result.ok, false);
   assert.equal(called, false);
+});
+
+// ── 摘要输入的总字符预算（2026-12-02）─────────────────────────
+
+test("段落输入有总预算：极长的一条掐头去尾，两头都留着", () => {
+  const spec = segmentSpec([
+    msg("user", "开头那句"),
+    msg("assistant", "长".repeat(6000)),
+    msg("user", "结尾那句"),
+  ], "阿舟");
+  assert.ok(spec.userText.length <= INPUT_BUDGETS.segment, `输入 ${spec.userText.length} 不该超预算`);
+  assert.match(spec.userText, /开头那句/);
+  assert.match(spec.userText, /结尾那句/);
+  assert.match(spec.userText, /中段省略/);
+  assert.ok(spec.stats.elided >= 1);
+  assert.equal(spec.stats.messages, 3, "一条都不丢：省的是长度，不是消息");
+});
+
+test("完整消息优先：短的不会被削", () => {
+  const short = "短消息";
+  const spec = segmentSpec([
+    msg("user", short),
+    msg("assistant", "长".repeat(6000)),
+  ], "阿舟");
+  assert.match(spec.userText, new RegExp(short));
+  assert.ok(spec.userText.includes(`阿舟：${short}`), "短消息原样保留");
+});
+
+test("日账输入再长也覆盖整段时间", () => {
+  const many = Array.from({ length: 200 }, (_, index) => msg("user", `第${index}条，这句话不算短但也不长`.repeat(6)));
+  const spec = dailySpec(many, "2026-09-12", "阿舟");
+  assert.ok(spec.userText.length <= INPUT_BUDGETS.daily, `输入 ${spec.userText.length} 不该超预算`);
+  assert.match(spec.userText, /第0条/);
+  assert.match(spec.userText, /第199条/);
+});
+
+test("画像的前缀、旧画像和资料卡都算在总上限里", () => {
+  const spec = profileSpec("旧".repeat(3000), [msg("user", "在吗")], "阿舟", "事实".repeat(3000), "小七");
+  assert.ok(spec.userText.length <= INPUT_BUDGETS.profile, `输入 ${spec.userText.length} 不该超预算`);
+  assert.match(spec.userText, /现在的档案：/);
+  assert.match(spec.userText, /主对话框那边一直记着的/);
+  assert.match(spec.userText, /最近在茶话会里聊过的/);
+});
+
+test("画像里没有事实和近期聊天时也说清情况", () => {
+  const spec = profileSpec("", [], "阿舟");
+  assert.match(spec.userText, /第一版/);
+  assert.match(spec.userText, /还没怎么聊过/);
+  assert.ok(spec.userText.length <= INPUT_BUDGETS.profile);
+});
+
+test("极端堆积也不越界：段落只装一段前缀", () => {
+  const many = Array.from({ length: 2000 }, (_, index) => msg("user", `第${index}条消息，这句话不算短但也不长`.repeat(4)));
+  const spec = segmentSpec(many, "阿舟");
+  assert.ok(spec.userText.length <= INPUT_BUDGETS.segment, `输入 ${spec.userText.length} 不该超预算`);
+  assert.ok(spec.messages.length < many.length, "装不下的那些留在队里等下一趟");
+  assert.ok(spec.messages.length > 0);
+  // 装进去的是最老的一段前缀，后面的还没轮到
+  assert.equal(spec.messages[0].text, many[0].text);
+  assert.equal(spec.messages.at(-1).text, many[spec.messages.length - 1].text);
+});
+
+test("极端堆积也不越界：日账均匀取样，首尾必选并留记号", () => {
+  const many = Array.from({ length: 2000 }, (_, index) => msg("user", `第${index}条消息，这句话不算短但也不长`.repeat(4)));
+  const spec = dailySpec(many, "2026-09-12", "阿舟");
+  assert.ok(spec.userText.length <= INPUT_BUDGETS.daily, `输入 ${spec.userText.length} 不该超预算`);
+  assert.equal(spec.stats.sampled, true);
+  assert.match(spec.userText, /第0条/);
+  assert.match(spec.userText, /第1999条/);
+  assert.match(spec.userText, /中间有些话没放进来/);
+  assert.ok(spec.messages.length < many.length);
+  assert.ok(spec.messages.length >= 2);
+});
+
+test("取样首尾必选，短的整句留着", () => {
+  const many = Array.from({ length: 500 }, (_, index) => msg("user", index === 0 || index === 499 ? "短句" : "长".repeat(200)));
+  const spec = dailySpec(many, "2026-09-12", "阿舟");
+  assert.ok(spec.userText.length <= INPUT_BUDGETS.daily);
+  assert.match(spec.userText, /阿舟：短句/);
+});
+
+test("长期提取那份请求用裁后副本，逐字证据仍认原件", () => {
+  const rows = [{ id: "m1", role: "user", text: "原话".repeat(200000) }];
+  const bounded = boundMaterialRows(rows);
+  assert.ok(bounded[0].text.length <= 1200, "一条超长的话不能把请求撑爆");
+  assert.equal(bounded[0].id, "m1");
+  assert.ok(rows[0].text.startsWith(bounded[0].text.slice(0, 40)), "头还在");
+  assert.equal(rows[0].text.includes(bounded[0].text), false, "裁后副本不是原件的子串，省略记号当不了证据");
+  const short = [{ id: "m2", role: "user", text: "短短一句" }];
+  assert.equal(boundMaterialRows(short)[0], short[0], "短消息原样进请求");
+});
+
+test("被长度截断的输出不算稿子", async () => {
+  const result = await runSummary(async () => {
+    const error = new Error("记忆生成被长度截断");
+    error.code = "MEMORY_TRUNCATED";
+    throw error;
+  }, segmentSpec([msg("user", "在吗")]));
+  assert.equal(result.ok, false);
+  assert.equal(result.reason, "truncated");
 });

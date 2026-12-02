@@ -1,5 +1,11 @@
 # TESTING · 茶话会
 
+## 记忆整理与旧话回查（2026-12-02）
+
+- 摘要：`node --test tests/summarize.test.js tests/memory-pipeline.test.js tests/memory.test.js tests/model.test.js tests/rebuild-queue.test.js`。覆盖超长或供应商明确截断不入账、旧稿保留、输入篇幅与首尾覆盖、无可用配置不借宿主焦点模型、每位伙伴独立整理。
+- 回查与规则：`node --test tests/history-lookup.test.js tests/history-lookup-routes.test.js tests/chat-search.test.js tests/adaptation.test.js tests/adaptation-evidence.test.js tests/observed.test.js tests/longterm.test.js tests/longterm-routes.test.js`。普通回复走模拟模型工具回合：可查当前伙伴旧原话，不回送窗口内或已撤回内容，不读其他伙伴，不走公开搜索；没有命中时不造细节。近期口味或单次反馈不升格，明确长期约定仍可生效。
+- 上述用例使用隔离账本与模型模拟；不改真实聊天记录。真实模型是否会主动使用回查、总结能否保留最重要细节，需要另外观察，不用模拟通过替代实机感受。
+
 ## 回话时顺手点一下：投喂补的第二种时机（2026-11-29）
 
 - 反馈：她说右键「投喂」几乎不出现，自己用法就是看到一句不错的话顺手点一下。上一轮排查已确认卡点在候选门槛（这条后面只要伙伴回过话就排除），普通聊天基本没有位置。

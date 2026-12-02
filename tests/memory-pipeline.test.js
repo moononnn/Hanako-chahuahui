@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import { pathToFileURL } from "node:url";
 import { bootChahuahui } from "./helpers/app-harness.js";
-import { PROFILE_SYSTEM } from "../lib/summarize.js";
+import { PROFILE_SYSTEM, SEGMENT_SYSTEM } from "../lib/summarize.js";
 import { createStore } from "../lib/store.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 
@@ -13,6 +13,8 @@ async function setup(t, seedExtra = () => {}) {
   let utilityCalls = 0;
   const app = await bootChahuahui({ entryUrl, seed(store, ctx) {
     store.setGlobalSettings({ proactiveEnabled: false });
+    // 记忆整理只认「伙伴指定 / 全局 / 伙伴在Hana里的默认」，默认给这位伙伴指定一条。
+    store.setPartnerSettings("nova", { model: { provider: "test-provider", model: "test-model" } });
     store.appendMessage("nova", { id: "u", role: "user", text: "我们一起照看院子里的薄荷吧" });
     store.appendMessage("nova", { id: "a", role: "assistant", text: "好，记得浇水", repliedTo: "u" });
     ctx.models.utility = async () => { utilityCalls++; throw new Error("shared utility must not be used"); };
@@ -26,6 +28,10 @@ function answerNormally(app) {
   app.models.answer(() => true, "[]");
 }
 const tidy = (app) => app.request("POST", "/memory/nova/tidy", { json: {} });
+/** 清掉伙伴单独指定的模型（记忆整理改看全局和伙伴在Hana里的默认）。 */
+function clearPartnerModel(store) {
+  store.setPartnerSettings("nova", { model: null });
+}
 
 test("记忆整理跟随伙伴显式聊天模型，画像和话题均不调用共享工具模型", async (t) => {
   const app = await setup(t, (store, ctx) => {
@@ -53,7 +59,7 @@ test("记忆整理跟随伙伴显式聊天模型，画像和话题均不调用�
 
 test("未单独选模时，记忆沿用同一伙伴的Hana默认模型", async (t) => {
   const app = await setup(t, (_store, ctx) => {
-    const original = ctx.bus.request;
+    clearPartnerModel(_store);    const original = ctx.bus.request;
     ctx.bus.request = async (type, payload) => type === "agent:profile"
       ? { agent: { id: "nova", name: "小花" }, profile: { models: { chat: { provider: "agent-provider", model: "agent-model" } } } }
       : original(type, payload);
@@ -147,4 +153,133 @@ test("没有可用聊天模型时保留空画像，不回退共享工具模型",
   assert.equal(app.store.readMemory("nova").profile.text, "");
   assert.equal(app.models.calls.length, 0);
   assert.equal(app.utilityCalls(), 0);
+});
+
+test("目录里只有宿主当前焦点模型时，记忆整理不落到它身上", async (t) => {
+  const app = await setup(t, (store, ctx) => {
+    clearPartnerModel(store);
+    ctx.models.list = async () => ({ models: [
+      { provider: "host-provider", model: "host-focus-model", isCurrent: true },
+    ] });
+  });
+  answerNormally(app);
+  const response = await tidy(app);
+  assert.equal(response.body.profile.updated, false);
+  assert.equal(response.body.profile.reason, "no-model");
+  assert.equal(response.body.topics.extracted, false);
+  assert.equal(app.models.calls.length, 0, "一个字都不该发给焦点模型");
+  assert.equal(app.utilityCalls(), 0);
+  assert.equal(app.store.readMemory("nova").profile.text, "");
+  assert.equal(createStore(app.dataDir).getPartnerSettings("nova").profileRefreshedAt ?? null, null);
+  assert.equal(app.store.getTopicBook("nova").extractedThroughId ?? null, null);
+});
+
+test("缺模型只停着这位伙伴的后台，不动别的伙伴的正常回复", async (t) => {
+  const app = await setup(t, (store, ctx) => {
+    clearPartnerModel(store);
+    ctx.models.list = async () => ({ models: [
+      { provider: "host-provider", model: "host-focus-model", isCurrent: true },
+    ] });
+  });
+  answerNormally(app);
+  const response = await tidy(app);
+  assert.equal(response.body.profile.updated, false);
+  assert.equal(app.models.calls.length, 0);
+  assert.equal(app.utilityCalls(), 0);
+  assert.equal(app.serviceCalls.length, 0, "没有模型就不该往记忆服务发请求");
+});
+
+test("摘要超上限时不落库、不推水位，旧稿留着", async (t) => {  const app = await setup(t, (store) => {
+    store.setProfile("nova", "旧档案里的一句话，别被顶掉。");
+  });
+  app.models.answer((request) => request.systemPrompt === PROFILE_SYSTEM, "长".repeat(1200));
+  app.models.answer(() => true, "[]");
+  const response = await tidy(app);
+  assert.equal(response.body.profile.updated, false);
+  assert.equal(response.body.profile.reason, "too-long");
+  assert.equal(app.store.readMemory("nova").profile.text, "旧档案里的一句话，别被顶掉。");
+  assert.equal(createStore(app.dataDir).getPartnerSettings("nova").profileRefreshedAt ?? null, null);
+  assert.equal(response.body.topics.extracted, true, "画像这一趟失败不连累话题本");
+  assert.equal(app.utilityCalls(), 0);
+});
+
+test("取证请求不会因为一条超长的话变成无限大", async (t) => {
+  const app = await setup(t, (store) => {
+    store.setPref("nova", { context: { keepMessages: 2, keepChars: 400, rollupMinMessages: 3, keepTurns: 1, rollupEveryTurns: 1, rollupBatchMax: 80 } });
+    store.appendMessage("nova", { id: "huge", role: "user", text: "长".repeat(300000) });
+    store.appendMessage("nova", { id: "u2", role: "user", text: "第二条" });
+    store.appendMessage("nova", { id: "a2", role: "assistant", text: "回一句" });
+    store.appendMessage("nova", { id: "u3", role: "user", text: "第三条" });
+  });
+  app.models.answer((request) => request.systemPrompt === SEGMENT_SYSTEM, "她们聊了薄荷。");
+  app.models.answer((request) => request.systemPrompt === PROFILE_SYSTEM, PROFILE);
+  app.models.answer(() => true, '{"facts":[],"entries":[]}');
+  await tidy(app);
+  const factCall = app.serviceCalls.find((call) => String(call.payload?.systemPrompt ?? "").includes("长期条目"));
+  assert.ok(factCall, "取证请求该发出去");
+  assert.ok(factCall.payload.userText.length < 20000, `取证请求 ${factCall.payload.userText.length} 太大`);
+  const segmentCall = app.serviceCalls.find((call) => String(call.payload?.systemPrompt ?? "").includes("滚出最近的上下文"));
+  assert.ok(segmentCall, "段落请求该发出去");
+  assert.ok(segmentCall.payload.userText.length < 20000, `段落请求 ${segmentCall.payload.userText.length} 太大`);
+  assert.equal(app.utilityCalls(), 0);
+});
+
+/** 把 keepMessages / rollupMinMessages 压小，几条消息就能凑出一批溢出。 */
+const ROLLUP_CONTEXT = {
+  keepMessages: 2,
+  keepChars: 400,
+  rollupMinMessages: 3,
+  keepTurns: 1,
+  rollupEveryTurns: 1,
+  rollupBatchMax: 80,
+};
+
+test("旧稿超上限：摘要不落库，水位不动", async (t) => {
+  const app = await setup(t, (store) => {
+    store.setPref("nova", { context: ROLLUP_CONTEXT });
+    store.appendMessage("nova", { id: "m1", role: "user", text: "第一条" });
+    store.appendMessage("nova", { id: "m2", role: "assistant", text: "回一句" });
+    store.appendMessage("nova", { id: "m3", role: "user", text: "第三条" });
+    store.appendMessage("nova", { id: "m4", role: "assistant", text: "再回一句" });
+  });
+  app.models.answer((request) => request.systemPrompt === SEGMENT_SYSTEM, "长".repeat(400));
+  app.models.answer((request) => request.systemPrompt === PROFILE_SYSTEM, PROFILE);
+  app.models.answer(() => true, '{"facts":[],"entries":[]}');
+  const response = await tidy(app);
+  assert.equal(response.body.rolled.rolled, false);
+  assert.equal(response.body.rolled.reason, "too-long");
+  assert.equal(app.store.getThread("nova").rolledThroughId ?? null, null, "水位不动");
+  assert.equal(app.store.readMemory("nova").archive.length, 0, "摘要不落库");
+  assert.equal(app.utilityCalls(), 0);
+});
+
+test("只覆盖一段前缀：水位只推到真正覆盖的那一条，没覆盖的还留在队里", async (t) => {
+  const app = await setup(t, (store) => {
+    store.setPref("nova", { context: ROLLUP_CONTEXT });
+    for (const id of ["m1", "m2", "m3", "m4", "m5", "m6"]) {
+      store.appendMessage("nova", {
+        id,
+        role: ["m1", "m3", "m5"].includes(id) ? "user" : "assistant",
+        text: `${id}${id}${id}`.repeat(500),
+      });
+    }
+  });
+  app.models.answer((request) => request.systemPrompt === SEGMENT_SYSTEM, "她们聊了一些事。");
+  app.models.answer((request) => request.systemPrompt === PROFILE_SYSTEM, PROFILE);
+  app.models.answer(() => true, '{"facts":[],"entries":[]}');
+  const response = await tidy(app);
+  assert.equal(response.body.rolled.rolled, true, JSON.stringify(response.body.rolled));
+  const watermark = app.store.getThread("nova").rolledThroughId ?? null;
+  assert.ok(watermark, "水位得往前走");
+  assert.notEqual(watermark, "m6", "没被覆盖的消息不许被水位带过去");
+  const pendingIds = app.store.pendingMessages("nova").map((row) => row.id);
+  assert.ok(pendingIds.includes("m6"), "没覆盖的那条还得留在队里等下一趟");
+  const archive = app.store.readMemory("nova").archive;
+  assert.equal(archive.length, 1);
+  assert.ok(archive[0].count < 6, "摘要只声称覆盖到它真正看到的那几条");
+  // 取证请求用的是同一批（被覆盖的）材料。
+  const factCall = app.serviceCalls.find((call) => String(call.payload?.systemPrompt ?? "").includes("长期条目"));
+  assert.ok(factCall, "取证请求该发出去");
+  const material = JSON.parse(factCall.payload.userText).material ?? [];
+  assert.equal(material.length, archive[0].count, "取证材料与摘要覆盖的是同一批");
 });

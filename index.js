@@ -67,6 +67,7 @@ import {
   modelKey,
   resolveModelChoice,
   resolveModelChain,
+  resolveMemoryModelChoice,
   setUsageObserver,
   withModelDeadline,
 } from "./lib/model.js";
@@ -102,7 +103,7 @@ import {
   splitForContext,
   selectReplyContext,
 } from "./lib/memory.js";
-import { dailySpec, isProfileIdentitySafe, profileSpec, runSummary, segmentSpec } from "./lib/summarize.js";
+import { boundMaterialRows, dailySpec, isProfileIdentitySafe, profileSpec, runSummary, segmentSpec } from "./lib/summarize.js";
 import { buildWorkfeedText, normalizeWorkEvent, recentWorkActivity, relatedWorkfeedText } from "./lib/workfeed.js";
 import { SELF_APPEARANCE_FILE, normalizeAppearance, selfAppearancePrompt, selfAppearanceVisionHint } from "./lib/self-appearance.js";
 import { createWorkBusy, noteWorkBusyEnd, noteWorkBusyStart, workBusyDelay, workBusyJustFinished, workBusyLevel, workBusyPrompt, workBusyRecentlyActive } from "./lib/work-busy.js";
@@ -233,6 +234,7 @@ import { normalizeVideoBook, makeVideoCandidate, addVideoCandidate, nextVideoCan
   selectVideoShares, videoRecallText, videoCognitions, applyVideoFeedback, videoShareLimit, videoQuotaAvailable, noteVideoSent, matchVideoStop,
   hasVideoShareLink, selectVideoResults } from "./lib/video-sharing.js";
 import { findPreviousSearchContext, filterRelevantSearchResults, isChatSearchCandidate, isFreshEnough, searchForChat } from "./lib/chat-search.js";
+import { createHistoryLookup, HISTORY_LOOKUP_TOOL_NAME, shouldOfferHistoryLookup } from "./lib/history-lookup.js";
 import { SEARCH_TOOL, SEARCH_TOOL_NAME, TOOL_EMPTY_TEXT, TOOL_UNSAFE_TEXT, formatToolResults, sanitizeToolQuery } from "./lib/search-tool.js";
 import {
   OPEN_PAGE_TOOL,
@@ -4249,6 +4251,8 @@ export function apply(ctx) {
   const memoryChain = new Map();
   const memoryRetryAt = new Map(); // 失败退避只管后台任务，不拦眼前聊天。
   const memoryWorkScheduled = new Set();
+  const memoryModelPause = new Map(); // 缺模型时的安静暂停：这段时间内不再翻目录。
+  const MEMORY_MODEL_PAUSE_MS = 5 * 60_000;
 
   function queueMemoryJob(agentId, job) {
     const prev = memoryChain.get(agentId) ?? Promise.resolve();
@@ -4381,6 +4385,14 @@ export function apply(ctx) {
         systemPrompt: payload.systemPrompt, messages: [{ role: "user", content: payload.userText }],
         modelRef, catalog: [modelRef], maxTokens: payload.maxTokens, temperature: 0.4,
         diagnostics, retryDelaysMs: [], allowUtilityFallback: false, strictOutput: true, signal,
+      }).catch((error) => {
+        // provider 明说被长度截断的（stopReason=length）不算稿子：拒绝，不拿半截充数。
+        if (error?.code === "MODEL_INCOMPLETE_RESPONSE" && error?.stopReason === "length") {
+          const truncated = new Error("记忆生成被长度截断");
+          truncated.code = "MEMORY_TRUNCATED";
+          throw truncated;
+        }
+        throw error;
       });
     }, { allowCrossApp: false });
   } catch (error) {
@@ -4411,21 +4423,62 @@ export function apply(ctx) {
     diagnostics({ event: "chat.image.service.unavailable", error: describeError(error) });
   }
 
-  // 记忆材料交给该伙伴当前的聊天模型；一次任务固定选择，不借共享工具模型代写。
+  /**
+   * 缺模型不是错，是「这会儿没得选」：后台安静停着，不写也不推水位。
+   * 上层按 code 认出它，别当成模型炸了去烧重试。
+   */
+  function memoryNoModelError(message) {
+    const error = new Error(message);
+    error.code = "MEMORY_NO_MODEL";
+    return error;
+  }
+
+  /**
+   * 记忆材料交给该伙伴自己的模型；一次任务固定选择，不借共享工具模型代写。
+   *
+   * 2026-12-02：只认三档——本应用给这位伙伴指定的、本应用全局指定的、
+   * 这位伙伴在 Hana 里给自己配的默认。刻意不退回宿主的「当前焦点模型」：
+   * 那是用户此刻在模型选择器里选中的，跟后台整理对不上，也可能是条付费通道。
+   * 三档都没有可用模型时安静停着：这一位伙伴的后台不整理，不影响正常回复，
+   * 也不影响别的伙伴（选型是按伙伴算的）。
+   */
   function memoryAsker(agentId) {
     let selected;
+    const resolveChoice = async () => {
+      const paused = memoryModelPause.get(agentId);
+      if (paused && Date.now() - paused.at < MEMORY_MODEL_PAUSE_MS) {
+        throw memoryNoModelError(paused.reason);
+      }
+      let catalog = null;
+      try {
+        catalog = await ctx.models.list();
+      } catch (error) {
+        diagnostics({ event: "memory.model.catalog-failed", agentId, error: describeError(error) });
+        memoryModelPause.set(agentId, { at: Date.now(), reason: "记忆整理读不到模型目录" });
+        throw memoryNoModelError("记忆整理读不到模型目录");
+      }
+      const choice = resolveMemoryModelChoice(catalog, {
+        partnerRef: store.getPartnerSettings(agentId).model,
+        globalRef: store.getGlobalSettings().model,
+        agentRef: await agentDefaultModel(agentId),
+      });
+      if (!choice) {
+        diagnostics({ event: "memory.model.missing", agentId });
+        memoryModelPause.set(agentId, { at: Date.now(), reason: "记忆整理没有可用的伙伴聊天模型" });
+        throw memoryNoModelError("记忆整理没有可用的伙伴聊天模型");
+      }
+      memoryModelPause.delete(agentId);
+      diagnostics({ event: "memory.model.choice", agentId, ...choice });
+      return { catalog, choice };
+    };
     return async (systemPrompt, userText, maxTokens = 500) => {
-      selected ??= (async () => {
-        const catalog = await ctx.models.list();
-        const choice = resolveModelChoice(catalog, {
-          partnerRef: store.getPartnerSettings(agentId).model,
-          globalRef: store.getGlobalSettings().model,
-          agentRef: await agentDefaultModel(agentId),
+      if (!selected) {
+        selected = resolveChoice().catch((error) => {
+          // 失败不缓存：她等会儿把模型配好了，下一次就该能做上。
+          selected = null;
+          throw error;
         });
-        if (!choice) throw new Error("记忆整理没有可用的伙伴聊天模型");
-        diagnostics({ event: "memory.model.choice", agentId, ...choice });
-        return { catalog, choice };
-      })();
+      }
       const { choice } = await selected;
       const result = await ctx.bus.request("app:chahuahui/memory-generate", {
         systemPrompt, userText: String(userText ?? ""), modelRef: choice,
@@ -4434,6 +4487,34 @@ export function apply(ctx) {
       if (typeof result?.text !== "string" || !result.text.trim()) throw new Error("记忆生成没有有效正文");
       return result.text;
     };
+  }
+
+  /** 摘要输入被掐头去尾或取样过：记一笔，说明这一份覆盖到哪儿了。 */
+  function noteSummaryInput(agentId, kind, stats) {
+    if (!stats?.elided && !stats?.sampled) return;
+    diagnostics({
+      event: "memory.summary.input",
+      agentId,
+      kind,
+      inputChars: stats.inputChars,
+      budget: stats.budget,
+      messages: stats.messages,
+      covered: stats.covered,
+      sampled: Boolean(stats.sampled),
+      elided: stats.elided,
+    });
+  }
+
+  /**
+   * 后台这次没写成：不落库、不推整理水位，旧稿留着。
+   * 缺模型不是模型的错，单独记一笔「暂停」，别混进失败堆里。
+   */
+  function noteMemoryFailure(agentId, event, reason, error) {
+    if (reason === "no-model") {
+      diagnostics({ event: "memory.paused", agentId, reason });
+      return;
+    }
+    diagnostics({ event, agentId, reason, error: error ?? null });
   }
 
   /**
@@ -4845,27 +4926,39 @@ export function apply(ctx) {
       return { rolled: true, count: 0 };
     }
     const askMemory = memoryAsker(agentId);
-    const result = await runSummary(askMemory, segmentSpec(material, USER_NAME));
+    const spec = segmentSpec(material, USER_NAME);
+    noteSummaryInput(agentId, "segment", spec.stats);
+    if (!spec.messages.length) {
+      // 这一批没有能进材料的话（全是空话）：照旧推水位，别卡在这儿。
+      store.markRolledThrough(agentId, plan.batch.at(-1).id);
+      return { rolled: true, count: 0 };
+    }
+    const result = await runSummary(askMemory, spec);
     if (!result.ok) {
       memoryRetryAt.set(retryKey, Date.now() + 5 * 60_000);
-      diagnostics({ event: "memory.rollup.failed", agentId, reason: result.reason, error: result.error ?? null });
+      noteMemoryFailure(agentId, "memory.rollup.failed", result.reason, result.error);
       return { rolled: false, reason: result.reason };
     }
+    // 只认真正被模型看到的那一段：事实提取、摘要落库、水位推进都对齐它。
+    // 没被看到的消息不推水位——它们还得留着，下一趟再被整理。
+    const covered = spec.messages;
     const partners = await listPartners();
     const partnerName = partners.find((row) => row.id === agentId)?.name ?? agentId;
     try {
-      const factSpec = buildLongtermSpec(material, { userName: USER_NAME, partnerName, eligibleIds: eligible });
+      // 取证请求用裁后副本：一条百万字的话不能把请求撑爆。
+      // 逐字证据仍认原件（下面两处传的是 covered），省略记号当不了证据。
+      const factSpec = buildLongtermSpec(boundMaterialRows(covered), { userName: USER_NAME, partnerName, eligibleIds: eligible });
       // 复用原事实整理这一次调用；结构化结果留足正文空间，不增加每轮后台调用。
       const factRaw = await askMemory(factSpec.systemPrompt, factSpec.userText, 2000);
-      const parsedEntries = parseLongtermResult(factRaw, material, new Date(), { eligibleIds: eligible });
-      const parsedFacts = parseFactsResult(factRaw, material);
+      const parsedEntries = parseLongtermResult(factRaw, covered, new Date(), { eligibleIds: eligible });
+      const parsedFacts = parseFactsResult(factRaw, covered);
       if (!parsedEntries.ok || !parsedFacts.ok) throw new Error("facts.parse-failed");
       if (parsedFacts.facts.length) throw new Error("facts.missing-evidence-schema");
       // 模型等待期间撤回或删除的原文不得再被写回，也不推进整理水位。
       if (!batchCurrent()) return { rolled: false, reason: "source-changed" };
       store.appendLongterm(agentId, parsedEntries.entries);
       // 新写入统一走有逐字证据的条目。旧数组/事实字段仅认格式，不把无证据候选再写进旧事实账。
-      store.appendArchive(agentId, makeArchiveEntry(result.text, material));
+      store.appendArchive(agentId, makeArchiveEntry(result.text, covered));
       diagnostics({ event: "memory.facts.ok", agentId, count: 0, ignoredLegacyFacts: parsedFacts.facts.length, longtermCount: parsedEntries.entries.length });
     } catch (error) {
       memoryRetryAt.set(retryKey, Date.now() + 5 * 60_000);
@@ -4873,9 +4966,9 @@ export function apply(ctx) {
       return { rolled: false, reason: "facts-failed" };
     }
     memoryRetryAt.delete(retryKey);
-    store.markRolledThrough(agentId, plan.batch[plan.batch.length - 1].id);
-    diagnostics({ event: "memory.rollup.ok", agentId, count: plan.batch.length, chars: result.text.length });
-    return { rolled: true, text: result.text, count: plan.batch.length };
+    store.markRolledThrough(agentId, covered.at(-1).id);
+    diagnostics({ event: "memory.rollup.ok", agentId, count: covered.length, chars: result.text.length });
+    return { rolled: true, text: result.text, count: covered.length };
   }
 
   /** 关系档案：把新聊到的并进"我认识的她"。 */
@@ -4900,9 +4993,11 @@ export function apply(ctx) {
     const partner = (await listPartners()).find((row) => row.id === agentId);
     const partnerName = partner?.name ?? agentId;
     const judgmentText = remainingOnly ? "" : longtermBlock(recallMemoryEntries(memory, recent.slice(-8).map((row) => row.text ?? "").join(" ")));
-    const result = await runSummary(memoryAsker(agentId), profileSpec(remainingOnly ? "" : memory.profile.text, recent, USER_NAME, facts, partnerName, judgmentText));
+    const spec = profileSpec(remainingOnly ? "" : memory.profile.text, recent, USER_NAME, facts, partnerName, judgmentText);
+    noteSummaryInput(agentId, "profile", spec.stats);
+    const result = await runSummary(memoryAsker(agentId), spec);
     if (!result.ok) {
-      diagnostics({ event: "memory.profile.failed", agentId, reason: result.reason, error: result.error ?? null });
+      noteMemoryFailure(agentId, "memory.profile.failed", result.reason, result.error);
       return { updated: false, reason: result.reason };
     }
     if (memorySourceStamp(agentId) !== sourceStamp) return { updated: false, reason: "source-changed" };
@@ -4951,16 +5046,12 @@ export function apply(ctx) {
     const sourceStamp = dayStamp();
     const sameDay = rows.filter((row) => dayKey(row.at) === lastDay);
     if (sameDay.length === 0) return { closed: false, day: lastDay };
-    const result = await runSummary(memoryAsker(agentId), dailySpec(sameDay, lastDay, USER_NAME));
+    const spec = dailySpec(sameDay, lastDay, USER_NAME);
+    noteSummaryInput(agentId, "daily", spec.stats);
+    const result = await runSummary(memoryAsker(agentId), spec);
     if (!result.ok) {
       memoryRetryAt.set(retryKey, Date.now() + 5 * 60_000);
-      diagnostics({
-        event: "memory.ledger.failed",
-        agentId,
-        day: lastDay,
-        reason: result.reason,
-        error: result.error ?? null,
-      });
+      noteMemoryFailure(agentId, "memory.ledger.failed", result.reason, result.error);
       return { closed: false, day: lastDay, reason: result.reason };
     }
     if (dayStamp() !== sourceStamp) return { closed: false, day: lastDay, reason: "source-changed" };
@@ -4976,9 +5067,11 @@ export function apply(ctx) {
     const sourceStamp = memorySourceStamp(agentId);
     const rows = conversationMessages(store.getThread(agentId).messages).filter((row) => dayKey(row.at) === day);
     if (!rows.length) return { updated: false, reason: "no-remaining-messages" };
-    const result = await runSummary(memoryAsker(agentId), dailySpec(rows, day, USER_NAME));
+    const spec = dailySpec(rows, day, USER_NAME);
+    noteSummaryInput(agentId, "daily", spec.stats);
+    const result = await runSummary(memoryAsker(agentId), spec);
     if (!result.ok) {
-      diagnostics({ event: "memory.ledger.rebuild-after-delete.failed", agentId, day, reason: result.reason });
+      noteMemoryFailure(agentId, "memory.ledger.rebuild-after-delete.failed", result.reason, result.error);
       return { updated: false, reason: result.reason };
     }
     if (memorySourceStamp(agentId) !== sourceStamp) return { updated: false, reason: "source-changed" };
@@ -8567,6 +8660,10 @@ export function apply(ctx) {
     try {
       raw = await memoryAsker(agentId)(spec.systemPrompt, spec.userText, 400);
     } catch (error) {
+      if (error?.code === "MEMORY_NO_MODEL") {
+        noteMemoryFailure(agentId, "memory.topics.failed", "no-model");
+        return { extracted: false, reason: "no-model" };
+      }
       diagnostics({ event: "memory.topics.failed", agentId, error: describeError(error) });
       return { extracted: false, reason: "threw" };
     }
@@ -8970,7 +9067,11 @@ export function apply(ctx) {
     const previousSearchContext = findPreviousSearchContext(threadMessages, latestUser);
     const previousText = previousSearchContext
       || (sincePrevious >= 0 && sincePrevious <= 10 * 60_000 ? previousUser?.text : "");
-    const chatSearch = await searchForChat({
+    const historyIntent = shouldOfferHistoryLookup(latestUser?.text, {
+      knownTopics: recalledEntries.flatMap((row) => row.keys ?? []),
+    });
+    // 回查私下说过的话只走本地工具，别把问旧话当成公开搜索请求。
+    const chatSearch = historyIntent.offer ? { attempted: false, context: "" } : await searchForChat({
       text: latestUser?.text,
       previousText,
       ask: (prompt, text) => askCheap(prompt, text, 180, { timeoutMs: 10_000 }),
@@ -8984,7 +9085,7 @@ export function apply(ctx) {
     // 后台已经搜到材料 → 不给，一份材料够了，两边各搜一次是白花钱；
     // 后台没搜到（或者压根没触发）→ 给，让伙伴自己能发起一次。
     // 以前它没有这个发起权：说「我去查」是句空话，下一轮只能改口「你把链接给我」。
-    const offerSearchTool = !chatSearch.context;
+    const offerSearchTool = !historyIntent.offer && !chatSearch.context;
     // 给了没给、给了用没用，得分开能查：以前只看到 toolCalls:0，分不清是没给还是给了不用。
     diagnostics({ event: "chat.tool.offered", agentId, offered: offerSearchTool, hasPresearch: Boolean(chatSearch.context) });
     const webSearchTool = offerSearchTool
@@ -9218,7 +9319,7 @@ export function apply(ctx) {
       // 自己上网查的工具：后台这一轮没搜到东西时，就把工具给 ta，
       // 让它能自己发起一次（以前它只有张嘴的份儿）。
       // 后台已经拿到材料的那一轮不给：一份材料够了，别两边各搜一次。
-      searchToolText: chatSearch.context ? "" : searchToolText(agentId === compactReplyPilotId ? "compact-v1" : "legacy"),
+      searchToolText: offerSearchTool ? searchToolText(agentId === compactReplyPilotId ? "compact-v1" : "legacy") : "",
       // 链接工具真给了才讲纪律：没给却说“你会开链接”也是骗人。
       pageToolText: pageTools ? PAGE_TOOL_TEXT : "",
       discoveryText: heldDiscovery ? heldDiscoveryText(heldDiscovery) : "",
@@ -9295,6 +9396,13 @@ export function apply(ctx) {
     // 读视频的工具只在「她手边真有视频」时才给：没有可点开的东西时不拿工具吊者 ta。
     const readVideoTool = createReadVideoTool({ agentId, signal });
     const chatTools = [];
+    const historyLookup = historyIntent.offer ? createHistoryLookup({
+      getMessages: () => targetStillLive() ? store.getThread(agentId).messages : [],
+      userName: USER_NAME,
+      partnerName: partner?.name ?? "伙伴",
+    }) : null;
+    const historyWindowIds = historyLookup ? windowed.map((row) => row.id) : [];
+    if (historyLookup) chatTools.push(historyLookup.tool);
     if (offerSearchTool) chatTools.push(SEARCH_TOOL);
     if (pageTools) chatTools.push(OPEN_PAGE_TOOL, SUBMIT_TEST_TOOL);
     if (videoShelf.length) chatTools.push(READ_VIDEO_TOOL);
@@ -9308,6 +9416,10 @@ export function apply(ctx) {
     if (findImageTool) chatTools.push(IMAGE_TOOL);
     const runChatTool = chatTools.length
       ? async (payload) => {
+        if (payload?.name === HISTORY_LOOKUP_TOOL_NAME && historyLookup) {
+          const result = await historyLookup.lookup(payload.arguments?.query, { excludeIds: historyWindowIds, before: latestUser?.at });
+          return { text: result.text, isError: false };
+        }
         if (payload?.name === READ_VIDEO_TOOL_NAME) return readVideoTool(payload);
         if (payload?.name === IMAGE_TOOL_NAME && findImageTool) return findImageTool(payload);
         if (payload?.name === SEARCH_TOOL_NAME && webSearchTool) return webSearchTool(payload);

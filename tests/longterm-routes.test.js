@@ -253,7 +253,15 @@ function stubUtility(app, { hold = [], answers = {} } = {}) {
 
 /** 普通聊天也会排后台记忆任务，不能让它们占用聊天 harness 的调用编号。 */
 async function bootChahuahui(options) {
-  const app = await bootHarness(options);
+  const seed = options?.seed;
+  const app = await bootHarness({
+    ...options,
+    seed: (store, ctx) => {
+      // 记忆整理只认「伙伴指定 / 全局 / 伙伴在Hana里的默认」，这里给这位伙伴指定一条。
+      store.setPartnerSettings(AGENT, { model: { provider: "test-provider", model: "test-model" } });
+      seed?.(store, ctx);
+    },
+  });
   app.memoryStream = stubUtility(app, { answers: {
     ...defaultAnswers, segment: SEGMENT_TEXT, longterm: '{"facts":[],"entries":[]}',
   } });

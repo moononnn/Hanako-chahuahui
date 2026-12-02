@@ -396,7 +396,7 @@ test("候选误判或私人搜索词不外发", async () => {
 
 test("普通聊天和延迟回复共用搜索接线", () => {
   const app = readFileSync(new URL("../index.js", import.meta.url), "utf8");
-  assert.match(app, /async function composeReply[\s\S]*?const chatSearch = await searchForChat\(/);
+  assert.match(app, /async function composeReply[\s\S]*?const chatSearch = historyIntent\.offer \? [^\n]+ : await searchForChat\(/);
   assert.match(app, /searchText: chatSearch\.context/);
   assert.match(app, /findPreviousSearchContext\(threadMessages, latestUser\)/, "打盹后继续找也要带回最近公开搜索话题");
   assert.match(app, /requestSent: chatSearch\.requestSent === true/);

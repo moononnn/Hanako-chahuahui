@@ -18,6 +18,7 @@ import {
   isChatModel,
   resolveModelChoice,
   resolveModelChain,
+  resolveMemoryModelChoice,
   modelKey,
   STREAM_RETRY_DELAYS_MS,
 } from "../lib/model.js";
@@ -824,6 +825,41 @@ test("定模型：伙伴指定 > 全局默认 > 宿主当前", () => {
 
   const byCurrent = resolveModelChoice(CATALOG, {});
   assert.deepEqual([byCurrent.provider, byCurrent.model, byCurrent.source], ["openai-codex", "gpt-5.6-luna", "current"]);
+});
+
+test("记忆整理的模型：只认伙伴指定 > 全局 > 伙伴在Hana里的默认", () => {
+  const byPartner = resolveMemoryModelChoice(CATALOG, {
+    partnerRef: { provider: "deepseek", model: "deepseek-flash" },
+    globalRef: { provider: "openai-codex", model: "gpt-5.6-luna" },
+    agentRef: { provider: "deepseek", model: "deepseek-flash" },
+  });
+  assert.deepEqual([byPartner.provider, byPartner.model, byPartner.source], ["deepseek", "deepseek-flash", "partner"]);
+
+  const byGlobal = resolveMemoryModelChoice(CATALOG, {
+    globalRef: { provider: "openai-codex", model: "gpt-5.6-luna" },
+    agentRef: { provider: "deepseek", model: "deepseek-flash" },
+  });
+  assert.deepEqual([byGlobal.provider, byGlobal.model, byGlobal.source], ["openai-codex", "gpt-5.6-luna", "global"]);
+
+  const byAgent = resolveMemoryModelChoice(CATALOG, { agentRef: { provider: "deepseek", model: "deepseek-flash" } });
+  assert.deepEqual([byAgent.provider, byAgent.model, byAgent.source], ["deepseek", "deepseek-flash", "agent"]);
+});
+
+test("记忆整理不许退到宿主当前焦点模型", () => {
+  const none = resolveMemoryModelChoice(CATALOG, {});
+  assert.equal(none, null, "目录里只有焦点模型也不拿它顶替");
+  // 指定的那个在目录里找不到就往下退，但退不到焦点那一档
+  const gone = resolveMemoryModelChoice(CATALOG, { partnerRef: { provider: "nope", model: "gone" } });
+  assert.equal(gone, null);
+});
+
+test("记忆整理的模型：目录异常就是没得选", () => {
+  assert.equal(resolveMemoryModelChoice(null, { globalRef: { provider: "p", model: "m" } }), null);
+  assert.equal(resolveMemoryModelChoice({ models: [] }, { globalRef: { provider: "p", model: "m" } }), null);
+  assert.equal(resolveMemoryModelChoice({ models: "不是数组" }, { globalRef: { provider: "p", model: "m" } }), null);
+  assert.equal(resolveMemoryModelChoice({ models: [{ name: "没有 provider" }] }, { globalRef: { provider: "p", model: "m" } }), null);
+  // 形状不对的引用当没设
+  assert.equal(resolveMemoryModelChoice(CATALOG, { partnerRef: { provider: "deepseek" } }), null);
 });
 
 test("降级链：同一条优先顺序攤成链，重复的只留一次（2026-11-02）", () => {
