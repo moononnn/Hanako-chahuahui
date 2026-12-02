@@ -441,3 +441,94 @@ test("没有查询串或空地址原样对待，不凭空造字符", () => {
   assert.equal(sanitizeAudioAddress(""), "");
   assert.equal(sanitizeAudioAddress(null), "");
 });
+
+/* ── B 站那一路（2026-12-02）──────────────────────────── */
+
+/** 一段带 ftyp 头的假 m4a，够过音频形状检查。 */
+function fakeM4a(size = 256) {
+  const head = Buffer.alloc(16);
+  head.writeUInt32BE(16, 0);
+  head.write("ftyp", 4, "latin1");
+  head.write("M4A ", 8, "latin1");
+  return Buffer.concat([head, Buffer.alloc(size)]);
+}
+
+function rangedMp4(bytes, entry) {
+  const raw = new Headers(entry.options.headers).get("range");
+  const [, from, to] = /^bytes=(\d+)-(\d+)$/u.exec(raw ?? "") ?? [];
+  assert.ok(from !== undefined, "媒体请求须带有明确起止的 Range");
+  const start = Number(from);
+  const end = Math.min(Number(to), bytes.length - 1);
+  return {
+    ok: true,
+    status: 206,
+    headers: headersOf({
+      "content-type": "audio/mp4",
+      "content-range": `bytes ${start}-${end}/${bytes.length}`,
+      "content-length": end - start + 1,
+    }),
+    arrayBuffer: async () => bytes.buffer.slice(bytes.byteOffset + start, bytes.byteOffset + end + 1),
+  };
+}
+
+test("B 站：现取直链、带 Referer 分段、不落盘", async (t) => {
+  const app = await bootChahuahui({});
+  const bytes = fakeM4a(CHUNK + 777);
+  const upstream = [];
+  t.after(serve(app, [
+    {
+      match: "player/playurl",
+      reply: () => jsonReply({ code: 0, data: { dash: { audio: [{ bandwidth: 192000, baseUrl: "https://xy1x.bilivideo.com/a.m4a" }] } } }),
+    },
+    { match: "bilivideo.com", reply: (entry) => { upstream.push(entry); return rangedMp4(bytes, entry); } },
+  ]));
+
+  const trackId = "bv:BV1n7JU69EQA:900001";
+  const prepared = await app.request("GET", `/music/prepare?id=${encodeURIComponent(trackId)}`);
+  assert.equal(prepared.status, 200);
+  assert.equal(prepared.body.full, true, "B 站这条拿到的就是完整音轨");
+  assert.ok(prepared.body.playbackId);
+
+  // 上游那次请求必须带 Referer，不带一律 403
+  const playurl = app.net.calls.find((one) => one.url.includes("player/playurl"));
+  assert.match(String(playurl.options.headers.Referer), /bilibili\.com/u);
+  assert.equal(playurl.options.headers.Cookie, undefined, "媒体域名不认登录态，凭据不许往外带");
+
+  const url = `/music/stream?playbackId=${prepared.body.playbackId}`;
+  const head = await app.request("GET", url, { headers: { Range: "bytes=0-" } });
+  assert.equal(head.status, 206);
+  assert.equal(head.headers["content-range"], `bytes 0-${CHUNK - 1}/${bytes.length}`);
+  assert.equal(head.body.length, CHUNK);
+
+  const tail = await app.request("GET", url, { headers: { Range: `bytes=${CHUNK}-${bytes.length - 1}` } });
+  assert.equal(tail.status, 206);
+  assert.equal(tail.body.length, bytes.length - CHUNK, "尾段要按续接取，不能重下首段");
+  // 第二段也得带 Referer
+  assert.match(String(upstream[upstream.length - 1].options.headers.Referer), /bilibili\.com/u);
+
+  // 不落盘：缓存目录里不该出现这条曲目
+  const cacheDir = path.join(app.dataDir, "v2", "music-cache");
+  const files = fs.existsSync(cacheDir) ? fs.readdirSync(cacheDir) : [];
+  assert.equal(files.filter((name) => name.includes("bv") || name.includes(":")).length, 0, "B 站音频不许进缓存目录");
+});
+
+test("B 站：取不到音轨时如实报错，不吐半截", async (t) => {
+  const app = await bootChahuahui({});
+  t.after(serve(app, [
+    { match: "player/playurl", reply: () => jsonReply({ code: -404, message: "啥都木有" }) },
+  ]));
+  const res = await app.request("GET", `/music/prepare?id=${encodeURIComponent("bv:BV1n7JU69EQA:900001")}`);
+  assert.equal(res.status, 502);
+  assert.match(res.body.error.message, /取不到音轨/u);
+  const failed = diagnosticsOf(app).find((entry) => entry.event === "music.bili.resolve.failed");
+  assert.equal(failed?.reason, "playurl-refused");
+});
+
+test("B 站：曲目 ID 坏了不发请求", async (t) => {
+  const app = await bootChahuahui({});
+  let called = 0;
+  t.after(serve(app, [{ match: "player/playurl", reply: () => { called += 1; return jsonReply({ code: 0, data: { dash: { audio: [] } } }); } }]));
+  const res = await app.request("GET", `/music/prepare?id=${encodeURIComponent("bv:坏号:1")}`);
+  assert.equal(res.status, 400);
+  assert.equal(called, 0);
+});

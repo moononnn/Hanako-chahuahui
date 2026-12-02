@@ -141,6 +141,49 @@ test("核对：撞上闸门冷却就停手，不硬顶着继续发请求", async
   assert.match(result.missed[0].reason, /cooldown/u);
 });
 
+test("主源没有的歌问一句备用源，接下的照样得是真实曲目", async () => {
+  const asked = [];
+  const result = await verifyMusicTaste(
+    [
+      { title: "晴天", artists: "周杰伦", why: "开车听" },
+      { title: "一首真没有的歌", artists: "查无此人" },
+    ],
+    {
+      search: async () => ({ songs: [] }),
+      fallback: async (want) => {
+        asked.push(want.title);
+        return want.title === "晴天"
+          ? { id: "bv:BV1n7JU69EQA:900001", source: "bilibili", title: "晴天", artists: "某个UP", durationMs: 245000 }
+          : null;
+      },
+    },
+  );
+
+  assert.deepEqual(asked, ["晴天", "一首真没有的歌"]);
+  assert.equal(result.tracks.length, 1);
+  assert.equal(result.tracks[0].source, "bilibili", "备用源收下的曲目要带自己的来源");
+  assert.equal(result.tracks[0].why, "开车听", "why 要跟着从原需求带过来");
+  assert.equal(result.missed.length, 1);
+  assert.equal(result.missed[0].title, "一首真没有的歌");
+});
+
+test("备用源给的东西不合格，就当没有，不凑数", async () => {
+  const bad = await verifyMusicTaste([{ title: "某首", artists: "某人" }], {
+    search: async () => ({ songs: [] }),
+    fallback: async () => ({ id: "坏 id", title: "某首" }),
+  });
+  assert.equal(bad.tracks.length, 0);
+  assert.equal(bad.missed.length, 1);
+
+  // 备用源自己抛错也不该把整份核对弄死
+  const threw = await verifyMusicTaste([{ title: "某首", artists: "某人" }], {
+    search: async () => ({ songs: [] }),
+    fallback: async () => { throw new Error("B 站挂了"); },
+  });
+  assert.equal(threw.tracks.length, 0);
+  assert.equal(threw.missed.length, 1);
+});
+
 test("核对：搜到够多就停，不把整份名单都跑一遍", async () => {
   const wanted = Array.from({ length: 20 }, (_, index) => ({ title: `歌${index}`, artists: "某人" }));
   let calls = 0;

@@ -2716,7 +2716,37 @@ body.ob-open { overflow: hidden; }
 .music-results-rows { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
 
 .music-search { display: flex; gap: 8px; padding: 0 0 8px; }
-.music-search input {
+
+/* 音源切换（2026-12-02）：两个源并列，她想找原版走边那个，想听某个版本走 B 站 */
+.music-source { display: flex; gap: 6px; padding: 0 0 8px; }
+.music-source button {
+  padding: 3px 12px;
+  font-family: inherit;
+  font-size: 11.5px;
+  color: var(--ink-soft);
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background .15s ease, color .15s ease, border-color .15s ease;
+}
+.music-source button.on {
+  color: var(--primary-deep, var(--primary));
+  background: var(--accent-soft);
+  border-color: var(--primary);
+}
+/* 曲目来自哪个源，靠这个小标签认 */
+.music-src-tag {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 0 5px;
+  font-size: 10px;
+  line-height: 15px;
+  color: var(--primary-deep, var(--primary));
+  background: var(--accent-soft);
+  border-radius: 4px;
+  vertical-align: 1px;
+}.music-search input {
   flex: 1 1 auto; min-width: 0;
   padding: 7px 10px;
   font-size: 13px;

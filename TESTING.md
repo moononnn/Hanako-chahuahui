@@ -1,5 +1,15 @@
 # TESTING · 茶话会
 
+## B 站当第二个音源（2026-12-02）
+
+- 来处：分享版用户不一定有网易云账号，没登录态时只能拿三十秒试听；她定「两个源并列」「合集能拆就拆」。
+- 新增 `lib/bilibili-music.js`（纯逻辑）：`makeBiliTrackId/parseBiliTrackId`（`bv:视频号:cid`，拒绝纯数字 ID 冒充）、`videoToTracks`（多 P 按 P 拆、P 无名退回「合集名 P N」、重复 cid 去重）、`resolveBiliAudioUrl`（挑最高带宽、不带 Cookie、只接受 https）。
+- 播放：`lib/music-range.js` 加 B 站分支，现取直链 + 带 Referer + 不落盘；`readPart` 支持额外请求头。
+- 歌单：`normalizeTrack` 增加 `source`，老数据无字段默认 netease；标 bilibili 却给纯数字 ID 会被拒绝，反过来也一样。
+- ta 歌单兑底：`verifyMusicTaste` 支持 `fallback`，网易云未命中再去 B 站问一次；备用源返回不合格的东西或抛错都不影响整份核对。
+- 验证：`tests/bilibili-music.test.js` 8 项、`tests/music-taste.test.js` 13 项、`tests/music-stream.test.js` 25 项（含 B 站三条走真实路由：prepare→分段→不落盘、取不到音轨回 502、坏 ID 不发请求）；全量 `node --test "tests/**/*.test.js"` → **3732 项、3728 通过、0 失败**。
+- 未覆盖：真实 B 站 CDN 的 fMP4 能不能被 Electron 的 `<audio>` 直接播（只验证了字节形状与分段；容器是碎片化 MP4，浏览器一般宽容，但需实机确认）；B 站搜索的 wbi 签名只在单测里没真跑（需实机看是否返回结果）。
+
 ## 一起听双向 + ta 自己的歌单（2026-12-02）
 
 - 来处：她定「随时切、随时退，谁发起就听谁的歌单」，ta 主动邀她走消息流，ta 的歌单要按 ta 的性格提前准备、而且得是真实存在的歌。

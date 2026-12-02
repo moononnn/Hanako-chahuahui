@@ -148,6 +148,10 @@
               <input id="music-search" type="search" placeholder="搜歌名或歌手…" aria-label="搜歌">
               <button id="music-search-go" type="button">搜</button>
             </div>
+            <div class="music-source" id="music-source" role="tablist" aria-label="音源">
+              <button type="button" data-source="netease" class="on" role="tab">网易云</button>
+              <button type="button" data-source="bilibili" role="tab">B站</button>
+            </div>
             <div class="music-results-rows" id="music-results-rows"></div>
           </div>
           <div class="music-pane" id="music-pane-queue" hidden>
@@ -1130,6 +1134,8 @@
     let musicLists = [];
     let musicListId = "";
     let musicPlayback = null;
+    /** 搜哪个源：netease（默认）或 bilibili。两个源并列，不合并结果。 */
+    let musicSource = "netease";
     let musicLyricRows = [];
     let musicTrack = null;
     let musicQueue = { tracks: [], index: 0, source: { listId: "", name: "" } };
@@ -1414,18 +1420,23 @@
       paintMusicBar();
 
       const prep = api("GET", `music/prepare?id=${encodeURIComponent(track.id)}`, null, { timeoutMs: 35000 });
-      void api("GET", `music/lyric?id=${encodeURIComponent(track.id)}`, null, { timeoutMs: 20000 })
-        .then((data) => {
-          if (request !== musicPlayRequest) return;
-          musicLyricPending = false;
-          if (data) musicLyricRows = parseLrc(data.lyric || "");
-          paintMusicBar();
-        })
-        .catch(() => {
-          if (request !== musicPlayRequest) return;
-          musicLyricPending = false;
-          paintMusicBar();
-        });
+      // B 站那一边没有歌词接口（2026-12-02）：不用去白跑一趟，直接当它没词。
+      if (track.source === "bilibili") {
+        musicLyricPending = false;
+      } else {
+        void api("GET", `music/lyric?id=${encodeURIComponent(track.id)}`, null, { timeoutMs: 20000 })
+          .then((data) => {
+            if (request !== musicPlayRequest) return;
+            musicLyricPending = false;
+            if (data) musicLyricRows = parseLrc(data.lyric || "");
+            paintMusicBar();
+          })
+          .catch(() => {
+            if (request !== musicPlayRequest) return;
+            musicLyricPending = false;
+            paintMusicBar();
+          });
+      }
 
       try {
         const source = await prep;
@@ -1989,9 +2000,17 @@
         const title = document.createElement("div");
         title.className = "music-row-title";
         title.textContent = track.title;
+        // 来自 B 站的那几条标一下（2026-12-02）：两个源混在一张歌单里，
+        // 得能一眼看出这首是原版还是某个投稿。
+        if (track.source === "bilibili") {
+          const tag = document.createElement("span");
+          tag.className = "music-src-tag";
+          tag.textContent = "B站";
+          title.appendChild(tag);
+        }
         const sub = document.createElement("div");
         sub.className = "music-row-sub";
-        sub.textContent = track.artists || "";
+        sub.textContent = [track.artists, track.album].filter(Boolean).join(" · ");
         main.append(title, sub);
         // 点整行 = 现在听这首（从它往后排），跟行尾那个 ▶ 同一件事。
         main.onclick = () => playFromList(list.id, track);
@@ -2051,6 +2070,11 @@
       tip.className = "music-empty";
       tip.textContent = "正在找…";
       box.appendChild(tip);
+
+      if (musicSource === "bilibili") {
+        await searchBiliRows(keyword, box, tip);
+        return;
+      }
 
       try {
         const data = await api("GET", `music/search?q=${encodeURIComponent(keyword)}&limit=20`, null, { timeoutMs: 35000 });
@@ -2129,6 +2153,129 @@
       }
     }
 
+    /** 播放量、时长这些小字。B 站那一边没有专辑名，得靠这个认清一条结果。 */
+    function biliMetaLine(row) {
+      const parts = [String(row?.author ?? "").trim()];
+      const durationMs = Number(row?.durationMs) || 0;
+      if (durationMs > 0) parts.push(musicFmtTime(durationMs / 1000));
+      const play = Number(row?.play) || 0;
+      if (play > 0) parts.push(play >= 10000 ? `${(play / 10000).toFixed(1)}万播放` : `${play} 播放`);
+      return parts.filter(Boolean).join(" · ");
+    }
+
+    /**
+     * 把一个 B 站投稿展开成曲目。
+     *
+     * 多 P 的会拆成好几条（她定的「能拆就拆」），拆不拆得开由后端定，
+     * 这边拿到几条就是几条，不自己按标题猜。
+     */
+    async function expandBiliVideo(bvid, page = 1) {
+      const data = await api("POST", "music/bili/tracks", { bvid, page }, null, { timeoutMs: 35000 });
+      const tracks = Array.isArray(data?.tracks) ? data.tracks : [];
+      if (!tracks.length) throw new Error("这个视频里没有能放的音轨");
+      return tracks;
+    }
+
+    /** B 站搜索结果的列表（2026-12-02）。 */
+    async function searchBiliRows(keyword, box, tip) {
+      try {
+        const data = await api(
+          "GET",
+          `music/search?q=${encodeURIComponent(keyword)}&limit=20&source=bilibili`,
+          null,
+          { timeoutMs: 35000 },
+        );
+        box.innerHTML = "";
+        const rows = Array.isArray(data.songs) ? data.songs : [];
+        if (!rows.length) {
+          tip.textContent = "B 站那边什么都没搜到，换个说法试试。";
+          box.appendChild(tip);
+          return;
+        }
+
+        for (const row of rows) {
+          const item = document.createElement("div");
+          item.className = "music-row";
+          const main = document.createElement("div");
+          main.className = "music-row-main";
+          const title = document.createElement("div");
+          title.className = "music-row-title";
+          title.textContent = row.title;
+          const sub = document.createElement("div");
+          sub.className = "music-row-sub";
+          sub.textContent = biliMetaLine(row);
+          main.append(title, sub);
+
+          const act = document.createElement("div");
+          act.className = "music-row-act";
+
+          const play = document.createElement("button");
+          play.type = "button";
+          play.className = "music-act is-play";
+          play.textContent = "▶";
+          play.title = "现在就听";
+          play.setAttribute("aria-label", `现在就听《${row.title}》`);
+          play.onclick = async (event) => {
+            event.stopPropagation();
+            play.disabled = true;
+            try {
+              const tracks = await expandBiliVideo(row.bvid);
+              await playOneTrack(tracks[0]);
+            } catch (error) {
+              setStatus(`没放成：${error.message}`);
+            } finally {
+              play.disabled = false;
+            }
+          };
+          main.onclick = () => play.click();
+
+          const add = document.createElement("button");
+          add.type = "button";
+          add.className = "music-row-btn";
+          add.textContent = "加入歌单";
+          add.onclick = async (event) => {
+            event.stopPropagation();
+            add.disabled = true;
+            try {
+              let listId = musicListId;
+              if (!listId) {
+                const made = await api("POST", "music/lists", { agentId: "", name: "我喜欢的" });
+                listId = made.list.id;
+                musicListId = listId;
+              }
+              const tracks = await expandBiliVideo(row.bvid);
+              let added = 0;
+              for (const track of tracks) {
+                const result = await api("POST", `music/lists/${encodeURIComponent(listId)}/tracks`, { track });
+                if (result?.added) added += 1;
+              }
+              await loadMusicLists();
+              setStatus(tracks.length > 1
+                ? `这个投稿有 ${tracks.length} P，拆开都加进去了`
+                : (added ? `把「${tracks[0].title}」加进去了` : "这首早就在歌单里了"));
+            } catch (error) {
+              setStatus(`没加进去：${error.message}`);
+            } finally {
+              add.disabled = false;
+            }
+          };
+
+          act.append(play, add);
+          item.append(main, act);
+          box.appendChild(item);
+        }
+
+        const warn = document.createElement("p");
+        warn.className = "music-empty";
+        warn.textContent = "B 站这边不用凭据，但能不能听取决于原视频还在不在；多 P 的投稿会自动拆开。";
+        box.appendChild(warn);
+      } catch (error) {
+        box.innerHTML = "";
+        tip.textContent = `B 站搜索没成：${error.message}`;
+        box.appendChild(tip);
+      }
+    }
+
     el.musicButton.addEventListener("click", () => {
       // 开着就收起来（带回缩动画），没开就从窄条长出来。打开不自动放歌。
       if (!el.musicStage.hidden) { collapseStageToBar(); return; }
@@ -2157,6 +2304,18 @@
     el.musicStagePrev.addEventListener("click", () => musicStep(-1));
     el.musicStageNext.addEventListener("click", () => musicStep(1));
     el.musicSearchGo.addEventListener("click", () => void searchMusicSongs());
+    for (const button of document.querySelectorAll("#music-source button")) {
+      button.addEventListener("click", () => {
+        const next = button.dataset.source === "bilibili" ? "bilibili" : "netease";
+        if (next === musicSource) return;
+        musicSource = next;
+        for (const one of document.querySelectorAll("#music-source button")) {
+          one.classList.toggle("on", one.dataset.source === musicSource);
+        }
+        el.musicSearch.placeholder = musicSource === "bilibili" ? "搜视频标题或 UP 主…" : "搜歌名或歌手…";
+        el.musicResultsRows.innerHTML = "";
+      });
+    }
     el.musicSearch.addEventListener("keydown", (event) => {
       if (event.key === "Enter") {
         event.preventDefault();

@@ -221,12 +221,21 @@ import {
   musicTasteSpec,
   parseMusicTasteReply,
   verifyMusicTaste,
+  normalizeForMatch,
+  firstArtist,
   MIN_TASTE_TRACKS,
   TASTE_RETRY_MS,
 } from "./lib/music-taste.js";
 import { createMusicPlayback, DEFAULT_PLAYBACK, playbackLine } from "./lib/music-playback.js";
 import { createMusicQueue } from "./lib/music-queue.js";
 import { createMusicCache } from "./lib/music-cache.js";
+import {
+  isBiliTrackId,
+  parseBiliTrackId,
+  searchBiliMusic,
+  biliVideoToTracks,
+  resolveBiliAudioUrl,
+} from "./lib/bilibili-music.js";
 import {
   AUDIO_PRESETS,
   DEFAULT_AUDIO_PER_DAY,
@@ -1048,6 +1057,12 @@ export function apply(ctx) {
     const state = await videoLoginManager.status(options);
     return { ...state, ok: state.status === "loggedIn", cookie: await videoLoginManager.getCookie() };
   }
+  /**
+   * B 站那几个接口（video-source 那一套）要的是一个 fetch 函数，
+   * 不是 ctx.network 那个对象。两套形状，别混着传——
+   * 传错了那边的报错是「网络能力不可用」，看起来像没网络，其实只是形状不对。
+   */
+  const biliFetcher = (network) => (url, options) => network.fetch(url, options);
   // 她递过来的视频：同一条消息可能会被重跑（语音风险重试、模型空包重试），
   // 材料取一次就够，不要因为重试再发一遍网络请求。十分钟内同一段文本直接复用。
   const inboundVideoCache = new Map();
@@ -8347,6 +8362,32 @@ export function apply(ctx) {
 
       const verified = await verifyMusicTaste(wanted.tracks, {
         search: (keyword) => searchSongs(ctx.network, { keyword, limit: 10 }),
+        /**
+         * 网易云搜不到的，去 B 站再问一次（2026-12-02）。
+         *
+         * 只收确切的：标题归一后要真包含歌名，而且这个投稿必须是单 P。
+         * 多 P 的合集不猜——「这张合集里哪一 P 才是这首」我们定不了。
+         */
+        fallback: async (want) => {
+          const keyword = [want.title, firstArtist(want.artists)].filter(Boolean).join(" ").trim();
+          if (!keyword) return null;
+          const found = await searchBiliMusic(biliFetcher(ctx.network), keyword, { cookie: "" });
+          if (!found.ok || !found.results.length) {
+            diagnostics({ event: "music.taste.bili.miss", agentId, keyword, reason: found.reason || "empty" });
+            return null;
+          }
+          const wantKey = normalizeForMatch(want.title);
+          if (wantKey.length < 2) return null;
+          const row = found.results.find((one) => normalizeForMatch(one.title).includes(wantKey));
+          if (!row) return null;
+          const parts = await biliVideoToTracks(biliFetcher(ctx.network), row.bvid, { page: 1 });
+          if (!parts.ok || parts.tracks.length !== 1) {
+            diagnostics({ event: "music.taste.bili.skip", agentId, bvid: row.bvid, pages: parts.tracks?.length ?? 0 });
+            return null;
+          }
+          diagnostics({ event: "music.taste.bili.hit", agentId, keyword, bvid: row.bvid });
+          return parts.tracks[0];
+        },
       });
 
       if (verified.tracks.length < MIN_TASTE_TRACKS) {
@@ -11965,11 +12006,35 @@ export function apply(ctx) {
         const keyword = String(c.req.query("q") ?? "").trim();
         const offset = Number(c.req.query("offset") ?? 0);
         const limit = Number(c.req.query("limit") ?? 30);
+        const source = String(c.req.query("source") ?? "").trim() === "bilibili" ? "bilibili" : "netease";
         if (!keyword) return c.json({ ok: false, error: { message: "想听什么？先说个歌名或者歌手" } }, 400);
+
+        /*
+         * 两个源并列（2026-12-02 她定的）。
+         *
+         * 网易云那边有权威曲目表，搜得准；B 站这边不用凭据、不花会员费，
+         * 但「一首歌」其实是一个投稿，标题是 UP 主起的，结果链只能是原样。
+         * 两边不合并：她想找原版走网易云，想听某个版本走 B 站，自己选。
+         */
+        if (source === "bilibili") {
+          try {
+            const cookie = await videoLoginManager.getCookie().catch(() => "");
+            const page = Math.max(1, Math.floor(offset / Math.max(1, limit)) + 1);
+            const result = await searchBiliMusic(biliFetcher(ctx.network), keyword, { cookie, page });
+            if (!result.ok) {
+              return c.json({ ok: false, error: { message: result.reason || "B 站暂时搜不了" } }, 502);
+            }
+            return c.json({ ok: true, source, songs: result.results, total: result.results.length, offset, limit });
+          } catch (error) {
+            diagnostics({ event: "music.bili.search.failed", keyword, error: describeError(error) });
+            return c.json({ ok: false, error: { message: "B 站搜不了，过一会儿再试" } }, 502);
+          }
+        }
+
         try {
           const cookie = await musicCookiePlain();
           const result = await searchSongs(ctx.network, { keyword, offset, limit, cookie });
-          return c.json({ ok: true, ...result, hasCookie: Boolean(cookie) });
+          return c.json({ ok: true, source: "netease", ...result, hasCookie: Boolean(cookie) });
         } catch (error) {
           diagnostics({ event: "music.search.failed", keyword, error: describeError(error) });
           return c.json({
@@ -11980,6 +12045,36 @@ export function apply(ctx) {
               retryAfterMs: Number(error?.retryAfterMs) || 0,
             },
           }, 400);
+        }
+      });
+
+      /**
+       * 一个 B 站视频能拆出哪几条曲目（2026-12-02）。
+       *
+       * 她定的「能拆就拆」：多 P 的投稿按 P 拆成一条条，单 P 就整条当一个曲目。
+       * 拆不拆得开由后端定，前端拿到几条就加几条，不自己猜。
+       */
+      app.post("/music/bili/tracks", async (c) => {
+        const body = await c.req.json().catch(() => ({}));
+        const bvid = String(body?.bvid ?? "").trim();
+        const page = Number(body?.page ?? 1);
+        if (!/^BV[0-9A-Za-z]{10}$/u.test(bvid)) {
+          return c.json({ ok: false, error: { message: "视频号不对" } }, 400);
+        }
+        try {
+          const cookie = await videoLoginManager.getCookie().catch(() => "");
+          const result = await biliVideoToTracks(biliFetcher(ctx.network), bvid, { cookie, page });
+          if (!result.ok) return c.json({ ok: false, error: { message: result.reason } }, 502);
+          return c.json({
+            ok: true,
+            tracks: result.tracks,
+            title: result.video?.title ?? "",
+            author: result.video?.author ?? "",
+            pages: result.tracks.length,
+          });
+        } catch (error) {
+          diagnostics({ event: "music.bili.tracks.failed", bvid, error: describeError(error) });
+          return c.json({ ok: false, error: { message: "取不到这个视频的曲目" } }, 502);
         }
       });
 
@@ -12216,9 +12311,11 @@ export function apply(ctx) {
 
         try {
           const cookie = await musicCookiePlain();
-          // 歌词拿不到不影响放歌。
-          const lyric = await fetchLyric(ctx.network, { id: track.id, cookie })
-            .catch(() => ({ lyric: "", translation: "", roma: "" }));
+          // 歌词拿不到不影响放歌。B 站那一路没有歌词接口，直接空着，不去白跑一趟。
+          const lyric = isBiliTrackId(track.id)
+            ? { lyric: "", translation: "", roma: "" }
+            : await fetchLyric(ctx.network, { id: track.id, cookie })
+              .catch(() => ({ lyric: "", translation: "", roma: "" }));
 
           musicPlayback.set({
             listId: list.id,
@@ -12257,6 +12354,14 @@ export function apply(ctx) {
         credentialRevision: () => normalizeMusicConfig(store.getGlobalSettings().music).cookie,
         diagnostics,
         cache: musicCache,
+        // B 站那一路（2026-12-02）：现取直链、带 Referer、不落盘。
+        bili: {
+          isTrackId: isBiliTrackId,
+          parse: parseBiliTrackId,
+          resolve: resolveBiliAudioUrl,
+          // 这里不读 Cookie：媒体域名不认登录态，带过去只是把凭据往外送。
+          readCookie: async () => "",
+        },
       });
       app.get("/music/stream", async (c) => {
         const playbackId = c.req.query("playbackId");
