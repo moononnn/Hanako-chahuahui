@@ -236,8 +236,10 @@ test("聊天流打开到底部、上翻后可一键回到底部", () => {
   assert.match(panel, /el\.stream\.addEventListener\("wheel"[\s\S]*?event\.deltaY > 0 && isAtBottom\(\)[\s\S]*?playBottomFeedback\(event\.deltaY\)/, "到底后继续向下滚轮要触发反馈");
   assert.match(panel, /const maxPull = Math\.max\(1, Math\.round\(el\.stream\.clientHeight \/ 3\)\)/, "底部拉伸上限跟随聊天区域高度的三分之一");
   assert.match(panel, /Math\.min\(maxPull[\s\S]*?bottomPull/, "连续向下滚轮会累积底部拉伸且有上限");
-  assert.match(panelCss, /\.stream\.bottom-feedback \{[\s\S]*?transform: translateY\(calc\(var\(--bottom-pull, 0px\) \* -1\)\)/, "到底反馈会随滚轮拉伸聊天流");
-  assert.match(panelCss, /\.stream\.bottom-feedback, \.stream:not\(\.bottom-feedback\) \{ transition: none; \}/, "减少动态效果时不强行拉伸");
+  assert.match(panelCss, /\.stream::after \{[^}]*height: var\(--bottom-pull, 0px\)/, "到底反馈靠末尾占位长高，不挪滚动容器");
+  assert.doesNotMatch(panelCss, /\.stream\.bottom-feedback \{[^}]*transform: translateY/, "滚动容器本身不再位移，滚动条才不会跟着往上跑");
+  assert.match(panel, /el\.stream\.scrollTop = el\.stream\.scrollHeight/, "占位变长后把滚动位置贴到底");
+  assert.match(panelCss, /\.stream::after \{ transition: none; \}/, "减少动态效果时不强行拉伸");
   assert.match(panel, /const stickToBottom = isAtBottom\(\)/, "增量消息先记住用户是否在底部");
   assert.match(panel, /autoScrollAllowed = stickToBottom/, "用户上翻时不被新消息拽回去");
   assert.match(panel, /async function stickerBubble\([\s\S]*?img\.classList\.remove\("loading"\);\s*\/\/ 表情包是异步插入的：[\s\S]*?scrollDown\(\);/, "异步表情包加载后仍会补到底部定位");

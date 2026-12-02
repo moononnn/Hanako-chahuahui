@@ -574,12 +574,20 @@ body.slot-embedded .slot-band-title {
   gap: 8px;
   position: relative;
 }
-.stream.bottom-feedback {
-  transform: translateY(calc(var(--bottom-pull, 0px) * -1));
-  transition: transform 120ms ease-out;
+/* 拉到底再往下拽的那一下（2026-12-02 修）：占位长在内容末尾，滚动位置同步贴底。
+   以前是直接 transform 整个滚动容器，滚动条也跟着被顶出去。
+   用伪元素而不是真元素：它不参与 nth-last-child 计数，尾部气泡的「被顶」动画不会错一格。 */
+.stream::after {
+  content: "";
+  flex: 0 0 auto;
+  height: var(--bottom-pull, 0px);
+  /* 抵消 column-gap：占位高度就是净增量，回弹时也不留缝隙 */
+  margin-top: -8px;
+  overflow: hidden;
 }
-.stream:not(.bottom-feedback) {
-  transition: transform 180ms cubic-bezier(.22, .8, .28, 1);
+.stream.bottom-feedback::after { transition: none; }
+.stream:not(.bottom-feedback)::after {
+  transition: height 180ms cubic-bezier(.22, .8, .28, 1);
 }
 /* 顶部那条小提示：正在翻更早的 / 没有更早的了。
    绝对定位浮在聊天流上面，平时不占位置，也不吃点击。 */
@@ -629,7 +637,7 @@ body.slot-embedded .slot-band-title {
 /* 同上：给最下面那条消息留出呼吸，不让窄条贴到它脸上 */
 .chat.has-music-bar .stream { padding-bottom: 14px; }
 @media (prefers-reduced-motion: reduce) {
-  .stream.bottom-feedback, .stream:not(.bottom-feedback) { transition: none; }
+  .stream::after { transition: none; }
 }
 /* ── 房间的背景（她给这位伙伴铺的那张）──
    图铺在整个聊天窗上，一路顶到边缘：头顶的伙伴栏和脚下的输入框是两条半透明的

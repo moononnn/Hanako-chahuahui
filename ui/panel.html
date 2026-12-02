@@ -3328,6 +3328,10 @@
       }, 560);
     }
 
+    /**
+     * 拉到底之后那一段：末尾的占位（.stream::after）跟着长高，再把滚动位置贴到底。
+     * 内容整体往上跑的那点位移由 scrollTop 自己完成，滚动条始终贴着底（2026-12-02）。
+     */
     function playBottomFeedback(deltaY) {
       const reduceMotion = globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
       if (reduceMotion) return;
@@ -3336,6 +3340,8 @@
       el.stream.dataset.bottomPull = String(pull);
       el.stream.style.setProperty("--bottom-pull", `${pull}px`);
       el.stream.classList.add("bottom-feedback");
+      // 内容变长了，把滚动位置顶到新的底：内容往上让出那一段空地，滚动条仍贴在底上
+      el.stream.scrollTop = el.stream.scrollHeight;
       clearTimeout(bottomFeedbackTimer);
       bottomFeedbackTimer = setTimeout(() => {
         el.stream.classList.remove("bottom-feedback");

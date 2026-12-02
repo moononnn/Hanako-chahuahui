@@ -1,5 +1,13 @@
 # TESTING · 茶话会
 
+## 到底拉伸不再带着滚动条走（2026-12-02）
+
+- 反馈：滑到最下面还能继续拽一段，但右侧滚动条跟着往上滑。
+- 根因：`playBottomFeedback` 给 `.stream`（滚动容器本身）加 `transform: translateY(-pull)`，滚动条属于这个容器，一起被顶出视口。
+- 改法：`.stream::after` 做尾部占位（高度 `--bottom-pull`，`margin-top: -8px` 抵消 column-gap），每次拽动同设 `scrollTop = scrollHeight`，内容上移、底部露白、滚动条贴底；回弹靠伪元素 height 过渡，`scrollTop` 超出时浏览器自己收紧。用伪元素而非真节点，避免影响尾部气泡 `nth-last-child(-n+4)` 的被顶动画。上限、减少动态开关、`isAtBottom` 门槛均未改。
+- 验证：`node --test tests/ui.test.js tests/ui-loading.test.js tests/load.test.js tests/bubble-skins.test.js` → 219/219 通过（`tests/ui.test.js` 三条断言改为锁新实现，含反钉「滚动容器不再 transform」）；全量 3683 项 0 失败。
+- 未验：真机上滚轮手感、回弹节奏、Chromium 对 flex 容器伪元素占位的实际表现，都需重载后实际拖一遍。
+
 ## 全量五项失败的清理（2026-12-02）
 
 - 基线：全量 `node --test "tests/**/*.test.js"` 共 3683 项，5 项失败；开工前存档 `af8bac6` 复跑同样失败，因此不是 12-02 记忆改动引入。
