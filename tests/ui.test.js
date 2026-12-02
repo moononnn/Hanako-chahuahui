@@ -2864,9 +2864,10 @@ test("专注浏览：列表往下滚就收起上面那几块，滚回顶部再�
 test("滚动暂停要回起点，不能停在半截看着像错位（2026-12-02）", () => {
   // 实机截图：第二行的标题停在「Cinder Gwyn, Lo」，两份复制内容前后接不上。
   // 光靠 animation-play-state: paused 会停在当前进度，必须显式回位。
-  assert.match(panel, /document\.addEventListener\("mouseout"[\s\S]{0,400}run\.style\.animationName = "none"/);
-  assert.match(panel, /run\.style\.transform = "translateX\(0\)"/);
-  assert.match(panel, /requestAnimationFrame\(\(\) => \{[\s\S]{0,120}run\.style\.animationName = "music-marquee"/);
-  // 行内部移动不该触发回位，不然鼠标在同一行上挪一下就闪一下
-  assert.match(panel, /if \(!row \|\| row\.contains\(event\.relatedTarget\)\) return;/);
+  assert.match(panel, /function bindRunReset\(row\)/);
+  assert.match(panel, /row\.addEventListener\("mouseleave"/, "只在真正离开这一行时回位");
+  assert.match(panel, /run\.style\.animationName = "none";[\s\S]{0,160}run\.style\.animationName = "music-marquee"/);
+  // 千万不能用 document 上的 mouseout 委托：那行字自己在滑，鼠标压在字上时
+  // 每滑一步就换一个垫在下面的子元素，mouseout 会不停触发，动画反复归零重启，看着就是一直在抽。
+  assert.doesNotMatch(panel, /document\.addEventListener\("mouseout"[\s\S]{0,300}animationName = "none"/, "别用 mouseout 委托");
 });

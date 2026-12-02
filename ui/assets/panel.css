@@ -2704,11 +2704,7 @@ body.ob-open { overflow: hidden; }
 .music-stage-sub { font-size: 11.5px; color: var(--ink-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* 正在放的那首：歌手/专辑那行放不下就让它自己走，不用鼠标停（2026-12-02） */
 .music-stage-title.is-marquee,
-.music-stage-sub.is-marquee {
-  text-overflow: clip;
-  mask-image: linear-gradient(90deg, #000 calc(100% - 18px), transparent 100%);
-  -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 18px), transparent 100%);
-}
+.music-stage-sub.is-marquee { text-overflow: clip; }
 .music-stage-lyric {
   font-size: 12px;
   color: var(--primary-ink, var(--ink));
@@ -2910,10 +2906,24 @@ body.ob-open { overflow: hidden; }
 .music-run { display: inline-flex; animation-play-state: paused; }
 .music-run > span { display: inline-block; padding-right: 40px; }
 .music-row-title.is-marquee,
-.music-row-sub.is-marquee {
+.music-stage-title.is-marquee,
+.music-stage-sub.is-marquee {
   text-overflow: clip;
-  mask-image: linear-gradient(90deg, #000 calc(100% - 18px), transparent 100%);
-  -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 18px), transparent 100%);
+  position: relative;
+}
+/* 右边用一层渐隐盖住，不用 mask：
+   mask 会让容器每帧重新栅格化，动画一跑就有细微抖动（2026-12-03）。 */
+.music-row-title.is-marquee::after,
+.music-stage-title.is-marquee::after,
+.music-stage-sub.is-marquee::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 20px;
+  pointer-events: none;
+  background: linear-gradient(90deg, rgba(255, 253, 249, 0), var(--paper, #fffdf9));
 }
 .music-row:hover .is-marquee .music-run,
 .music-title-line .is-now-playing .music-run,
@@ -2949,8 +2959,8 @@ button.music-src-tag {
 }
 button.music-src-tag:hover { background: #d7ebe1; color: var(--primary-ink, #2f6b52); }
 @keyframes music-marquee {
-  from { transform: translateX(0); }
-  to { transform: translateX(var(--dist, 0)); }
+  from { transform: translate3d(0, 0, 0); }
+  to { transform: translate3d(var(--dist, 0), 0, 0); }
 }
 @media (prefers-reduced-motion: reduce) {
   .music-run { animation: none !important; }
