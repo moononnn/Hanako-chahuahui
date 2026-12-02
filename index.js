@@ -595,6 +595,8 @@ import {
   commissionStillValid,
 } from "./lib/photo-commission.js";
 import { imageReviewPrompt, parseImageReviewVerdict, shouldRepaintAfterReview } from "./lib/image-review.js";
+// 自制表情的标签（2026-12-03）：做出来的表情要能当正常表情包搜到。
+import { hasStickerLabel, parseStickerLabel, stickerDisplayName, stickerLabelPrompt } from "./lib/sticker-label.js";
 import {
   PENDING_SHARE_BACKOFF_MS,
   PENDING_SHARE_CAP,
@@ -2676,34 +2678,6 @@ export function apply(ctx) {
     });
   }
 
-  /**
-   * 手上现成的那张自制表情（2026-12-03）。
-   *
-   * 她定的规矩：表情包做好了就一直用。同样的图不重画，除非她指出画错了、或者它自己想改。
-   * 所以先看库存：已经做成过、还收在表情里、字节还在的那张，再发一次就行。
-   *
-   * （我一开始还给它加了个「半天以内」的时效，她当场就纠了：表情包是资产，做好了就一直用。）
-   */
-  function latestSelfMadeSticker(agentId, { sourceId = "" } = {}) {
-    try {
-      const rows = partnerAttachmentMetas(agentId)
-        .filter((meta) => String(meta?.source?.kind ?? "") === "self-made-sticker")
-        .filter((meta) => meta?.collection?.sticker !== false)
-        // 源图撤回、授权收回的那些不算：收回去的东西不能再发（跟旧图那条同一套规矩）。
-        .filter((meta) => meta?.collection?.recalledSource !== true)
-        .filter((meta) => Boolean(meta?.id));
-      if (!rows.length) return null;
-      // 给了明确参考图就按图匹配；没给就用最新那张（同一张脸，不重画）。
-      const key = String(sourceId ?? "");
-      const pool = key
-        ? rows.filter((meta) => String(meta?.source?.sourceAttachmentId ?? "") === key)
-        : rows;
-      if (!pool.length) return null;
-      pool.sort((a, b) => (Date.parse(String(a?.at ?? "")) || 0) - (Date.parse(String(b?.at ?? "")) || 0));
-      return pool[pool.length - 1];
-    } catch { return null; }
-  }
-
   /** 每个伙伴自己的共同玩法；回忆与本轮学习共用同一份材料。 */
   function oldImageContext(agentId, { limit = OLD_IMAGE_CANDIDATE_LIMIT, keyword = "", learn = true, currentRows = null } = {}) {
     try { refreshImageCollections(agentId); } catch { /* 不挡聊天 */ }
@@ -3402,6 +3376,69 @@ export function apply(ctx) {
   }
 
   /**
+   * 给自制表情打标签（2026-12-03）。
+   *
+   * 她定的方案：做出来的表情就当成正常表情包日常发，同一场景优先用自制的。
+   * 要走得通，得先让这张图有能被搜到的标签：库里存的描述是生图提示词
+   * （「参考图1的人物动作…」），拿这串字判断不了「她说困的时候该发哪张」。
+   *
+   * 后台跑，不挡她看图；没视觉模型、模型含糊、说不上来，都只记一笔，不影响这张图本身。
+   */
+  async function labelSelfMadeSticker(agentId, attachmentId) {
+    let requestId = "";
+    try {
+      const meta = ownAttachmentMeta(agentId, attachmentId);
+      if (!meta) return null;
+      if (hasStickerLabel(meta.collection?.label)) return meta.collection.label;
+      const file = attachmentPath(attachmentId);
+      if (!file || !fs.existsSync(file)) return null;
+      // 没配视觉模型就不发请求：后台调用也不该凭空撞一下模型（测试环境里尤其不能）。
+      if (!imageReviewReady(agentId)) { diagnostics({ event: "sticker.label.skipped", agentId, attachmentId, reason: "no-vision-model" }); return null; }
+      const vision = globalVision();
+      const ref = normalizeModelRef(vision.model);
+      if (!ref) { diagnostics({ event: "sticker.label.skipped", agentId, attachmentId, reason: "no-vision-model" }); return null; }
+      const bytes = fs.readFileSync(file);
+      const mimeType = detectImageType(bytes) ?? "image/png";
+      const partnerName = (await listPartners()).find((row) => row.id === agentId)?.name ?? "";
+      requestId = `chahuahui_stickerlabel_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+      const raw = await withModelDeadline(ctx, {
+        requestId, timeoutMs: 45_000, operation: "sticker-label", diagnostics,
+        run: async () => {
+          const response = await ctx.models.stream({
+            requestId, provider: ref.provider, model: ref.model,
+            messages: [{ role: "user", content: [
+              { type: "text", text: stickerLabelPrompt({ partnerName }) },
+              { type: "image", mimeType, data: bytes.toString("base64") },
+            ] }],
+            maxTokens: 300, temperature: 0,
+          });
+          return typeof response?.text === "function" ? await response.text() : "";
+        },
+      });
+      let text = "";
+      for (const line of String(raw).split(/\r?\n/u)) {
+        try {
+          const row = JSON.parse(line);
+          if (row.type === "text-delta") text += String(row.delta ?? "");
+          if (row.type === "done" && !text && Array.isArray(row.assistant?.content)) {
+            text = row.assistant.content.filter((part) => part?.type === "text").map((part) => part.text).join("");
+          }
+        } catch (error) { if (!(error instanceof SyntaxError)) throw error; }
+      }
+      const label = parseStickerLabel(text);
+      if (!label) { diagnostics({ event: "sticker.label.empty", agentId, attachmentId }); return null; }
+      writeCollectionMeta(agentId, attachmentId, { label, displayName: stickerDisplayName(partnerName, label) });
+      diagnostics({ event: "sticker.label.ok", agentId, attachmentId, description: label.description });
+      return label;
+    } catch (error) {
+      diagnostics({ event: "sticker.label.failed", agentId, attachmentId, error: describeError(error) });
+      return null;
+    } finally {
+      if (requestId) { try { await ctx.models.cancel(requestId); } catch { /* 取消失败不挡事 */ } }
+    }
+  }
+
+  /**
    * 给备稿补一句画面描述（2026-11-27）。
    *
    * 为什么要有：照片存下来的 description 是来源原文（网页文本），拿它当描述
@@ -3804,6 +3841,8 @@ export function apply(ctx) {
         } catch (error) {
           diagnostics({ event: "photo.commission.sticker.collect.failed", agentId, id, error: describeError(error) });
         }
+        // 打标签放后台：她该先看到图，不该等一次视觉调用（2026-12-03）。
+        void labelSelfMadeSticker(agentId, prepared.attachment.id);
         bubbles.push(encodeStickerBubble(prepared.attachment.id));
       }
       const stored = appendPartnerMessage(agentId, {
@@ -5359,7 +5398,7 @@ export function apply(ctx) {
       try {
         const stickerIndex = await readCatalog(ctx);
         if (stickerIndex) {
-          stickerCatalog = learnedStickerCatalog(agentId, buildCatalog(stickerIndex, agentId));
+          stickerCatalog = withSelfMadeStickers(agentId, learnedStickerCatalog(agentId, buildCatalog(stickerIndex, agentId)));
           stickerText = buildStickerHint(stickerCatalog);
         }
       } catch (error) {
@@ -9092,6 +9131,46 @@ export function apply(ctx) {
     return applyStickerCorrections(catalog, corrections);
   }
 
+  /**
+   * 把自制表情接进日常挑图（2026-12-03）。
+   *
+   * 她定的规矩：做出来的表情就是正常表情包，平时该随手发出去，同一场景优先用自制的。
+   * 所以把它们合成跟共享图库一样的形状，再塞进 preferred ——
+   * 挑图先按标签语义匹配，命中同一档时自制的排前面。
+   *
+   * 没打上标签的也进来（不会命中任何词），等后台补上标签自然就活了。
+   */
+  function withSelfMadeStickers(agentId, catalog) {
+    if (!catalog?.stickers?.length) return catalog;
+    try {
+      const rows = partnerAttachmentMetas(agentId).filter((meta) =>
+        String(meta?.source?.kind ?? "") === "self-made-sticker"
+        && meta?.collection?.sticker !== false
+        && meta?.collection?.recalledSource !== true);
+      if (!rows.length) return catalog;
+      const extra = [];
+      const preferred = new Set(catalog.preferred);
+      for (const meta of rows) {
+        const id = String(meta.id);
+        if (!id || catalog.byId.has(id)) continue;
+        const label = meta.collection?.label ?? null;
+        extra.push({
+          id,
+          description: String(label?.description ?? meta.collection?.displayName ?? "自己做的表情").slice(0, 60),
+          emotion: Array.isArray(label?.emotion) ? label.emotion : [],
+          scene: Array.isArray(label?.scene) ? label.scene : [],
+          keywords: Array.isArray(label?.keywords) ? label.keywords : [],
+          selfMade: true,
+        });
+        preferred.add(id);
+      }
+      if (!extra.length) return catalog;
+      const byId = new Map(catalog.byId);
+      for (const row of extra) byId.set(row.id, row);
+      return { ...catalog, stickers: [...catalog.stickers, ...extra], byId, preferred };
+    } catch { return catalog; }
+  }
+
   // ─────────────────── 表情用法自动同步（默认关） ───────────────────
   //
   // 她在聊天里纠正过某张共享表情的用法（“这张不是卖萌，是被夸了之后假装不在意”），
@@ -9156,7 +9235,7 @@ export function apply(ctx) {
     let stickerException = null;
     if (mark.keyword) {
       const index = await readCatalog(ctx);
-      const catalog = index ? learnedStickerCatalog(agentId, buildCatalog(index, agentId)) : null;
+      const catalog = index ? withSelfMadeStickers(agentId, learnedStickerCatalog(agentId, buildCatalog(index, agentId))) : null;
       if (catalog) {
         const stickerPolicy = stickerPolicyFor(agentId, currentContext);
         const picked = pickSticker(catalog, {
@@ -9292,7 +9371,7 @@ export function apply(ctx) {
     });
     // 表情包：只借不给。读不到就什么都不提，聊天照常。
     const stickerIndex = await readCatalog(ctx);
-    const stickerCatalog = stickerIndex ? learnedStickerCatalog(agentId, buildCatalog(stickerIndex, agentId)) : null;
+    const stickerCatalog = stickerIndex ? withSelfMadeStickers(agentId, learnedStickerCatalog(agentId, buildCatalog(stickerIndex, agentId))) : null;
     const stickerText = buildStickerHint(stickerCatalog);
     // ta自己那块表：现在几点、距上次说话多久、今天她开没开口
     const timeText = timeBlock({
@@ -10072,28 +10151,7 @@ export function apply(ctx) {
       : null;
     // 这一轮已经要做表情了，就不能再拍一张照片：她要的是那张表情，不是两张图。
     if (stickerRequest) photoRequest = null;
-    /*
-     * 先看库存（2026-12-03 她定的规矩）：同样的图不重画，除非她指出画错了、或者它自己想改。
-     * 以前每要一次就真调一次生成，同一张脸一天画三遍，钱花了也看不出区别。
-     */
-    const stickerRedoAsk = /改(?:一)?(?:改|下)|不对|不像|重新(?:画|做|弄)|重做|再画一张|换个|换一个|怪怪的|做个新的|要个新的|另一个表情/u.test(herRecentAsks);
-    let stockStickerBubble = "";
     if (stickerRequest) {
-      // 表情包是资产：做好了就一直用，直接发库里最新那张。
-      // 只有她说要改、要新的，才重新画。
-      const stock = stickerRedoAsk ? null : latestSelfMadeSticker(agentId);
-      if (stock) {
-        stockStickerBubble = String(stock.id);
-        diagnostics({ event: "chat.sticker.stock", agentId, stickerId: stockStickerBubble, redoAsk: false });
-        // 库存发出去就算还了：不然欠条一直挂着，下一轮又去发一遍。
-        const owed = normalizeErrand(store.getProactiveState(agentId).selfStickerErrand);
-        if (owed && !owed.doneAt && !owed.gaveUpAt) {
-          store.setProactiveState(agentId, { selfStickerErrand: errandDone(owed) });
-          diagnostics({ event: "chat.sticker.errand.done", agentId, id: "stock" });
-        }
-      }
-    }
-    if (stickerRequest && !stockStickerBubble) {
       const selfInitiated = (selfStickerDue || errandDueNow) && !wantsSelfSticker;
       if (selfInitiated) {
         const prev = store.getProactiveState(agentId).selfSticker ?? null;
@@ -10133,10 +10191,7 @@ export function apply(ctx) {
         diagnostics({ event: "chat.sticker.errand.duplicate", agentId });
       }
     }
-    const preparedImage = stockStickerBubble
-      // 发库存：不生成、不委托，就把它那张再推一次。
-      ? { attachment: null, fallback: "", commission: null, stale: false }
-      : stickerRequest
+    const preparedImage = stickerRequest
         ? await commissionPhoto(agentId, { prompt: stickerDraftPrompt(), self: true }, {
           caption: cleanedText,
           sticker: stickerRequest,
@@ -10174,8 +10229,6 @@ export function apply(ctx) {
       currentContext: { currentTurnId: currentMessageId || replyTargetId || repliedTo || "" },
     });
     const bubbles = [...composed.bubbles];
-    // 库存里那张自制表情：直接当表情气泡再发一次，不重新画（2026-12-03）。
-    if (stockStickerBubble) bubbles.push(encodeStickerBubble(stockStickerBubble));
     // 旧图：属主、还在、没撤回、在本伙伴历史或已收藏，四条都过了才发（前面已校验过）。
     if (oldImagePrepared.ok) {
       if (oldImagePrepared.as === "sticker") {

@@ -2889,17 +2889,18 @@ test("标题不再能被横向推走：overflow: hidden 是个坑（2026-12-03�
   assert.match(panelCss, /\.music-row-title\.is-marquee,[\s\S]{0,320}overflow: clip;/, "标题容器不是滚动容器");
 });
 
-test("同样的图不重画：库存里那张直接用，她说要改才重新画（2026-12-03）", () => {
-  // 她定的规矩：同样的图，除非我指出画错了、或者它自己看出不对，不然别重画。
-  // 以前每要一次就真调一次生成，同一张脸一天画三遍。
-  // 表情包是资产：没有时效，做好了就一直用。
-  assert.ok(!app.includes("SELF_STICKER_STOCK_FRESH_MS"), "不许给库存加过期时间");
-  assert.match(app, /function latestSelfMadeSticker\(agentId, \{ sourceId = "" \} = \{\}\)/);
-  assert.ok(app.includes('String(meta?.source?.kind ?? "") === "self-made-sticker"'), "只挑自己做的那张");
-  assert.ok(app.includes('meta?.collection?.recalledSource !== true'), "源图撤回的不许再发");
-  assert.ok(app.includes("const stock = stickerRedoAsk ? null : latestSelfMadeSticker(agentId);"), "她要改就不走库存");
-  // 走库存就不生成、不委托：这条必须真的短路掉，否则钱照烧
-  assert.match(app, /const preparedImage = stockStickerBubble[\s\S]{0,200}attachment: null, fallback: "", commission: null, stale: false/);
-  assert.ok(app.includes("if (stockStickerBubble) bubbles.push(encodeStickerBubble(stockStickerBubble));"), "直接把库存那张推成表情气泡");
-  assert.ok(app.includes('diagnostics({ event: "chat.sticker.stock"'), "日志里留一笔，事后能对账");
+test("自制表情就是正常表情包：进池、带标签、同场景优先（2026-12-03）", () => {
+  // 她定的：做出来就当成正常表情包日常发，只不过是做出来那一下显摆一次。
+  // 以前它们只在被点名时才发，平时挑不到，等于压在箱底。
+  assert.ok(app.includes("function withSelfMadeStickers(agentId, catalog)"));
+  assert.ok(app.includes('String(meta?.source?.kind ?? "") === "self-made-sticker"'), "只并自己做的");
+  assert.ok(app.includes("preferred.add(id)"), "同一档里自制的排前面");
+  assert.ok(app.includes("withSelfMadeStickers(agentId, learnedStickerCatalog(agentId, buildCatalog(stickerIndex, agentId)))"), "组装挑图池时要并进来");
+  // 标签：视觉模型打，后台跑，不挡她看图
+  assert.ok(app.includes("async function labelSelfMadeSticker(agentId, attachmentId)"));
+  assert.ok(app.includes("stickerLabelPrompt({ partnerName })"));
+  assert.ok(app.includes("void labelSelfMadeSticker(agentId, prepared.attachment.id)"), "发出去之后后台补标签");
+  // 我上一版自作主张加的库存复用和 12 小时时效，全撤
+  assert.ok(!app.includes("stockStickerBubble"), "库存复用那层撤掉");
+  assert.ok(!app.includes("SELF_STICKER_STOCK_FRESH_MS"), "不许给表情包加保质期");
 });
