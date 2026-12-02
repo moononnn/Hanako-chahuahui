@@ -229,8 +229,9 @@ test("授权之后：后台能备出一张自制表情（动作图在前，角�
   assert.equal(refs.length, 2, "两张参考图：动作 + 角色");
   assert.match(refs[0], new RegExp(`${ACTION_ID}\\.bin$`, "u"), "图一是从她授权的那张来的");
   assert.match(refs[1], /image-references/u, "图二是当前角色的参考照");
-  assert.match(String(input.prompt ?? ""), /第一张参考图只管神态与动作/u);
-  assert.match(String(input.prompt ?? ""), /第二张参考图只管当前角色的外貌/u);
+  // 提示词按她验证过的那句写（2026-12-02 对照）：图一动作神态画风，图二人物。
+  assert.match(String(input.prompt ?? ""), /参考图1[\s\S]*画风/u);
+  assert.match(String(input.prompt ?? ""), /图2的人物/u);
   const list = app.pending();
   assert.equal(list.length, 1);
   assert.equal(list[0].kind, "sticker");
