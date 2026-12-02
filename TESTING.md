@@ -1,5 +1,19 @@
 # TESTING · 茶话会
 
+## 抖动与暂停回位（2026-12-03 凌晨）
+
+- 实机：鼠标停上去那一行会莫名抖，而且移开后标题停在半截（截图里出现「Cinder Gwyn, Lo」这种前后接不上的错位）。
+- 抖动：`.music-row-open` 原本 `width: 0 → 22px`，鼠标一上去行内宽度就在变，那一行每帧重排。改成宽度常驻 22px、只淡入淡出。
+- 错位：`animation-play-state: paused` 会停在当前进度，不会回起点。新增 `mouseout`：移出那一行就把 `animationName` 置 none、`transform` 回 0，下一帧再接上；行内移动不触发（用 `relatedTarget` 判断）。
+- 验证：`tests/ui.test.js` 173 项通过。
+
+## 已知：深夜跑全量会多一条失败（与改动无关）
+
+- `tests/video-share-routes.test.js` 的「生成期间门禁变化也挡住旧稿：total-limit」在 **00:00 到 02:00 之间**会挂。
+- 原因：测试用 `dayKey(new Date())`（默认从 02:00 分日）写 `sentToday`，00:01 那一刻写下的是前一天；程序侧取的「今天」与它不是同一个，配额便视为 0，于是一条稿发了出去。
+- 本次两次全量（12-02 23:5x）都是 0 失败，转到 12-03 00:01 才出现；该测试不涉 UI，本轮只改了 `ui/panel.html`、`ui/assets/panel.css`、`tests/ui.test.js`。
+- 待定：修测试的日界写法（用与 store 同一套 day 计算），还是接受这个时间窗。
+
 ## 长标题自动滚动（2026-12-02）
 
 ### 去 B 站看原视频（同一天，后一段）

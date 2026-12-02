@@ -2760,8 +2760,8 @@ test("去 B 站看：不用箭头，用小电视机；分 P 的链接要带 p（
   // 她明确说箭头丑。换成一个圆角矩形加两个小眼，且平时不占宽度。
   assert.match(panel, /const BILI_OPEN_ICON = `<svg viewBox="0 0 20 20"/);
   assert.doesNotMatch(panel, /↗/u, "界面上不许再出现箭头那个字符");
-  assert.match(panelCss, /\.music-row-open \{[\s\S]{0,200}width: 0;/, "平时不占宽度");
-  assert.match(panelCss, /\.music-row:hover \.music-row-open \{ width: 22px;/, "鼠标停在那条才长出来");
+  assert.match(panelCss, /\.music-row-open \{[\s\S]{0,160}width: 22px;/, "宽度常驻，hover 时行内一重排就抖");
+  assert.match(panelCss, /\.music-row:hover \.music-row-open \{ opacity: 1; \}/, "只淡入淡出，布局不动");
 
   // 地址要能拼对：分 P 必须带 p，不然点开只回到第一 P
   assert.match(panel, /function biliVideoUrlOf\(track\)/);
@@ -2859,4 +2859,14 @@ test("专注浏览：列表往下滚就收起上面那几块，滚回顶部再�
   assert.match(panelCss, /cubic-bezier\(\.22, \.61, \.36, 1\)/, "要丝滑过渡，不要匀速");
   // 初始 max-height 要贴着真实高度，给 200 那种会让收起时卡一下才动
   assert.match(panelCss, /\.music-stage-player \{ max-height: 84px; \}/);
+});
+
+test("滚动暂停要回起点，不能停在半截看着像错位（2026-12-02）", () => {
+  // 实机截图：第二行的标题停在「Cinder Gwyn, Lo」，两份复制内容前后接不上。
+  // 光靠 animation-play-state: paused 会停在当前进度，必须显式回位。
+  assert.match(panel, /document\.addEventListener\("mouseout"[\s\S]{0,400}run\.style\.animationName = "none"/);
+  assert.match(panel, /run\.style\.transform = "translateX\(0\)"/);
+  assert.match(panel, /requestAnimationFrame\(\(\) => \{[\s\S]{0,120}run\.style\.animationName = "music-marquee"/);
+  // 行内部移动不该触发回位，不然鼠标在同一行上挪一下就闪一下
+  assert.match(panel, /if \(!row \|\| row\.contains\(event\.relatedTarget\)\) return;/);
 });

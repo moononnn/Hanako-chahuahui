@@ -2524,6 +2524,24 @@
     setupTooltips();
     // 列表往下滚就收起上面那几块（2026-12-02）。
     bindFocusScrollAll();
+
+    /*
+     * 鼠标移开某一行，正在滚的那行字要回到起点（2026-12-02）。
+     * 光靠 animation-play-state: paused 会停在半截，看起来就像「Cinder Gwyn, Lo」
+     * 这种前后接不上的错位。回位是瞬间的，隔一帧再把动画重新接上。
+     */
+    document.addEventListener("mouseout", (event) => {
+      const row = event.target?.closest?.(".music-row");
+      if (!row || row.contains(event.relatedTarget)) return;
+      const run = row.querySelector(".is-marquee .music-run");
+      if (!run || !run.style.animationName || run.style.animationName === "none") return;
+      run.style.animationName = "none";
+      run.style.transform = "translateX(0)";
+      requestAnimationFrame(() => {
+        run.style.transform = "";
+        run.style.animationName = "music-marquee";
+      });
+    });
     el.musicStageMode.addEventListener("click", cycleMusicMode);
     el.musicBarMode.addEventListener("click", cycleMusicMode);
     el.musicStageVol.addEventListener("click", () => {
