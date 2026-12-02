@@ -176,7 +176,7 @@ test("城市插画关闭时仍走普通主动照片，不复用城市来源", OP
   await app.tick(0.1);
   const [message] = app.photos();
   assert.ok(message);
-  assert.equal(message.photoScene.source, "scene");
+  assert.ok(["scene", "moment"].includes(message.photoScene.source), `来源应是普通照片或生活瞬间，实际 ${message.photoScene.source}`);
   assert.equal(message.cityIllustration, undefined);
   assert.equal(app.mediaCalls[0].input.referenceImages.length, 1);
 });

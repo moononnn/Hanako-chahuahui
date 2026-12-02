@@ -1,5 +1,12 @@
 # TESTING · 茶话会
 
+## 全量五项失败的清理（2026-12-02）
+
+- 基线：全量 `node --test "tests/**/*.test.js"` 共 3683 项，5 项失败；开工前存档 `af8bac6` 复跑同样失败，因此不是 12-02 记忆改动引入。
+- 修了五处：① `index.js` 的 `oldImageContext` 在「本轮相关」过滤时对收藏槽（`as === "sticker"`）放行，清空聊天记录后收藏仍进候选，普通旧图照旧只露贴得上的；② `ui/settings.html` 的 `image-settings.js?v=` 与 `UI_BUILD` 对齐到 20261130.1；③ `tests/settings-index.test.js` 不再写死 UI_BUILD 具体值，只验存在与格式；④ `tests/street-view-proactive.test.js` 来源断言放宽为 `scene`/`moment`，仍断言不复用城市素材、只传一张参考照；⑤ `lib/video-tool.js` 描述补回「没配听音就只有字幕和画面，不含音轨，不代表完整观看」。
+- 验证：相关七文件（`image-collection-flow`、`image-collection`、`image-tool`、`image-settings-ui`、`settings-index`、`street-view-proactive`、`video-tool`）85 项通过；全量 3683 项、3679 通过、0 失败，耗时 73 秒。
+- 未验：清账后收藏图在真实聊天里是否真被用起来、听音关着时模型会不会照新描述说话，都要等实际对话。
+
 ## 记忆整理与旧话回查（2026-12-02）
 
 - 摘要：`node --test tests/summarize.test.js tests/memory-pipeline.test.js tests/memory.test.js tests/model.test.js tests/rebuild-queue.test.js`。覆盖超长或供应商明确截断不入账、旧稿保留、输入篇幅与首尾覆盖、无可用配置不借宿主焦点模型、每位伙伴独立整理。

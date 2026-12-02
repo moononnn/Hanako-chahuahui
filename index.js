@@ -2643,7 +2643,10 @@ export function apply(ctx) {
       for (const row of promptBook) for (const id of row.imageIds) imageIds.add(id);
       for (const row of promptPairs) { imageIds.add(row.userImageId); imageIds.add(row.partnerImageId); }
       const imageHits = matches(candidates, (row) => `${row.title} ${row.description} ${row.said}`);
-      candidates = candidates.filter((row) => imageIds.has(row.id) || imageHits.has(row));
+      // 收藏是她明确递过来的素材，不跟着本轮话题收窄：源消息滚出聊天记录后，
+      // 它在账里已经找不到尾巴，只按相关性筛就永远进不来（2026-12-02 修）。
+      // 普通旧图仍只露这一轮贴得上的，减负的意图不变。
+      candidates = candidates.filter((row) => row.as === "sticker" || imageIds.has(row.id) || imageHits.has(row));
       const playful = /[😂🤣😏😼🤭]|哈哈|笑死|逗你|斗图/u;
       const playfulExchange = playful.test(received) && recent.some((row) => row.role === "assistant" && playful.test(row.text));
       offerLearning = learn && (imageIds.size > 0 || aboutPlay || promptBook.length > 0 || playfulExchange);
