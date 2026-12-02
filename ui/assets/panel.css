@@ -2631,6 +2631,13 @@ body.ob-open { overflow: hidden; }
 .music-stage-meta { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .music-stage-title { font-size: 14.5px; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .music-stage-sub { font-size: 11.5px; color: var(--ink-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* 正在放的那首：歌手/专辑那行放不下就让它自己走，不用鼠标停（2026-12-02） */
+.music-stage-title.is-marquee,
+.music-stage-sub.is-marquee {
+  text-overflow: clip;
+  mask-image: linear-gradient(90deg, #000 calc(100% - 18px), transparent 100%);
+  -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 18px), transparent 100%);
+}
 .music-stage-lyric {
   font-size: 12px;
   color: var(--primary-ink, var(--ink));
@@ -2800,8 +2807,42 @@ body.ob-open { overflow: hidden; }
 .music-row { display: flex; align-items: center; gap: 10px; padding: 7px 4px; border-bottom: 1px solid var(--line-soft); }
 .music-row:last-child { border-bottom: 0; }
 .music-row-main { flex: 1 1 auto; min-width: 0; cursor: pointer; }
+/* 标题那一行：标题占剩下的宽，来源标签固定不动（2026-12-02）。
+   标签要是也跟着滚，标题一跑它就不见了。 */
+.music-title-line { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.music-title-line .music-row-title { flex: 1 1 auto; min-width: 0; }
+.music-title-line .music-src-tag { flex: none; margin-left: 0; }
+
 .music-row-title { font-size: 13px; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .music-row-sub { font-size: 11px; color: var(--ink-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/*
+ * 一行装不下的长标题：她选的「鼠标停上去才自己滚」。（2026-12-02）
+ *
+ * 平时静止；鼠标停在那一条、或者它就是正在播放的那首，才走。
+ * 短句一辈子不滚——硬让「Gwyn, Lord of Cinder」跑起来看着像坏了。
+ * 顺序也得按住：animation-play-state 放 CSS，动画时长才用内联，
+ * 不然一个 animation 简写就把暂停状态又拉回 running 了。
+ */
+.music-run { display: inline-flex; animation-play-state: paused; }
+.music-run > span { display: inline-block; padding-right: 40px; }
+.music-row-title.is-marquee,
+.music-row-sub.is-marquee {
+  text-overflow: clip;
+  mask-image: linear-gradient(90deg, #000 calc(100% - 18px), transparent 100%);
+  -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 18px), transparent 100%);
+}
+.music-row:hover .is-marquee .music-run,
+.music-title-line .is-now-playing .music-run,
+.music-stage-title.is-now-playing .music-run,
+.music-stage-sub.is-now-playing .music-run { animation-play-state: running; }
+@keyframes music-marquee {
+  from { transform: translateX(0); }
+  to { transform: translateX(var(--dist, 0)); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .music-run { animation: none !important; }
+}
 .music-row.on .music-row-title { color: var(--primary-deep, var(--primary)); }
 .music-row-btn {
   flex: none;

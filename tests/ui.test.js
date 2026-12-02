@@ -2734,3 +2734,24 @@ test("一起听两头都能开：谁发起听谁的，谁都能退（2026-12-02�
   assert.match(app, /if \(who\) kickMusicTaste\(who\)/);
   assert.match(app, /function kickMusicTaste\(agentId\)[\s\S]{0,220}void maybeSeedPartnerMusic\(agentId\)\.catch\(\(\) => \{\}\)/);
 });
+
+test("一行装不下的长标题：鼠标停上去才滚，正在放的那条一直滚（2026-12-02）", () => {
+  // 她选的方案 A。三件事必须同时成立，少一件就变成「满屏字在抽搐」：
+  // 只有真溢出的才滚、鼠标停在那一条才走、正在播放的那一首不用停。
+  assert.match(panel, /function marqueeLine\(className, text\)/);
+  assert.match(panel, /function armMarquees\(root\)/);
+  assert.match(panel, /if \(!first\.scrollWidth \|\| first\.scrollWidth <= box\.clientWidth \+ 2\) continue;/, "放得下的不许滚");
+  // 循环靠复制一份接在后面，不然走到头会跳回去闪一下
+  assert.match(panel, /const copy = first\.cloneNode\(true\);[\s\S]{0,80}run\.appendChild\(copy\)/);
+  // 动画时长用内联、播放状态交给 CSS：一个 animation 简写会把 paused 又拉回 running
+  assert.match(panel, /run\.style\.animationName = "music-marquee"/);
+  assert.doesNotMatch(panel, /run\.style\.animation = `music-marquee/, "别用简写，会冲掉暂停状态");
+  assert.match(panelCss, /\.music-run \{ display: inline-flex; animation-play-state: paused; \}/);
+  assert.match(panelCss, /\.music-row:hover \.is-marquee \.music-run[\s\S]{0,220}animation-play-state: running/, "鼠标停那一条才走");
+  assert.match(panelCss, /\.music-stage-sub\.is-now-playing \.music-run \{ animation-play-state: running; \}/, "正在放的那首一直滚");
+  assert.match(panelCss, /@keyframes music-marquee/);
+  // 同一句话不重建节点，否则播放条每几秒重画一次就把滚动拉回开头
+  assert.match(panel, /if \(first && first\.textContent === value\) \{/);
+  // 宽度变了要重量
+  assert.match(panel, /window\.addEventListener\("resize"[\s\S]{0,260}armMarquees\(el\.musicTracks\)/);
+});

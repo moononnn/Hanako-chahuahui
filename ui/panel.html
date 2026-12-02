@@ -1901,8 +1901,8 @@
       const audio = el.musicAudio;
       const track = musicTrack;
       if (!track) {
-        el.musicStageTitle.textContent = "还没选歌";
-        el.musicStageSub.textContent = "下面挑一首，或者直接搜";
+        setMarqueeText(el.musicStageTitle, "还没选歌");
+        setMarqueeText(el.musicStageSub, "下面挑一首，或者直接搜");
         el.musicStageLyric.textContent = "";
         el.musicStageCoverImg.hidden = true;
         el.musicStageNow.textContent = "0:00";
@@ -1912,9 +1912,13 @@
         return;
       }
 
-      el.musicStageTitle.textContent = track.title || "未命名";
-      el.musicStageSub.textContent = [track.artists, track.album].filter(Boolean).join(" · ")
-        || (musicIsPreview ? "试听片段" : "");
+      // 正在放的那一首：标题和副行放不下就让它自己滚，不用鼠标停（2026-12-02）
+      setMarqueeText(el.musicStageTitle, track.title || "未命名", { always: true });
+      setMarqueeText(
+        el.musicStageSub,
+        [track.artists, track.album].filter(Boolean).join(" · ") || (musicIsPreview ? "试听片段" : ""),
+        { always: true },
+      );
       if (track.cover) {
         el.musicStageCoverImg.src = track.cover;
         el.musicStageCoverImg.hidden = false;
@@ -1979,6 +1983,93 @@
       }
     }
 
+    /**
+     * 把一段可能很长的话放成一行，并给它准备好「必要时自己滚」。
+     *
+     * 结构是 <div><span class="music-run"><span>原话</span></span></div>。
+     * 现在只放一份，第二份等量完宽度才接上：短的也接一份白浪费节点。
+     */
+    function marqueeLine(className, text) {
+      const box = document.createElement("div");
+      box.className = className;
+      const run = document.createElement("span");
+      run.className = "music-run";
+      const seg = document.createElement("span");
+      seg.textContent = String(text ?? "");
+      run.appendChild(seg);
+      box.appendChild(run);
+      return box;
+    }
+
+    /**
+     * 渲染完之后统一量一遍：哪几行真的放不下，才给它们接上滚动（2026-12-02）。
+     *
+     * 量宽度必须等节点进了文档（clientWidth 才有数），所以这里是后处理，
+     * 不跟着建节点的代码走。
+     */
+    /**
+     * 给现成的一行写文字，并顺手量一遍要不要让它滚。
+     *
+     * 同一句话不重建节点：播放条每几秒重画一次，每次重建都会把滚动拉回开头，
+     * 看着就像一直在闪。
+     */
+    function setMarqueeText(box, text, { always = false } = {}) {
+      if (!box) return;
+      const value = String(text ?? "");
+      const run = box.querySelector(".music-run");
+      const first = run?.firstElementChild;
+      if (first && first.textContent === value) {
+        box.dataset.playing = always ? "1" : "";
+        box.classList.toggle("is-now-playing", Boolean(always) && box.classList.contains("is-marquee"));
+        return;
+      }
+      box.textContent = "";
+      const next = document.createElement("span");
+      next.className = "music-run";
+      const seg = document.createElement("span");
+      seg.textContent = value;
+      next.appendChild(seg);
+      box.appendChild(next);
+      if (always) box.dataset.playing = "1";
+      else delete box.dataset.playing;
+      armMarquees(box);
+    }
+
+    function armMarquees(root) {
+      if (!root) return;
+      const boxes = [];
+      // 传进来的可能就是这个盒子本身（播放器那两行），querySelectorAll 只找后代，会漏掉它
+      if (typeof root.matches === "function"
+        && root.matches(".music-row-title, .music-row-sub, .music-stage-title, .music-stage-sub")) {
+        boxes.push(root);
+      }
+      boxes.push(...root.querySelectorAll(".music-row-title, .music-row-sub, .music-stage-title, .music-stage-sub"));
+      for (const box of boxes) {
+        const run = box.querySelector(".music-run");
+        const first = run?.firstElementChild;
+        if (!run || !first) continue;
+        // 换行、改宽、切歌都可能让结论变，每次都从头量
+        run.style.animationName = "none";
+        run.style.transform = "translateX(0)";
+        box.classList.remove("is-marquee", "is-now-playing");
+        while (run.children.length > 1) run.removeChild(run.lastElementChild);
+        if (!first.scrollWidth || first.scrollWidth <= box.clientWidth + 2) continue;
+
+        const copy = first.cloneNode(true);
+        copy.setAttribute("aria-hidden", "true");
+        run.appendChild(copy);
+        const distance = first.scrollWidth;
+        run.style.setProperty("--dist", `-${distance}px`);
+        // 约 42 像素每秒：再快字就糊了，再慢看着像卡住
+        run.style.animationName = "music-marquee";
+        run.style.animationDuration = `${Math.max(4, distance / 42).toFixed(1)}s`;
+        run.style.animationTimingFunction = "linear";
+        run.style.animationIterationCount = "infinite";
+        box.classList.add("is-marquee");
+        if (box.dataset.playing === "1") box.classList.add("is-now-playing");
+      }
+    }
+
     function paintMusicTracks() {
       el.musicTracks.innerHTML = "";
       const list = musicLists.find((one) => one.id === musicListId);
@@ -1997,21 +2088,26 @@
 
         const main = document.createElement("div");
         main.className = "music-row-main";
-        const title = document.createElement("div");
-        title.className = "music-row-title";
-        title.textContent = track.title;
+        const title = marqueeLine("music-row-title", track.title);
         // 来自 B 站的那几条标一下（2026-12-02）：两个源混在一张歌单里，
-        // 得能一眼看出这首是原版还是某个投稿。
+        // 得能一眼看出这首是原版还是某个投稿。标签站在标题外面，不跟着标题一起滚。
+        const titleLine = document.createElement("div");
+        titleLine.className = "music-title-line";
+        titleLine.appendChild(title);
         if (track.source === "bilibili") {
           const tag = document.createElement("span");
           tag.className = "music-src-tag";
           tag.textContent = "B站";
-          title.appendChild(tag);
+          titleLine.appendChild(tag);
         }
-        const sub = document.createElement("div");
-        sub.className = "music-row-sub";
-        sub.textContent = [track.artists, track.album].filter(Boolean).join(" · ");
-        main.append(title, sub);
+        const sub = marqueeLine("music-row-sub", [track.artists, track.album].filter(Boolean).join(" · "));
+        // 正在放的那一条一直慢滚，其他静止（她选的方案 A）。
+        const playing = Boolean(musicTrack && musicTrack.id === track.id);
+        if (playing) {
+          title.dataset.playing = "1";
+          sub.dataset.playing = "1";
+        }
+        main.append(titleLine, sub);
         // 点整行 = 现在听这首（从它往后排），跟行尾那个 ▶ 同一件事。
         main.onclick = () => playFromList(list.id, track);
 
@@ -2058,6 +2154,8 @@
         row.append(main, act);
         el.musicTracks.appendChild(row);
       });
+      // 节点都进了文档才量得准：哪几行真放不下，就给它们接上滚动。
+      armMarquees(el.musicTracks);
     }
 
     async function searchMusicSongs() {
@@ -2091,12 +2189,8 @@
           row.className = "music-row";
           const main = document.createElement("div");
           main.className = "music-row-main";
-          const title = document.createElement("div");
-          title.className = "music-row-title";
-          title.textContent = song.title;
-          const sub = document.createElement("div");
-          sub.className = "music-row-sub";
-          sub.textContent = [song.artists, song.album].filter(Boolean).join(" · ");
+          const title = marqueeLine("music-row-title", song.title);
+          const sub = marqueeLine("music-row-sub", [song.artists, song.album].filter(Boolean).join(" · "));
           main.append(title, sub);
           // 搜到一首想听的：点整行就直接放，不必先进歌单再绕一圈。
           main.onclick = () => playOneTrack(song);
@@ -2146,6 +2240,7 @@
           warn.textContent = "还没填 cookie：这些歌多半只能听到试听片段。";
           box.appendChild(warn);
         }
+        armMarquees(box);
       } catch (error) {
         box.innerHTML = "";
         tip.textContent = `搜索没成：${error.message}`;
@@ -2198,12 +2293,8 @@
           item.className = "music-row";
           const main = document.createElement("div");
           main.className = "music-row-main";
-          const title = document.createElement("div");
-          title.className = "music-row-title";
-          title.textContent = row.title;
-          const sub = document.createElement("div");
-          sub.className = "music-row-sub";
-          sub.textContent = biliMetaLine(row);
+          const title = marqueeLine("music-row-title", row.title);
+          const sub = marqueeLine("music-row-sub", biliMetaLine(row));
           main.append(title, sub);
 
           const act = document.createElement("div");
@@ -2269,6 +2360,7 @@
         warn.className = "music-empty";
         warn.textContent = "B 站这边不用凭据，但能不能听取决于原视频还在不在；多 P 的投稿会自动拆开。";
         box.appendChild(warn);
+        armMarquees(box);
       } catch (error) {
         box.innerHTML = "";
         tip.textContent = `B 站搜索没成：${error.message}`;
@@ -2284,6 +2376,18 @@
     el.musicDrawerClose.addEventListener("click", collapseStageToBar);
     el.musicInvite.addEventListener("click", () => void onMusicInviteClick());
     el.musicDecline?.addEventListener("click", () => void declineListenTogether());
+
+    // 面板宽窄变了，「放得下 / 放不下」的结论会不一样，重新量一遍（2026-12-02）。
+    let marqueeResizeTimer = 0;
+    window.addEventListener("resize", () => {
+      clearTimeout(marqueeResizeTimer);
+      marqueeResizeTimer = setTimeout(() => {
+        armMarquees(el.musicTracks);
+        armMarquees(el.musicResultsRows);
+        armMarquees(el.musicStageTitle);
+        armMarquees(el.musicStageSub);
+      }, 180);
+    });
     el.musicStageMode.addEventListener("click", cycleMusicMode);
     el.musicBarMode.addEventListener("click", cycleMusicMode);
     el.musicStageVol.addEventListener("click", () => {
