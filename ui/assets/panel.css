@@ -2836,6 +2836,35 @@ body.ob-open { overflow: hidden; }
 .music-title-line .is-now-playing .music-run,
 .music-stage-title.is-now-playing .music-run,
 .music-stage-sub.is-now-playing .music-run { animation-play-state: running; }
+
+/* 「去 B 站看」那两个入口（2026-12-02）。
+   她嫌箭头丑，换成一只小电视机：圆角矩形加两个小眼。
+   平时不占宽度，鼠标停在那一条才长出来。 */
+.music-row-open {
+  flex: none;
+  width: 0;
+  padding: 0;
+  height: 22px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--ink-faint);
+  cursor: pointer;
+  opacity: 0;
+  overflow: hidden;
+  transition: width .12s ease, opacity .12s ease, background .12s ease, color .12s ease;
+}
+.music-row:hover .music-row-open { width: 22px; padding: 3px; opacity: 1; }
+.music-row-open:hover { background: var(--accent-soft); color: var(--primary-deep, var(--primary)); }
+.music-row-open svg { width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+/* 歌单里那条「B站」标签本身就是入口：本来就在，不新增占位 */
+button.music-src-tag {
+  border: 0;
+  font-family: inherit;
+  cursor: pointer;
+  transition: background .12s ease, color .12s ease;
+}
+button.music-src-tag:hover { background: #d7ebe1; color: var(--primary-ink, #2f6b52); }
 @keyframes music-marquee {
   from { transform: translateX(0); }
   to { transform: translateX(var(--dist, 0)); }

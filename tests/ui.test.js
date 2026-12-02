@@ -2755,3 +2755,24 @@ test("一行装不下的长标题：鼠标停上去才滚，正在放的那条�
   // 宽度变了要重量
   assert.match(panel, /window\.addEventListener\("resize"[\s\S]{0,260}armMarquees\(el\.musicTracks\)/);
 });
+
+test("去 B 站看：不用箭头，用小电视机；分 P 的链接要带 p（2026-12-02）", () => {
+  // 她明确说箭头丑。换成一个圆角矩形加两个小眼，且平时不占宽度。
+  assert.match(panel, /const BILI_OPEN_ICON = `<svg viewBox="0 0 20 20"/);
+  assert.doesNotMatch(panel, /↗/u, "界面上不许再出现箭头那个字符");
+  assert.match(panelCss, /\.music-row-open \{[\s\S]{0,200}width: 0;/, "平时不占宽度");
+  assert.match(panelCss, /\.music-row:hover \.music-row-open \{ width: 22px;/, "鼠标停在那条才长出来");
+
+  // 地址要能拼对：分 P 必须带 p，不然点开只回到第一 P
+  assert.match(panel, /function biliVideoUrlOf\(track\)/);
+  assert.match(panel, /page > 1 \? `\?p=\$\{page\}` : ""/);
+  // 走宿主那条能力，没有宿主才退到普通链接
+  assert.match(panel, /await hana\.external\.open\(url\)/);
+  assert.match(panel, /if \(result && result\.ok === false\) throw new Error/);
+
+  // 歌单里那条「B站」标签本身就是入口，不新增占位
+  assert.match(panel, /const tag = document\.createElement\("button"\);[\s\S]{0,120}tag\.className = "music-src-tag"/);
+  assert.match(panel, /tag\.title = "在 B 站打开这个视频"/);
+  // B 站搜索结果行：图标按钮挂在行尾
+  assert.match(panel, /open\.className = "music-row-open";[\s\S]{0,80}open\.innerHTML = BILI_OPEN_ICON/);
+});

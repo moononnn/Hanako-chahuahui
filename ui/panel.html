@@ -2035,6 +2035,42 @@
       armMarquees(box);
     }
 
+    /** 小电视机图标：去 B 站看那个入口用它（她嫌箭头丑）。 */
+    const BILI_OPEN_ICON = `<svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2.8" y="5.2" width="14.4" height="10.8" rx="2.6"></rect><path d="M7.8 15.2v1.8h4.4v-1.8"></path><circle cx="7.4" cy="10.6" r="0.95" fill="currentColor" stroke="none"></circle><circle cx="12.6" cy="10.6" r="0.95" fill="currentColor" stroke="none"></circle></svg>`;
+
+    /**
+     * 一条 B 站曲目对应的原视频地址（2026-12-02）。
+     * 拆出来的分 P 要带上 p，不然点开只回到第一 P，等于白跳。
+     */
+    function biliVideoUrlOf(track) {
+      const match = /^bv:(BV[0-9A-Za-z]{10}):\d{1,12}$/u.exec(String(track?.id ?? ""));
+      if (!match) return "";
+      const page = Number(track?.biliPage) || 0;
+      return `https://www.bilibili.com/video/${match[1]}${page > 1 ? `?p=${page}` : ""}`;
+    }
+
+    /**
+     * 打开原视频。
+     *
+     * 走宿主那条能力（manifest 里已经声明了 app/ui.open-external）：
+     * 第一次会问她一次要不要放行，之后不再问。
+     * 没有宿主能力的时候退到普通链接，至少还能开。
+     */
+    async function openBiliVideo(url) {
+      if (!url) { setStatus("这条没有原视频地址"); return; }
+      try {
+        if (typeof hana !== "undefined" && hana?.external?.open) {
+          const result = await hana.external.open(url);
+          if (result && result.ok === false) throw new Error(result.error || "宿主没放行");
+          return;
+        }
+      } catch (error) {
+        setStatus(`没打开：${error.message}`);
+        return;
+      }
+      window.open(url, "_blank", "noopener");
+    }
+
     function armMarquees(root) {
       if (!root) return;
       const boxes = [];
@@ -2095,9 +2131,20 @@
         titleLine.className = "music-title-line";
         titleLine.appendChild(title);
         if (track.source === "bilibili") {
-          const tag = document.createElement("span");
+          // 标签本身就是入口：本来就在这儿，不新增占位（2026-12-02）
+          const tag = document.createElement("button");
+          tag.type = "button";
           tag.className = "music-src-tag";
           tag.textContent = "B站";
+          const url = biliVideoUrlOf(track);
+          if (url) {
+            tag.title = "在 B 站打开这个视频";
+            tag.setAttribute("aria-label", `在 B 站打开《${track.title}》的原视频`);
+            tag.onclick = (event) => {
+              event.stopPropagation();
+              void openBiliVideo(url);
+            };
+          }
           titleLine.appendChild(tag);
         }
         const sub = marqueeLine("music-row-sub", [track.artists, track.album].filter(Boolean).join(" · "));
@@ -2351,7 +2398,19 @@
             }
           };
 
-          act.append(play, add);
+          // 去 B 站看：鼠标停在这条才长出来，平时不占宽度（2026-12-02）
+          const open = document.createElement("button");
+          open.type = "button";
+          open.className = "music-row-open";
+          open.innerHTML = BILI_OPEN_ICON;
+          open.title = "在 B 站打开这个视频";
+          open.setAttribute("aria-label", `在 B 站打开《${row.title}》`);
+          open.onclick = (event) => {
+            event.stopPropagation();
+            void openBiliVideo(`https://www.bilibili.com/video/${row.bvid}`);
+          };
+
+          act.append(play, add, open);
           item.append(main, act);
           box.appendChild(item);
         }

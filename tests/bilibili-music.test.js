@@ -121,6 +121,9 @@ test("多 P 的投稿按 P 拆开，标题用每一 P 自己的名字，合集�
   assert.equal(result.tracks[0].durationMs, 100_000);
   assert.equal(result.tracks[0].source, "bilibili");
   assert.equal(result.tracks[0].id, `bv:${BVID}:900001`);
+  // 第几 P 得存下来：不带 p 的链接点开只回到第一 P
+  assert.equal(result.tracks[0].biliPage, 1);
+  assert.equal(result.tracks[2].biliPage, 3);
 });
 
 test("单 P 的投稿就整条当一个曲目，标题用视频标题", async () => {
