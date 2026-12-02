@@ -927,21 +927,28 @@ body.slot-embedded .chat.has-bg .composer::before {
 }
 /* 单发一张图、没字：不套气泡壳（2026-12-02 她定的规则，两边一样）。
    文字跟图混在一起时照旧要气泡：不然图和字的关系看不出来。
-   选择器写到 .row.me/.row.ta 这一层：bubble-skins 里皮肤规则是 [data-x-skin] .row.xx .bubble，
-   特异度比单个 .bubble.bare-media 高，不写深一点会被皮肤秒回去。 */
-.stream .row.me .bubble.bare-media,
-.stream .row.ta .bubble.bare-media {
+   两道路：JS 给类（bare-media），以及不管 JS 有没有给、只看 DOM 的兜底（:has(> .message-image:only-child)）。
+   特异度写到 6：bubble-skins 的插画角规则是 :is(...)+:not(:has(...))，已经到 5，不够高就白写。 */
+.stream .row.me .bubble.bubble.bare-media,
+.stream .row.ta .bubble.bubble.bare-media,
+.stream .row.me .bubble:has(> .message-image:only-child),
+.stream .row.ta .bubble:has(> .message-image:only-child) {
   background: none;
   border: 0;
   box-shadow: none;
   padding: 0;
   border-radius: 0;
 }
-.stream .row.me .bubble.bare-media::before,
-.stream .row.me .bubble.bare-media::after,
-.stream .row.ta .bubble.bare-media::before,
-.stream .row.ta .bubble.bare-media::after { content: none; display: none; }
-.stream .row .bubble.bare-media .message-image { margin-top: 0; border-radius: 12px; }
+.stream .row.me .bubble.bubble.bare-media::before,
+.stream .row.me .bubble.bubble.bare-media::after,
+.stream .row.ta .bubble.bubble.bare-media::before,
+.stream .row.ta .bubble.bubble.bare-media::after,
+.stream .row.me .bubble:has(> .message-image:only-child)::before,
+.stream .row.me .bubble:has(> .message-image:only-child)::after,
+.stream .row.ta .bubble:has(> .message-image:only-child)::before,
+.stream .row.ta .bubble:has(> .message-image:only-child)::after { content: none; display: none; }
+.stream .row .bubble.bubble.bare-media .message-image,
+.stream .row .bubble:has(> .message-image:only-child) .message-image { margin-top: 0; border-radius: 12px; }
 .message-image {
   display: block;
   max-width: min(320px, 100%);

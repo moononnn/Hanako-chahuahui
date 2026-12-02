@@ -35,8 +35,9 @@ test("单发图不套气泡壳，图文混排才带框（她定的规则，两�
   assert.match(panel, /if \(isBareImageMarker\(m\.text\) \|\| !String\(m\.text \?\? ""\)\.trim\(\)\) regular\.bubble\.classList\.add\("bare-media"\)/, "她单发一张图时不套壳");
   assert.match(panel, /if \(!m\.text \|\| isBareImageMarker\(m\.text\)\) lastBubble\.classList\.add\("bare-media"\)/, "表情那条带图也不套壳");
   assert.match(panel, /if \(isBareImageMarker\(piece\) \|\| !String\(piece \?\? ""\)\.trim\(\)\) rendered\.bubble\.classList\.add\("bare-media"\)/, "伙伴单发图片时不套壳");
-  assert.match(panelCss, /\.stream \.row\.me \.bubble\.bare-media,[\s\S]{0,120}background: none/, "无壳样式要能赢过气泡皮肤");
-  assert.match(panelCss, /\.bubble\.bare-media::before[\s\S]{0,80}display: none/, "插画角也得一起收");
+  assert.match(panelCss, /\.stream \.row\.me \.bubble\.bubble\.bare-media,[\s\S]{0,200}background: none/, "无壳样式要能赢过气泡皮肤");
+  assert.match(panelCss, /:has\(> \.message-image:only-child\)[\s\S]{0,120}background: none/, "就算 JS 没给类，只有一张图的气泡也不该带壳");
+  assert.match(panelCss, /\.bubble\.bubble\.bare-media::before[\s\S]{0,600}display: none/, "插画角也得一起收");
 });
 
 test("点歌使用带授权的同源媒体地址，不等整首下载", () => {
