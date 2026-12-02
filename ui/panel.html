@@ -4090,6 +4090,9 @@
       row.__feedText = selectedText;
       const open = (event) => {
         if (event.button !== undefined && event.button !== 2) return;
+        // 图（尤其是表情气泡里的那张）有自己的右键菜单，不能被消息的投喂面板抢走。
+        // 2026-12-02 实机：右键伙伴做的那张，弹出来的是投喂/复制/引用。
+        if (event.target?.closest?.("img.message-image, img.sticker")) return;
         event.preventDefault();
         event.stopPropagation();
         openMessageFeed(row, message, agentId, row.__feedText);
@@ -4517,6 +4520,8 @@
           // 伙伴发来的表情：自制的那几张本质就是一张附件图，右键就能顺手收进表情包应用（2026-11-27）。
           // 图库里本来就有的那几张不在附件里，收了会报“不在了”，不会弄脏图库。
           stickerMenuButton("收进表情包", () => void collectChatImage(agentId, stickerId)),
+          // 伙伴做的那张：另存到本地（2026-12-02 她要的）。
+          stickerMenuButton("另存为图片", () => void saveChatImageAs(sticker, stickerId)),
           stickerMenuButton("同步纠正到表情包", async () => {
           closeImageCollectMenu();
           try {

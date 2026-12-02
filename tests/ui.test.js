@@ -52,6 +52,13 @@ test("伙伴做的表情也能右键：收进表情包、另存为", () => {
   assert.match(panel, /!String\(img\?\.dataset\?\.chatSticker \|\| ""\)\.trim\(\) && String\(img\?\.dataset\?\.senderRole \|\| ""\) === "user"/, "参考授权只给她自己发的图");
 });
 
+test("右键图片时，消息自带的投喂面板要让路", () => {
+  // 2026-12-02 实机：右键伙伴做的那张，跳出来的是投喂/复制/引用，因为行上的右键先接住了，
+  // 图片菜单还没轮到就被 stopPropagation 挡回去。
+  assert.match(panel, /if \(event\.target\?\.closest\?\.\("img\.message-image, img\.sticker"\)\) return;/, "图上的右键不归投喂面板管");
+  assert.match(panel, /stickerMenuButton\("另存为图片", \(\) => void saveChatImageAs\(sticker, stickerId\)\)/, "表情气泡的菜单也要有另存");
+});
+
 test("点歌使用带授权的同源媒体地址，不等整首下载", () => {
   const start = panel.indexOf("    function musicMediaUrl(");
   const end = panel.indexOf("    function musicFmtTime(", start);
