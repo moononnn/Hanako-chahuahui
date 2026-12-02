@@ -2676,6 +2676,34 @@ export function apply(ctx) {
     });
   }
 
+  /**
+   * 手上现成的那张自制表情（2026-12-03）。
+   *
+   * 她定的规矩：同样的图不重画，除非她指出画错了、或者它自己想改。
+   * 所以先看库存：已经做成过、还收在表情里、字节还在的那张，再发一次就行。
+   *
+   * 只认半天以内的：同一件事（同一张参考图、同一个要求）重复说，不该重画；
+   * 隔了大半天再提，那是想要个新的，应该让它重新画。
+   */
+  const SELF_STICKER_STOCK_FRESH_MS = 12 * 3600_000;
+
+  function latestSelfMadeSticker(agentId, { freshMs = SELF_STICKER_STOCK_FRESH_MS, now = Date.now() } = {}) {
+    try {
+      const rows = partnerAttachmentMetas(agentId)
+        .filter((meta) => String(meta?.source?.kind ?? "") === "self-made-sticker")
+        .filter((meta) => meta?.collection?.sticker !== false)
+        // 源图撤回、授权收回的那些不算：收回去的东西不能再发（跟旧图那条同一套规矩）。
+        .filter((meta) => meta?.collection?.recalledSource !== true)
+        .filter((meta) => Boolean(meta?.id));
+      if (!rows.length) return null;
+      rows.sort((a, b) => (Date.parse(String(a?.at ?? "")) || 0) - (Date.parse(String(b?.at ?? "")) || 0));
+      const one = rows[rows.length - 1];
+      const at = Date.parse(String(one?.at ?? ""));
+      if (!Number.isFinite(at) || now - at > freshMs) return null;
+      return one;
+    } catch { return null; }
+  }
+
   /** 每个伙伴自己的共同玩法；回忆与本轮学习共用同一份材料。 */
   function oldImageContext(agentId, { limit = OLD_IMAGE_CANDIDATE_LIMIT, keyword = "", learn = true, currentRows = null } = {}) {
     try { refreshImageCollections(agentId); } catch { /* 不挡聊天 */ }
@@ -10044,7 +10072,26 @@ export function apply(ctx) {
       : null;
     // 这一轮已经要做表情了，就不能再拍一张照片：她要的是那张表情，不是两张图。
     if (stickerRequest) photoRequest = null;
+    /*
+     * 先看库存（2026-12-03 她定的规矩）：同样的图不重画，除非她指出画错了、或者它自己想改。
+     * 以前每要一次就真调一次生成，同一张脸一天画三遍，钱花了也看不出区别。
+     */
+    const stickerRedoAsk = /改(?:一)?(?:改|下)|不对|不像|重新(?:画|做|弄)|重做|再画一张|换个|怪怪的/u.test(herRecentAsks);
+    let stockStickerBubble = "";
     if (stickerRequest) {
+      const stock = stickerRedoAsk ? null : latestSelfMadeSticker(agentId);
+      if (stock) {
+        stockStickerBubble = String(stock.id);
+        diagnostics({ event: "chat.sticker.stock", agentId, stickerId: stockStickerBubble, redoAsk: false });
+        // 库存发出去就算还了：不然欠条一直挂着，下一轮又去发一遍。
+        const owed = normalizeErrand(store.getProactiveState(agentId).selfStickerErrand);
+        if (owed && !owed.doneAt && !owed.gaveUpAt) {
+          store.setProactiveState(agentId, { selfStickerErrand: errandDone(owed) });
+          diagnostics({ event: "chat.sticker.errand.done", agentId, id: "stock" });
+        }
+      }
+    }
+    if (stickerRequest && !stockStickerBubble) {
       const selfInitiated = (selfStickerDue || errandDueNow) && !wantsSelfSticker;
       if (selfInitiated) {
         const prev = store.getProactiveState(agentId).selfSticker ?? null;
@@ -10054,7 +10101,7 @@ export function apply(ctx) {
       } else {
         diagnostics({ event: "chat.sticker.requested", agentId, sourceKind: stickerRequest.kind });
       }
-    } else if (errandAsk) {
+    } else if (!stickerRequest && errandAsk) {
       // 她想让做，这一轮却做不成（手上没动作参考、生图关着、额度紧）：记成欠条。
       // 不记的话，口头应一句「我记到了」就真的没了——她已经这样等了整整一天（2026-12-02）。
       const owed = normalizeErrand(store.getProactiveState(agentId).selfStickerErrand);
@@ -10084,20 +10131,23 @@ export function apply(ctx) {
         diagnostics({ event: "chat.sticker.errand.duplicate", agentId });
       }
     }
-    const preparedImage = stickerRequest
-      ? await commissionPhoto(agentId, { prompt: stickerDraftPrompt(), self: true }, {
-        caption: cleanedText,
-        sticker: stickerRequest,
-        // 账上那张欠条跟这单绑在一起：真送到她手上才算还完，没成就算一次没做成。
-        meta: normalizeErrand(store.getProactiveState(agentId).selfStickerErrand)?.at
-          ? { stickerErrandAt: normalizeErrand(store.getProactiveState(agentId).selfStickerErrand).at } : null,
-      })
-      : photoRequest
-        ? await commissionPhoto(agentId, photoRequest, { caption: cleanedText })
-        : await prepareChatImage(agentId, null, {
-          purpose: "chat",
-          signal, stillCurrent: () => (!isCurrent || isCurrent()) && targetStillLive() && !superseded()?.superseded,
-        });
+    const preparedImage = stockStickerBubble
+      // 发库存：不生成、不委托，就把它那张再推一次。
+      ? { attachment: null, fallback: "", commission: null, stale: false }
+      : stickerRequest
+        ? await commissionPhoto(agentId, { prompt: stickerDraftPrompt(), self: true }, {
+          caption: cleanedText,
+          sticker: stickerRequest,
+          // 账上那张欠条跟这单绑在一起：真送到她手上才算还完，没成就算一次没做成。
+          meta: normalizeErrand(store.getProactiveState(agentId).selfStickerErrand)?.at
+            ? { stickerErrandAt: normalizeErrand(store.getProactiveState(agentId).selfStickerErrand).at } : null,
+        })
+        : photoRequest
+          ? await commissionPhoto(agentId, photoRequest, { caption: cleanedText })
+          : await prepareChatImage(agentId, null, {
+            purpose: "chat",
+            signal, stillCurrent: () => (!isCurrent || isCurrent()) && targetStillLive() && !superseded()?.superseded,
+          });
     if (preparedImage.stale) return { ok: false, reason: "stale", generationMs: Date.now() - startedAt };
     if (preparedImage.fallback) cleanedText = preparedImage.fallback;
     const replyText = marker.keyword && !preparedImage.fallback
@@ -10122,6 +10172,8 @@ export function apply(ctx) {
       currentContext: { currentTurnId: currentMessageId || replyTargetId || repliedTo || "" },
     });
     const bubbles = [...composed.bubbles];
+    // 库存里那张自制表情：直接当表情气泡再发一次，不重新画（2026-12-03）。
+    if (stockStickerBubble) bubbles.push(encodeStickerBubble(stockStickerBubble));
     // 旧图：属主、还在、没撤回、在本伙伴历史或已收藏，四条都过了才发（前面已校验过）。
     if (oldImagePrepared.ok) {
       if (oldImagePrepared.as === "sticker") {
