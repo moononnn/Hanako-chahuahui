@@ -1782,9 +1782,15 @@ button.send.is-sent .send-confirm { display: block; }
 button.send:hover { filter: brightness(.93) saturate(1.08); transform: translateY(-1px); }
 button.send:active { transform: scale(.94); }
 button.send:disabled { opacity: .45; cursor: default; transform: none; }
+/*
+ * 提示条。
+ *
+ * z-index 得压过听歌面板（它是 6）：面板展开时提示正好落在它底边附近，
+ * 以前是 4，被盖在里面，点「加入歌单」看着就像什么都没发生（2026-12-02 实机）。
+ */
 .status-line {
   position: absolute;
-  z-index: 4;
+  z-index: 12;
   left: 50%;
   bottom: calc(100% - 2px);
   width: max-content;

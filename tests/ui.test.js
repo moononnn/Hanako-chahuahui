@@ -2799,3 +2799,12 @@ test("副行不进滚动结构：套一层包裹会让父级的省略号失效",
   assert.match(panel, /const sub = document\.createElement\("div"\);\s*\n\s*sub\.className = "music-row-sub";/);
   assert.doesNotMatch(panel, /querySelectorAll\("\.music-row-title, \.music-row-sub/);
 });
+
+test("提示条要压在听歌面板上面（不然点加入歌单看着像没反应）", () => {
+  // 2026-12-02 实机：她点了加入歌单，气泡是弹出来了，但被听歌面板盖住看不见。
+  // 面板 z-index 6，提示条原来是 4，正好在它底下。
+  assert.match(panelCss, /\.status-line \{\s*position: absolute;\s*z-index: 12;/);
+  const stage = /\.music-stage \{[\s\S]{0,400}?z-index: (\d+);/.exec(panelCss);
+  assert.ok(stage, "听歌面板的层级要能读到");
+  assert.ok(Number(stage[1]) < 12, "提示条必须比面板高");
+});
