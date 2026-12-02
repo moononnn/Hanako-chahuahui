@@ -40,6 +40,18 @@ test("单发图不套气泡壳，图文混排才带框（她定的规则，两�
   assert.match(panelCss, /\.bubble\.bubble\.bare-media::before[\s\S]{0,600}display: none/, "插画角也得一起收");
 });
 
+test("伙伴做的表情也能右键：收进表情包、另存为", () => {
+  // 2026-12-02 她要的：伙伴生图那张不只是看着，得能存。
+  // 自制表情的气泡里用的是附件编号（img_），图库表情（stk_）只给另存。
+  assert.match(panel, /event\.target\.closest\?\.\("img\.message-image, img\.sticker"\)/, "表情气泡里的图也得能右键");
+  assert.match(panel, /\/\^img_\/u\.test\(stickerId\)/, "自制表情（img_）可以收，图库表情（stk_）不乱收");
+  assert.match(panel, /stickerMenuButton\("另存为图片"/, "多一个另存入口");
+  assert.match(panel, /function saveChatImageAs\(img, id\)/, "另存要真把字节拿出来写成文件");
+  assert.match(panel, /link\.download = name/, "用下载的方式落地");
+  // 伙伴生的图不需要「允许参考」：它本身就是参考别的表情做出来的。
+  assert.match(panel, /!String\(img\?\.dataset\?\.chatSticker \|\| ""\)\.trim\(\) && String\(img\?\.dataset\?\.senderRole \|\| ""\) === "user"/, "参考授权只给她自己发的图");
+});
+
 test("点歌使用带授权的同源媒体地址，不等整首下载", () => {
   const start = panel.indexOf("    function musicMediaUrl(");
   const end = panel.indexOf("    function musicFmtTime(", start);

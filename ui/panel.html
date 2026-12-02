@@ -2427,21 +2427,55 @@
     }
 
     function openImageCollectMenu(event, img) {
+      // 两种图都能右键：附件图（照片、她的图）带 attachmentId；表情气泡带 stickerId。
+      // 自制表情的气泡用的是附件编号（img_...），所以它也能直接收；图库表情（stk_...）只谈另存。
       const attachmentId = String(img?.dataset?.attachmentId || "").trim();
-      if (!attachmentId) return;
+      const stickerId = String(img?.dataset?.chatSticker || attachmentId || "").trim();
+      const collectId = attachmentId || (/^img_/u.test(stickerId) ? stickerId : "");
+      if (!stickerId) return;
       event.preventDefault();
       event.stopPropagation();
       const owner = String(img?.dataset?.attachmentOwner || current || "").trim();
       const request = ++imageCollectMenuRequest;
-      imageCollectMenu.replaceChildren(
-        stickerMenuButton("收进表情包", () => void collectChatImage(owner, attachmentId)),
-      );
+      const buttons = [];
+      if (collectId) buttons.push(stickerMenuButton("收进表情包", () => void collectChatImage(owner, collectId)));
+      buttons.push(stickerMenuButton("另存为图片", () => void saveChatImageAs(img, stickerId || collectId)));
+      imageCollectMenu.replaceChildren(...buttons);
       imageCollectMenu.hidden = false;
       imageCollectMenu.style.left = "-9999px";
       imageCollectMenu.style.top = "-9999px";
       placeImageCollectMenu(event);
-      // 只有自己发的图片才能授予动作参考权限。
-      if (String(img?.dataset?.senderRole || "") === "user") void paintReferenceUseAction(event, owner, attachmentId, request);
+      // 只有自己发的图片才能授予动作参考权限；伙伴做的那张不需要（它本身就是照别的表情做的）。
+      if (!String(img?.dataset?.chatSticker || "").trim() && String(img?.dataset?.senderRole || "") === "user") {
+        void paintReferenceUseAction(event, owner, attachmentId, request);
+      }
+    }
+
+    /** 把这张图存到本地（浏览器的下载目录），文件名带上它是聊天里的哪张。 */
+    async function saveChatImageAs(img, id) {
+      closeImageCollectMenu();
+      setStatus("正在另存…");
+      try {
+        const src = String(img?.currentSrc || img?.src || "");
+        if (!src) throw new Error("图还没加载出来");
+        const response = await fetch(src);
+        if (!response.ok) throw new Error("取不到原图");
+        const blob = await response.blob();
+        const type = String(blob.type || "image/png");
+        const ext = type.includes("jpeg") ? "jpg" : (type.split("/")[1] || "png");
+        const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "");
+        const name = `茶话会_${String(id || "图片")}_${stamp}.${ext}`.replace(/[\\/:*?"<>|]/g, "_");
+        const link = document.createElement("a");
+        link.href = URL.createObjectURL(blob);
+        link.download = name;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(link.href), 5000);
+        setStatus("已另存");
+      } catch (error) {
+        setStatus(`没存下来：${error.message}`);
+      }
     }
 
     async function paintReferenceUseAction(event, owner, attachmentId, request) {
@@ -4512,7 +4546,8 @@
         return;
       }
       // 图片优先：图和它所在的那一行都能触发右键，先认图才不会被行的菜单抢走。
-      const img = event.target.closest?.("img.message-image");
+      // 表情气泡里的图也算（她要把伙伴做的那张存去表情包或另存到本地，2026-12-02）。
+      const img = event.target.closest?.("img.message-image, img.sticker");
       if (img) { openImageCollectMenu(event, img); return; }
       const row = event.target.closest?.(".row.ta");
       if (!row?.__feedMessage) return;

@@ -152,7 +152,7 @@ test("伙伴发的图：只有「收进表情包」，连授权都不问", async
   await flush();
   assert.equal(event.defaultPrevented, true, "右键要挡住浏览器自己的菜单");
   assert.equal(h.menu().hidden, false);
-  assert.deepEqual(h.labels(), ["收进表情包"]);
+  assert.deepEqual(h.labels(), ["收进表情包", "另存为图片"]);
   assert.equal(h.calls.some((call) => call.path.startsWith("library/reference-use")), false, "不是自己发的，不该去问授权");
 
   h.menu().children[0].click();
@@ -176,9 +176,9 @@ test("自己的图：组合动作先收藏、后授权，顺序不许反", async
   } });
   h.context.openImageCollectMenu(contextMenuEvent(), image({ attachmentId: "att-2", senderRole: "user" }));
   await flush();
-  assert.deepEqual(h.labels(), ["收进表情包", "收进表情包并允许参考"]);
+  assert.deepEqual(h.labels(), ["收进表情包", "另存为图片", "收进表情包并允许参考"]);
 
-  h.menu().children[1].click();
+  h.menu().children[2].click();
   await flush();
   const writes = h.calls.filter((call) => call.method === "POST").map((call) => call.path);
   assert.deepEqual(writes, ["library/collect-sticker", "library/reference-use"], "收藏没成功之前不许先授权");
@@ -209,7 +209,7 @@ test("失败只报那一部分：收藏没成不提授权，收藏成了授权�
   } });
   failAuth.context.openImageCollectMenu(contextMenuEvent(), image({ attachmentId: "att-4", senderRole: "user" }));
   await flush();
-  failAuth.menu().children[1].click();
+  failAuth.menu().children[2].click();
   await flush();
   assert.equal(failAuth.statuses.at(-1), "已收进「表情包」，但没记下参考授权：授权接口炸了");
 
@@ -221,7 +221,7 @@ test("失败只报那一部分：收藏没成不提授权，收藏成了授权�
   } });
   noConfirm.context.openImageCollectMenu(contextMenuEvent(), image({ attachmentId: "att-5", senderRole: "user" }));
   await flush();
-  noConfirm.menu().children[1].click();
+  noConfirm.menu().children[2].click();
   await flush();
   assert.equal(noConfirm.statuses.at(-1), "已收进「表情包」，但没记下参考授权：没收到授权确认");
 });
@@ -234,9 +234,9 @@ test("已经授权过的图：撤回只撤授权，收藏不动", async () => {
   } });
   h.context.openImageCollectMenu(contextMenuEvent(), image({ attachmentId: "att-6", senderRole: "user" }));
   await flush();
-  assert.deepEqual(h.labels(), ["收进表情包", "撤回表情参考授权"]);
+  assert.deepEqual(h.labels(), ["收进表情包", "另存为图片", "撤回表情参考授权"]);
 
-  h.menu().children[1].click();
+  h.menu().children[2].click();
   await flush();
   assert.equal(h.menu().hidden, true);
   const writes = h.calls.filter((call) => call.method === "POST");
@@ -261,14 +261,14 @@ test("不是自己的图：给不出「允许参考」这个组合", async () =>
   h.context.openImageCollectMenu(contextMenuEvent(), image({ attachmentId: "att-7", attachmentOwner: "luna", senderRole: "ta" }));
   await flush();
   assert.equal(asked, 0);
-  assert.deepEqual(h.labels(), ["收进表情包"]);
+  assert.deepEqual(h.labels(), ["收进表情包", "另存为图片"]);
   h.context.closeImageCollectMenu();
 
   // 属主不是当前这位伙伴：就算回包说能授权，也不往这张菜单上添。
   h.context.openImageCollectMenu(contextMenuEvent(), image({ attachmentId: "att-8", attachmentOwner: "luna", senderRole: "user" }));
   await flush();
   assert.equal(asked, 1);
-  assert.deepEqual(h.labels(), ["收进表情包"]);
+  assert.deepEqual(h.labels(), ["收进表情包", "另存为图片"]);
 });
 
 test("换到另一张图之后：上一张的旧回包不许写进这张菜单", async () => {
@@ -289,14 +289,14 @@ test("换到另一张图之后：上一张的旧回包不许写进这张菜单",
   // A 的旧回包先说「能授权」：它晚到了，只能被丢掉。
   pendingGets[0].resolve({ ok: true, referenceUse: { allowed: true } });
   await tick();
-  assert.deepEqual(h.labels(), ["收进表情包"], "旧回包不许插进 B 的菜单");
+  assert.deepEqual(h.labels(), ["收进表情包", "另存为图片"], "旧回包不许插进 B 的菜单");
 
   pendingGets[1].resolve({ ok: true, referenceUse: { allowed: false } });
   await tick();
-  assert.deepEqual(h.labels(), ["收进表情包", "收进表情包并允许参考"]);
+  assert.deepEqual(h.labels(), ["收进表情包", "另存为图片", "收进表情包并允许参考"]);
 
   // 按钮绑的必须是现在这张图。
-  h.menu().children[1].click();
+  h.menu().children[2].click();
   await tick();
   const ref = h.calls.find((call) => call.path === "library/reference-use");
   assert.equal(ref.payload.attachmentId, "att-B");
