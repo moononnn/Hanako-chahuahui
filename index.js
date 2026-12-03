@@ -12323,6 +12323,40 @@ export function apply(ctx) {
       // 歌单是按人分的：agentId 空串是她的，有值是那位伙伴自己的。
       // 一起听不合并歌单——伙伴加入时按**她的**列表从头放，这是她定的规矩。
 
+      /**
+       * 她发起邀请时往会话里落一条（2026-12-03）。
+       *
+       * 以前她那边只在面板上闪一句三秒的提示，翻回聊天什么都找不到。
+       * 现在和 ta 邀她一样挂一张卡，只是这张写的是「等 ta 回话」。
+       */
+      function appendUserInvite(agentId, { listId = "", listName = "", track } = {}) {
+        if (!agentId || !track?.id) return false;
+        try {
+          store.appendMessage(agentId, {
+            role: "user",
+            kind: "music-invite",
+            text: `邀请一起听《${String(track.title ?? "").slice(0, 80)}》`,
+            musicInvite: {
+              by: "user",
+              listId: String(listId ?? ""),
+              listName: String(listName ?? "").slice(0, 24),
+              track: {
+                id: String(track.id ?? ""),
+                title: String(track.title ?? "").slice(0, 120),
+                artists: String(track.artists ?? "").slice(0, 120),
+                cover: String(track.cover ?? ""),
+                durationMs: Number(track.durationMs) || 0,
+              },
+            },
+          });
+          diagnostics({ event: "music.together.invite.user", agentId, trackId: String(track.id) });
+          return true;
+        } catch (error) {
+          diagnostics({ event: "music.together.invite.user.failed", agentId, error: describeError(error) });
+          return false;
+        }
+      }
+
       app.get("/music/lists", async (c) => {
         const lists = musicLists.all();
         /*
@@ -12348,6 +12382,25 @@ export function apply(ctx) {
         }
         diagnostics({ event: "music.lists.who", who, from: whoFrom });
         if (who) kickMusicTaste(who);
+        /*
+         * 旧邀请补登（2026-12-03）：改版之前点的邀请只存在播放账上，没有落消息，
+         * 她那边看到「等 ta 回话」却在聊天里找不到那张卡。
+         * 只要账上还是 invited/by=user 且没有对应消息，就补一条，不用她重新邀一次。
+         */
+        try {
+          const pending = musicPlayback.get()?.together;
+          if (pending && pending.state === "invited" && pending.by === "user" && pending.agentId) {
+            const trackId = String(pending.trackId ?? "");
+            const logged = store.getThread(pending.agentId).messages.some((m) =>
+              m.kind === "music-invite" && m.musicInvite?.by === "user"
+              && String(m.musicInvite?.track?.id ?? "") === trackId);
+            if (!logged && trackId) {
+              const list = pending.listId ? musicLists.get(pending.listId) : null;
+              const track = list?.tracks?.find((one) => String(one.id) === trackId) ?? null;
+              appendUserInvite(pending.agentId, { listId: pending.listId, listName: list?.name ?? "", track });
+            }
+          }
+        } catch { /* 补不上就算了，不能把读歌单搞挂 */ }
         // 留一行账：前端说「加了但看不见」的时候，先分清楚是没读到还是没画出来。
         diagnostics({
           event: "music.lists.read",
@@ -12683,30 +12736,11 @@ export function apply(ctx) {
            * 以前只在面板上闪一句「等 ta 回一句」，三秒就没了：她翻回聊天根本找不到这件事，
            * ta 回了也看不出是哪一场。现在跟 ta 邀她一样挂一张卡，只是这张写的是「等 ta 回话」。
            */
-          if (track && agentId) {
-            try {
-              store.appendMessage(agentId, {
-                role: "user",
-                kind: "music-invite",
-                text: `邀请一起听《${String(track.title ?? "").slice(0, 80)}》`,
-                musicInvite: {
-                  by: "user",
-                  listId: String(queue?.source?.listId ?? ""),
-                  listName: String(list?.name ?? "").slice(0, 24),
-                  track: {
-                    id: String(track.id ?? ""),
-                    title: String(track.title ?? "").slice(0, 120),
-                    artists: String(track.artists ?? "").slice(0, 120),
-                    cover: String(track.cover ?? ""),
-                    durationMs: Number(track.durationMs) || 0,
-                  },
-                },
-              });
-              diagnostics({ event: "music.together.invite.user", agentId, trackId: String(track.id ?? "") });
-            } catch (error) {
-              diagnostics({ event: "music.together.invite.user.failed", agentId, error: describeError(error) });
-            }
-          }
+          appendUserInvite(agentId, {
+            listId: String(queue?.source?.listId ?? ""),
+            listName: String(list?.name ?? ""),
+            track,
+          });
           return c.json({ ok: true, playback: next });
         }
 
