@@ -520,6 +520,81 @@
   background: var(--skin-ta-fg, var(--bubble-ta-fg, var(--primary)));
 }
 
+/* 点阵字（2026-12-03）：气泡要用像素风，字也得跟上。
+   Zpix v3.3.0，SIL Open Font License 1.1，本地文件不走外部链接。
+   它设计在 12px，所以气泡字号也定在 12px（见 px-heart 那段）。 */
+@font-face {
+  font-family: "Zpix";
+  src: url("fonts/zpix.woff2") format("woff2");
+  font-weight: normal;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* ============================================================
+   像素方框（px-heart，2026-12-03）
+   ------------------------------------------------------------
+   她挑的那一版：3px 深墨绿粗框、方角不切、右下角一块 4px 实心投影、
+   气泡里用点阵字，左下角一个像素心。
+   全部纯 CSS，不贴图也不挖口，所以不会出现“心一闪就露底”的缺口。
+   ============================================================ */
+[data-me-skin="px-heart"] {
+  --skin-me-bg: var(--bubble-me-bg, #eaf4e4);
+  --skin-me-border-color: #3a4a33;
+  --skin-me-fg: #3a4a33;
+  --skin-me-shadow: none;
+}
+[data-ta-skin="px-heart"] {
+  --skin-ta-bg: var(--bubble-ta-bg, #fffdf2);
+  --skin-ta-border-color: #3a4a33;
+  --skin-ta-fg: #3a4a33;
+  --skin-ta-shadow: none;
+}
+
+:is([data-me-skin="px-heart"] .row.me .bubble, [data-ta-skin="px-heart"] .row.ta .bubble):not(.voice-transcript, .is-recalled, :has(.sticker, video, audio)) {
+  position: relative;
+  border: 3px solid #3a4a33;
+  border-radius: 0;
+  box-shadow: 4px 4px 0 0 #3a4a33;
+  /* Zpix 画在 12px 上，字号跟着它走；行高留厚一点，方块字才不会棘成一团 */
+  font-family: "Zpix", ui-monospace, monospace;
+  font-size: 12px;
+  line-height: 1.95;
+  padding: 9px 13px 11px;
+  letter-spacing: .02em;
+}
+
+/* 像素心：3px 一格拼出来的，只闪不位移，不会牵动气泡 */
+:is([data-me-skin="px-heart"] .row.me .bubble, [data-ta-skin="px-heart"] .row.ta .bubble):not(.voice-transcript, .is-recalled, :has(.sticker, video, audio))::after {
+  content: "";
+  position: absolute;
+  left: 10px;
+  bottom: -13px;
+  width: 3px;
+  height: 3px;
+  border: 0;
+  border-radius: 0;
+  background: #d98a8a;
+  transform: none;
+  box-shadow:
+    3px 0 0 #d98a8a, 6px 0 0 #d98a8a,
+    12px 0 0 #d98a8a, 15px 0 0 #d98a8a, 18px 0 0 #d98a8a,
+    0 3px 0 #d98a8a, 18px 3px 0 #d98a8a,
+    0 6px 0 #d98a8a, 18px 6px 0 #d98a8a,
+    3px 9px 0 #d98a8a, 15px 9px 0 #d98a8a,
+    6px 12px 0 #d98a8a, 12px 12px 0 #d98a8a,
+    9px 15px 0 #d98a8a;
+  animation: px-heart-beat 2.8s ease-in-out infinite;
+  pointer-events: none;
+}
+@keyframes px-heart-beat {
+  0%, 100% { opacity: 1; }
+  50% { opacity: .32; }
+}
+@media (prefers-reduced-motion: reduce) {
+  :is([data-me-skin="px-heart"] .row.me .bubble, [data-ta-skin="px-heart"] .row.ta .bubble)::after { animation: none; }
+}
+
 /* 小尖尾：挂在气泡下角，跟气泡同色，连成一片。
    形状是公用的；哪几套要这条尾巴，由下面按皮肤点名。
    没点名的皮肤不写 content，伪元素根本不生成，不会在那儿留个透明方块。 */

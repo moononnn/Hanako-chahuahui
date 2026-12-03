@@ -29,7 +29,7 @@ test("气泡装扮只认白名单里那几套，认不出的一律回原味", ()
     "plain", "outline", "sakura", "polka",
     "ill-croc", "ill-fox", "ill-berry", "ill-whale",
     "art-rabbit", "art-capybara", "art-chick", "art-jellyfish", "art-cloud",
-    "rainbow", "holo", "neon", "art-pixel",
+    "rainbow", "holo", "neon", "art-pixel", "px-heart",
   ]);
   assert.equal(normalizeBubbleSkin("sakura"), "sakura");
   for (const id of ["celadon", "jelly", "bear", "marshmallow", "star", "rain", "pixel", "art-letter", "art-aquarium"]) {
