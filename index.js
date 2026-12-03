@@ -12592,13 +12592,6 @@ export function apply(ctx) {
         return c.json({ ok: true, queue, track: queue.current });
       });
 
-      app.post("/music/queue/add", async (c) => {
-        const body = await c.req.json().catch(() => ({}));
-        const queue = musicQueue.add(body?.track);
-        if (!queue) return c.json({ ok: false, error: { message: "这首歌的信息不完整，加不进去" } }, 400);
-        return c.json({ ok: true, queue, added: queue.added !== false });
-      });
-
       app.post("/music/queue/step", async (c) => {
         const body = await c.req.json().catch(() => ({}));
         // index 给了就是「直接跳到这首」（随机播放用），否则按 delta 前后挪。
@@ -12608,12 +12601,6 @@ export function apply(ctx) {
         if (!queue) return c.json({ ok: false, error: { message: "队列还是空的" } }, 400);
         noteCurrent(queue);
         return c.json({ ok: true, queue, track: queue.current });
-      });
-
-      app.post("/music/queue/remove", async (c) => {
-        const body = await c.req.json().catch(() => ({}));
-        const queue = musicQueue.remove(body?.trackId);
-        return c.json({ ok: true, queue, removed: queue.removed === true });
       });
 
       /**
