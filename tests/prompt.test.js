@@ -760,3 +760,17 @@ test("关系回正只在触发时给一句，不动常规样本数量", () => {
   assert.match(both, /要得嘛 我陪你噻/);
   assert.match(both, /想亲近就自然亲近/);
 });
+
+test("说腻的句式（2026-12-03）：认账垫子别再当转折用", () => {
+  // 她的原话：「我认这个句式」看多了像鱼八股。
+  // 账本里核过形态：带这类词的 30 条发言没有一条在句首，全在句中当让步垫子，后面接「不过」。
+  // 所以这条不能写成“别在开头表态”——那会让它以为挪到句中就没事。
+  const text = buildSystemPrompt({ partnerName: "小花", partnerId: "hanako", personaText: "", userName: "阿澈" });
+  assert.match(text, /「我认」「这点我认」「这话我认」「这个账我认」/, "点名这几个词");
+  assert.match(text, /句子中间的让步垫子/, "说清是在句中，不是句首");
+  assert.match(text, /不用先盖一个「认」字当入场券/, "给替代做法");
+  assert.match(text, /「行嘛我认」照旧可以说/, "玩笑认栽留活口，不一刀切禁死");
+  assert.doesNotMatch(text, /先表个态再往下说的开头/, "旧的‘开头’说法不准确，不该再挂着");
+  // 跟口吻优先那块挨着，都属稳定段，不能掉到易变块后面去
+  assert.ok(text.indexOf("句子中间的让步垫子") > text.indexOf("你平时怎么说话是最高优先的措辞习惯"));
+});
