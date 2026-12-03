@@ -2763,11 +2763,18 @@ body.ob-open { overflow: hidden; }
 .music-invite-go:hover { background: var(--primary-deep); }
 .music-invite-go:disabled { opacity: .6; cursor: default; }
 /* 她发起的那一张（2026-12-03）：没有按钮，右边只有一行状态。
-   颜色跟着主色走，但她这侧卡片的底色跟着自己的气泡，不要跟 ta 那张撞脸。 */
+   底色用纸色，不跟系统条撞在一起，也不跟自己的气泡撞在一起。 */
 .music-invite-card.is-mine {
-  background: var(--bubble-me-bg, var(--accent-soft));
-  border-color: rgba(93, 174, 142, .32);
+  background: var(--paper);
+  border-color: var(--line-soft);
 }
+/* 系统条不配像素心：它是事件，不是说话（2026-12-03）。
+   不加这条，那颗心会定位在气泡左下角外侧，正好被下面的卡片压住一半，看着像穿模。 */
+.row.me .bubble.is-invite-note::after,
+[data-me-skin] .row.me .bubble.is-invite-note::after { display: none !important; content: none !important; }
+/* 没封面时那个音符占位要居中、有底色 */
+.music-invite-cover.is-empty { display: grid; place-items: center; color: var(--primary-deep, var(--primary)); }
+.music-invite-cover .music-cover-fallback { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
 .music-invite-state {
   flex: none;
   max-width: 96px;

@@ -5883,6 +5883,10 @@
         img.alt = "";
         img.loading = "lazy";
         cover.appendChild(img);
+      } else {
+        // 没封面就摆音符，不是一个空白框（2026-12-03）。网易云有些歌给的空 picUrl。
+        cover.classList.add("is-empty");
+        cover.innerHTML = '<svg class="music-cover-fallback" viewBox="0 0 20 20" aria-hidden="true"><path d="M7.6 14.4V5.3l7-1.4v9.1"></path><circle cx="6" cy="14.6" r="1.7"></circle><circle cx="13" cy="13.1" r="1.7"></circle></svg>';
       }
 
       const meta = document.createElement("div");

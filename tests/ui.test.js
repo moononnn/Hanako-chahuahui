@@ -2991,3 +2991,13 @@ test("我发起的邀请走系统样式，不套像素气泡（2026-12-03）", (
   assert.match(panelCss, /\.bubble\.is-invite-note,[\s\S]{0,120}font-family: inherit !important/, "系统提示不许用点阵字说话");
   assert.match(panelCss, /background: var\(--paper-deep, #f2ece1\) !important/, "浅底、不要气泡壳");
 });
+
+test("邀请卡的两个毛病：心穿模、没封面一个白框（2026-12-03）", () => {
+  // 系统条不该带像素心：它是事件不是说话，而且那颗心会被下面的卡片压住一半。
+  assert.match(panelCss, /\[data-me-skin\] \.row\.me \.bubble\.is-invite-note::after \{ display: none !important/);
+  // 没封面摆音符，不要留空白框
+  assert.match(panel, /cover\.classList\.add\("is-empty"\)/);
+  assert.match(panelCss, /\.music-invite-cover\.is-empty \{ display: grid/);
+  // 卡片底色用纸色，别跟系统条和自己的气泡撞脸
+  assert.match(panelCss, /\.music-invite-card\.is-mine \{[\s\S]{0,120}background: var\(--paper\)/);
+});
