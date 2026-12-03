@@ -2928,6 +2928,21 @@ body.ob-open { overflow: hidden; }
 }
 .music-search button:hover { background: #e2f3ea; }
 .music-tabs { display: flex; align-items: center; gap: 6px; flex: none; overflow-x: auto; padding-bottom: 8px; }
+/* 歌单行：左边可滚的药丸，右边「管理」固定住，不跟着滚走。 */
+.music-tabs-row { display: flex; align-items: center; gap: 6px; }
+.music-tabs-row .music-tabs { flex: 1 1 auto; min-width: 0; }
+.music-manage {
+  flex: none;
+  border: 0;
+  background: transparent;
+  font-family: inherit;
+  font-size: 12px;
+  color: var(--ink-soft);
+  padding: 4px 2px 8px;
+  cursor: pointer;
+}
+.music-manage:hover { color: var(--primary-deep, var(--primary)); }
+.music-manage.is-on { color: var(--primary-deep, var(--primary)); }
 /* 新建那颗跟表情包分组一样（2026-12-03）：虚线边，不抢眼。 */
 .music-tab.is-add { border-style: dashed; color: var(--ink-soft); }
 .music-tab.is-add:hover { color: var(--primary-deep, var(--primary)); border-color: rgba(93, 174, 142, .45); }

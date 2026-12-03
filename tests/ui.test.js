@@ -3016,8 +3016,19 @@ test("自定义歌单：跟表情包同一套，＋ 就地输入（2026-12-03）
   assert.match(panel, /musicDeleteArmed \? "再点一下就删" : "删掉"/);
 });
 
+test("歌单管理要有个「管理」：平常不摆改名删掉（2026-12-03）", () => {
+  // 她的原话：应该有个类似管理的按钮，点一下才出来改名、删掉，平时不显示。
+  assert.match(panel, /id="music-list-manage" type="button">管理</);
+  assert.match(panel, /function toggleListManage\(\)/);
+  assert.match(panel, /el\.musicListManage\.textContent = musicManageMode \? "完成" : "管理"/);
+  // 摆不摆只认管理态 + 是否为默认那张
+  assert.match(panel, /const show = Boolean\(musicManageMode && list && !list\.isDefault\)/);
+  assert.match(panelCss, /\.music-manage \{/);
+  assert.match(panelCss, /\.music-tabs-row \.music-tabs \{ flex: 1 1 auto; min-width: 0; \}/);
+});
+
 test("默认那张不给改名也不给删：面板不摆按钮，后端也拦着", () => {
-  assert.match(panel, /const show = Boolean\(list && !list\.isDefault\);/);
+  assert.match(panel, /const show = Boolean\(musicManageMode && list && !list\.isDefault\)/);
   assert.match(panel, /el\.musicListTools\.hidden = !show/);
   const listsSrc = fs.readFileSync(new URL("../lib/music-lists.js", import.meta.url), "utf8");
   assert.match(listsSrc, /默认那张歌单不能改名/u);

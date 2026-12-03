@@ -140,7 +140,10 @@
         </div>
         <div class="music-stage-body">
           <div class="music-pane" id="music-pane-list">
-            <div class="music-tabs" id="music-tabs"></div>
+            <div class="music-tabs-row">
+              <div class="music-tabs" id="music-tabs"></div>
+              <button class="music-manage" id="music-list-manage" type="button">管理</button>
+            </div>
             <div class="sticker-new-group" id="music-new-list" hidden>
               <input id="music-new-list-name" type="text" maxlength="24" placeholder="给新歌单起个名字" aria-label="新歌单的名字">
               <button class="sticker-tool" id="music-new-list-ok" type="button">好</button>
@@ -435,6 +438,7 @@
       musicSearch: document.getElementById("music-search"),
       musicSearchGo: document.getElementById("music-search-go"),
       musicTabs: document.getElementById("music-tabs"),
+      musicListManage: document.getElementById("music-list-manage"),
       musicNewList: document.getElementById("music-new-list"),
       musicNewListName: document.getElementById("music-new-list-name"),
       musicNewListOk: document.getElementById("music-new-list-ok"),
@@ -1158,6 +1162,8 @@
     let musicListId = "";
     /** 删歌单要两下（2026-12-03）：第一下只把话说清，第二下才真删。 */
     let musicDeleteArmed = false;
+    /** 歌单管理态（2026-12-03）：平常不摆改名/删掉，点一下「管理」才出来。 */
+    let musicManageMode = false;
     let musicPlayback = null;
     /** 搜哪个源：netease（默认）或 bilibili。两个源并列，不合并结果。 */
     let musicSource = "netease";
@@ -2083,6 +2089,7 @@
         btn.textContent = list.tracks.length ? `${list.name} ${list.tracks.length}` : list.name;
         btn.onclick = () => {
           musicListId = list.id;
+          musicManageMode = false;
           closeListPanels();
           paintMusicTabs();
           paintMusicTracks();
@@ -2123,12 +2130,31 @@
       paintListTools();
     }
 
-    /** 当前这张不是默认的，才摆出「改名 / 删掉」；默认那张什么都不摆。 */
+    /** 管理态开关：平常只看到一排歌单，点「管理」才长出改名/删掉。 */
+    function toggleListManage() {
+      musicManageMode = !musicManageMode;
+      musicDeleteArmed = false;
+      if (!musicManageMode) {
+        el.musicNewList.hidden = true;
+        el.musicRenameRow.hidden = true;
+      }
+      el.musicListManage.textContent = musicManageMode ? "完成" : "管理";
+      el.musicListManage.classList.toggle("is-on", musicManageMode);
+      paintListTools();
+    }
+
+    /**
+     * 当前这张不是默认的、而且开了管理态，才摆出「改名 / 删掉」。
+     * 默认那张永远不摆——它是入口，改掉就找不回来了。
+     */
     function paintListTools() {
       const list = currentList();
-      const show = Boolean(list && !list.isDefault);
+      const show = Boolean(musicManageMode && list && !list.isDefault);
       el.musicListTools.hidden = !show;
-      if (!show) return;
+      if (!show) {
+        musicDeleteArmed = false;
+        return;
+      }
       el.musicListDelete.textContent = musicDeleteArmed ? "再点一下就删" : "删掉";
       el.musicListDelete.classList.toggle("is-armed", musicDeleteArmed);
     }
@@ -2838,6 +2864,7 @@
     });
     el.musicListRename?.addEventListener("click", openListRenameRow);
     el.musicListDelete?.addEventListener("click", () => void armOrDeleteList());
+    el.musicListManage?.addEventListener("click", toggleListManage);
     el.musicBarMode.addEventListener("click", cycleMusicMode);
     el.musicStageVol.addEventListener("click", () => {
       el.musicVolBar.classList.remove("open");
