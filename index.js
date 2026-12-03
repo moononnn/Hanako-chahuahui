@@ -12526,15 +12526,23 @@ export function apply(ctx) {
 
       app.post("/music/lists/:id/rename", async (c) => {
         const body = await c.req.json().catch(() => ({}));
-        const list = musicLists.rename(c.req.param("id"), body?.name);
-        if (!list) return c.json({ ok: false, error: { message: "没找到这个歌单" } }, 404);
-        return c.json({ ok: true, list });
+        try {
+          const list = musicLists.rename(c.req.param("id"), body?.name);
+          if (!list) return c.json({ ok: false, error: { message: "没找到这个歌单" } }, 404);
+          return c.json({ ok: true, list });
+        } catch (error) {
+          return c.json({ ok: false, error: { message: describeError(error).message } }, Number(error?.code) || 400);
+        }
       });
 
       app.post("/music/lists/:id/delete", (c) => {
-        const ok = musicLists.remove(c.req.param("id"));
-        if (!ok) return c.json({ ok: false, error: { message: "没找到这个歌单" } }, 404);
-        return c.json({ ok: true });
+        try {
+          const ok = musicLists.remove(c.req.param("id"));
+          if (!ok) return c.json({ ok: false, error: { message: "没找到这个歌单" } }, 404);
+          return c.json({ ok: true });
+        } catch (error) {
+          return c.json({ ok: false, error: { message: describeError(error).message } }, Number(error?.code) || 400);
+        }
       });
 
       // ── 队列（2026-12-01）──────────────────────────────      //

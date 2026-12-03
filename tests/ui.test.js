@@ -3004,19 +3004,27 @@ test("邀请卡的两个毛病：心穿模、没封面一个白框（2026-12-03�
   assert.match(panelCss, /\.music-invite-card\.is-mine \{[\s\S]{0,120}background: var\(--paper\)/);
 });
 
-test("自定义歌单：建、改名、删都给了入口（2026-12-03）", () => {
-  // 她提的「自定义歌单」：以前只能建默认那张，建/改名/删都没地方点。
-  assert.match(panel, /function openListSheet\(mode = "menu"\)/);
-  assert.match(panel, /id="music-list-more"/, "歌单行尾要有那扇门");
+test("自定义歌单：跟表情包同一套，＋ 就地输入（2026-12-03）", () => {
+  // 她的原话：参考表情包的新建逻辑，都是在茶话会里，用同一套 UI 更统一。
+  assert.match(panel, /add\.className = "music-tab is-add"/);
+  assert.match(panel, /id="music-new-list"[\s\S]{0,220}music-new-list-ok/u, "新建是就地一行，不弹框");
+  assert.match(panel, /class="sticker-new-group" id="music-new-list"/, "跟表情包共用同一套输入行样式");
   assert.match(panel, /await api\("POST", "music\/lists", \{ agentId: "", name \}\)/);
   assert.match(panel, /music\/lists\/\$\{encodeURIComponent\(list\.id\)\}\/rename/);
   assert.match(panel, /music\/lists\/\$\{encodeURIComponent\(list\.id\)\}\/delete/);
-  // 删是重动作：先问，而且默认那一下是「留着」
-  assert.match(panel, /mode === "delete"[\s\S]{0,900}keep\.textContent = "留着"/);
-  assert.match(panel, /is-danger/);
-  // 它动的是后端本来就有的路由，不新开一套
-  assert.match(app, /app\.post\("\/music\/lists\/:id\/rename"/);
-  assert.match(app, /app\.post\("\/music\/lists\/:id\/delete"/);
+  // 删要两下，跟表情包删分组一个手感
+  assert.match(panel, /musicDeleteArmed \? "再点一下就删" : "删掉"/);
+});
+
+test("默认那张不给改名也不给删：面板不摆按钮，后端也拦着", () => {
+  assert.match(panel, /const show = Boolean\(list && !list\.isDefault\);/);
+  assert.match(panel, /el\.musicListTools\.hidden = !show/);
+  const listsSrc = fs.readFileSync(new URL("../lib/music-lists.js", import.meta.url), "utf8");
+  assert.match(listsSrc, /默认那张歌单不能改名/u);
+  assert.match(listsSrc, /默认那张歌单不能删/u);
+  assert.match(listsSrc, /isDefault: src\.isDefault === true/);
+  // 路由得把拒绝理由说出来，不能报 500
+  assert.match(app, /music\/lists\/:id\/rename[\s\S]{0,600}describeError\(error\)/);
 });
 
 test("加歌时能选目标歌单：只有一张就不扰她", () => {
@@ -3026,10 +3034,11 @@ test("加歌时能选目标歌单：只有一张就不扰她", () => {
   assert.match(panel, /《\$\{track\.title\}》加进哪张？/);
 });
 
-test("歌单行左边能滚，右边那颗固定住", () => {
-  assert.match(panelCss, /\.music-tabs-row \{ display: flex/);
-  assert.match(panelCss, /\.music-tabs-row \.music-tabs \{ flex: 1 1 auto; min-width: 0; \}/);
-  assert.match(panelCss, /\.music-list-sheet \{/);
+test("歌单行还是那排药丸，不加圆图标按钮", () => {
+  assert.match(panelCss, /\.music-tab\.is-add \{ border-style: dashed/);
+  assert.match(panelCss, /\.music-list-tools \{/, "改名/删掉那行跟表情包同一套");
+  assert.doesNotMatch(panelCss, /\.music-tabs-more \{/, "那颗圆按钮已经拆了");
+  assert.doesNotMatch(panel, /music-list-more/);
 });
 
 test("队列那一页拆了：听的直接就是歌单本身，没有临时排队", () => {

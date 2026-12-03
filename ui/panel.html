@@ -140,9 +140,20 @@
         </div>
         <div class="music-stage-body">
           <div class="music-pane" id="music-pane-list">
-            <div class="music-tabs-row">
-              <div class="music-tabs" id="music-tabs"></div>
-              <button class="music-tabs-more" id="music-list-more" type="button" title="歌单" aria-label="歌单操作">⋯</button>
+            <div class="music-tabs" id="music-tabs"></div>
+            <div class="sticker-new-group" id="music-new-list" hidden>
+              <input id="music-new-list-name" type="text" maxlength="24" placeholder="给新歌单起个名字" aria-label="新歌单的名字">
+              <button class="sticker-tool" id="music-new-list-ok" type="button">建好了</button>
+              <button class="sticker-tool" id="music-new-list-cancel" type="button">算了</button>
+            </div>
+            <div class="music-list-tools" id="music-list-tools" hidden>
+              <button class="sticker-tool" id="music-list-rename" type="button">改名</button>
+              <button class="sticker-tool" id="music-list-delete" type="button">删掉</button>
+            </div>
+            <div class="sticker-new-group" id="music-rename-row" hidden>
+              <input id="music-rename-name" type="text" maxlength="24" placeholder="新的名字" aria-label="歌单新名字">
+              <button class="sticker-tool" id="music-rename-ok" type="button">改好了</button>
+              <button class="sticker-tool" id="music-rename-cancel" type="button">算了</button>
             </div>
             <div class="music-list-sheet" id="music-list-sheet" hidden></div>
             <div class="music-tracks" id="music-tracks"></div>
@@ -424,7 +435,13 @@
       musicSearch: document.getElementById("music-search"),
       musicSearchGo: document.getElementById("music-search-go"),
       musicTabs: document.getElementById("music-tabs"),
-      musicListMore: document.getElementById("music-list-more"),
+      musicNewList: document.getElementById("music-new-list"),
+      musicNewListName: document.getElementById("music-new-list-name"),
+      musicListTools: document.getElementById("music-list-tools"),
+      musicListRename: document.getElementById("music-list-rename"),
+      musicListDelete: document.getElementById("music-list-delete"),
+      musicRenameRow: document.getElementById("music-rename-row"),
+      musicRenameName: document.getElementById("music-rename-name"),
       musicListSheet: document.getElementById("music-list-sheet"),
       musicResultsRows: document.getElementById("music-results-rows"),
       musicTracks: document.getElementById("music-tracks"),
@@ -1135,6 +1152,8 @@
     const MUSIC_REPORT_MS = 5000;
     let musicLists = [];
     let musicListId = "";
+    /** 删歌单要两下（2026-12-03）：第一下只把话说清，第二下才真删。 */
+    let musicDeleteArmed = false;
     let musicPlayback = null;
     /** 搜哪个源：netease（默认）或 bilibili。两个源并列，不合并结果。 */
     let musicSource = "netease";
@@ -2060,17 +2079,27 @@
         btn.textContent = list.tracks.length ? `${list.name} ${list.tracks.length}` : list.name;
         btn.onclick = () => {
           musicListId = list.id;
-          closeListSheet();
+          closeListPanels();
           paintMusicTabs();
           paintMusicTracks();
         };
         el.musicTabs.appendChild(btn);
       }
+      // 新建那颗：跟表情包分组那边一模一样，点一下就地长出一行输入（2026-12-03）。
+      const add = document.createElement("button");
+      add.type = "button";
+      add.className = "music-tab is-add";
+      add.textContent = "＋";
+      add.dataset.tip = "新建歌单";
+      add.setAttribute("aria-label", "新建歌单");
+      add.onclick = () => (el.musicNewList.hidden ? openNewListRow() : closeNewListRow());
+      el.musicTabs.appendChild(add);
+      paintListTools();
     }
 
     /* ── 歌单管理（2026-12-03）─────────────────────────
-       她提的「自定义歌单」：建、改名、删，以及往指定那张里加歌。
-       后端那些路由早就在（建/改名/删/加/移），一直是缺一个入口。
+       跟表情包分组用同一套：行尾一颗 ＋、点开就地输入、改名也是就地一行，不弹框。
+       默认那张（她自己那张）不给改名也不给删——它是入口，改掉就找不回来了。
     */
 
     function myLists() {
@@ -2081,133 +2110,101 @@
       return musicLists.find((one) => one.id === musicListId && !one.agentId) ?? null;
     }
 
-    function closeListSheet() {
+    function closeListPanels() {
+      el.musicNewList.hidden = true;
+      el.musicRenameRow.hidden = true;
       el.musicListSheet.hidden = true;
       el.musicListSheet.innerHTML = "";
+      musicDeleteArmed = false;
+      paintListTools();
     }
 
-    /** 一小块弹层，三种面孔：菜单 / 取名字 / 确认删。 */
-    function openListSheet(mode = "menu") {
-      const box = el.musicListSheet;
+    /** 当前这张不是默认的，才摆出「改名 / 删掉」；默认那张什么都不摆。 */
+    function paintListTools() {
       const list = currentList();
-      box.innerHTML = "";
-      box.hidden = false;
+      const show = Boolean(list && !list.isDefault);
+      el.musicListTools.hidden = !show;
+      if (!show) return;
+      el.musicListDelete.textContent = musicDeleteArmed ? "再点一下就删" : "删掉";
+      el.musicListDelete.classList.toggle("is-armed", musicDeleteArmed);
+    }
 
-      if (mode === "menu") {
-        const add = document.createElement("button");
-        add.type = "button";
-        add.className = "music-pick-list";
-        add.textContent = "新建一张";
-        add.onclick = () => openListSheet("new");
-        box.appendChild(add);
+    function openNewListRow() {
+      el.musicNewList.hidden = false;
+      el.musicRenameRow.hidden = true;
+      el.musicNewListName.value = "";
+      el.musicNewListName.focus();
+    }
 
-        if (list) {
-          const rename = document.createElement("button");
-          rename.type = "button";
-          rename.className = "music-pick-list";
-          rename.textContent = "给这张改名";
-          rename.onclick = () => openListSheet("rename");
-          box.appendChild(rename);
+    function closeNewListRow() {
+      el.musicNewList.hidden = true;
+      el.musicNewListName.value = "";
+    }
 
-          const del = document.createElement("button");
-          del.type = "button";
-          del.className = "music-pick-list is-danger";
-          del.textContent = `删掉「${list.name}」`;
-          del.onclick = () => openListSheet("delete");
-          box.appendChild(del);
-        }
+    async function submitNewList() {
+      const name = el.musicNewListName.value.trim();
+      if (!name) { el.musicNewListName.focus(); return; }
+      try {
+        const made = await api("POST", "music/lists", { agentId: "", name });
+        if (made?.list?.id) musicListId = made.list.id;
+        await loadMusicLists();
+        closeNewListRow();
+        setStatus(`建好了「${name}」`);
+      } catch (error) {
+        setStatus(`没建成：${error.message}`);
+      }
+    }
 
-        const shut = document.createElement("button");
-        shut.type = "button";
-        shut.className = "music-pick-list is-quiet";
-        shut.textContent = "算了";
-        shut.onclick = closeListSheet;
-        box.appendChild(shut);
+    function openListRenameRow() {
+      const list = currentList();
+      if (!list || list.isDefault) return;
+      el.musicRenameRow.hidden = false;
+      el.musicNewList.hidden = true;
+      el.musicRenameName.value = list.name;
+      el.musicRenameName.focus();
+      el.musicRenameName.select?.();
+    }
+
+    function closeListRenameRow() {
+      el.musicRenameRow.hidden = true;
+      el.musicRenameName.value = "";
+    }
+
+    async function submitRenameList() {
+      const list = currentList();
+      if (!list) { closeRenameRow(); return; }
+      const name = el.musicRenameName.value.trim();
+      if (!name) { el.musicRenameName.focus(); return; }
+      try {
+        await api("POST", `music/lists/${encodeURIComponent(list.id)}/rename`, { name });
+        await loadMusicLists();
+        closeRenameRow();
+        setStatus(`改名成「${name}」`);
+      } catch (error) {
+        setStatus(`没改成：${error.message}`);
+      }
+    }
+
+    /** 删歌单要两下（跟表情包删分组一样）：第一下只是把话说清，第二下才真删。 */
+    async function armOrDeleteList() {
+      const list = currentList();
+      if (!list || list.isDefault) return;
+      if (!musicDeleteArmed) {
+        musicDeleteArmed = true;
+        paintListTools();
+        setStatus(`删掉「${list.name}」？里面 ${list.tracks.length} 首会一起没，再点一下确定`);
         return;
       }
-
-      if (mode === "delete") {
-        if (!list) { closeListSheet(); return; }
-        const warn = document.createElement("p");
-        warn.className = "music-sheet-note";
-        warn.textContent = `删了「${list.name}」？里面 ${list.tracks.length} 首会一起没，歌本身不会被删，还能搜回来。`;
-        box.appendChild(warn);
-        const row = document.createElement("div");
-        row.className = "music-sheet-row";
-        const keep = document.createElement("button");
-        keep.type = "button";
-        keep.className = "music-pick-list is-main";
-        keep.textContent = "留着";
-        keep.onclick = closeListSheet;
-        const kill = document.createElement("button");
-        kill.type = "button";
-        kill.className = "music-pick-list is-danger";
-        kill.textContent = "删掉";
-        kill.onclick = async () => {
-          try {
-            await api("POST", `music/lists/${encodeURIComponent(list.id)}/delete`, {});
-            closeListSheet();
-            await loadMusicLists();
-            setStatus(`删掉了「${list.name}」`);
-          } catch (error) {
-            setStatus(`没删成：${error.message}`);
-          }
-        };
-        row.append(keep, kill);
-        box.appendChild(row);
-        return;
+      try {
+        await api("POST", `music/lists/${encodeURIComponent(list.id)}/delete`, {});
+        musicDeleteArmed = false;
+        await loadMusicLists();
+        setStatus(`删掉了「${list.name}」`);
+      } catch (error) {
+        musicDeleteArmed = false;
+        paintListTools();
+        setStatus(`没删成：${error.message}`);
       }
-
-      // new / rename：一个输入框 + 好 / 算了
-      const input = document.createElement("input");
-      input.type = "text";
-      input.maxLength = 24;
-      input.className = "music-sheet-input";
-      input.placeholder = mode === "new" ? "给新歌单起个名字" : "新的名字";
-      input.value = mode === "rename" && list ? list.name : "";
-      input.setAttribute("aria-label", mode === "new" ? "新歌单的名字" : "新名字");
-      box.appendChild(input);
-
-      const row = document.createElement("div");
-      row.className = "music-sheet-row";
-      const ok = document.createElement("button");
-      ok.type = "button";
-      ok.className = "music-pick-list is-main";
-      ok.textContent = mode === "new" ? "建好了" : "改好了";
-      const cancel = document.createElement("button");
-      cancel.type = "button";
-      cancel.className = "music-pick-list is-quiet";
-      cancel.textContent = "算了";
-      cancel.onclick = closeListSheet;
-      row.append(ok, cancel);
-      box.appendChild(row);
-
-      const submit = async () => {
-        const name = input.value.trim();
-        if (!name) { input.focus(); return; }
-        try {
-          if (mode === "new") {
-            const made = await api("POST", "music/lists", { agentId: "", name });
-            if (made?.list?.id) musicListId = made.list.id;
-            await loadMusicLists();
-            setStatus(`新建了「${name}」`);
-          } else {
-            if (!list) { closeListSheet(); return; }
-            await api("POST", `music/lists/${encodeURIComponent(list.id)}/rename`, { name });
-            await loadMusicLists();
-            setStatus(`改名成「${name}」`);
-          }
-          closeListSheet();
-        } catch (error) {
-          setStatus(`没成：${error.message}`);
-        }
-      };
-      ok.onclick = () => void submit();
-      input.onkeydown = (event) => {
-        if (event.key === "Enter") { event.preventDefault(); void submit(); }
-        if (event.key === "Escape") closeListSheet();
-      };
-      input.focus();
     }
 
     /**
@@ -2233,7 +2230,8 @@
         pill.className = "music-pick-list";
         pill.textContent = list.name;
         pill.onclick = () => {
-          closeListSheet();
+          box.hidden = true;
+          box.innerHTML = "";
           void addTrackToList(list.id, track);
         };
         row.appendChild(pill);
@@ -2242,7 +2240,7 @@
       shut.type = "button";
       shut.className = "music-pick-list is-quiet";
       shut.textContent = "算了";
-      shut.onclick = closeListSheet;
+      shut.onclick = () => { box.hidden = true; box.innerHTML = ""; };
       row.appendChild(shut);
       box.appendChild(row);
       return null;
@@ -2822,11 +2820,20 @@
     // 列表往下滚就收起上面那几块（2026-12-02）。
     bindFocusScrollAll();
     el.musicStageMode.addEventListener("click", cycleMusicMode);
-    el.musicListMore?.addEventListener("click", () => {
-      // 再点一下自己收回去，不用非得挑一条
-      if (!el.musicListSheet.hidden) { closeListSheet(); return; }
-      openListSheet("menu");
+    el.musicNewListOk?.addEventListener("click", () => void submitNewList());
+    el.musicNewListCancel?.addEventListener("click", closeNewListRow);
+    el.musicNewListName?.addEventListener("keydown", (event) => {
+      if (event.key === "Enter") { event.preventDefault(); void submitNewList(); }
+      if (event.key === "Escape") closeNewListRow();
     });
+    el.musicRenameOk?.addEventListener("click", () => void submitRenameList());
+    el.musicRenameCancel?.addEventListener("click", closeListRenameRow);
+    el.musicRenameName?.addEventListener("keydown", (event) => {
+      if (event.key === "Enter") { event.preventDefault(); void submitRenameList(); }
+      if (event.key === "Escape") closeListRenameRow();
+    });
+    el.musicListRename?.addEventListener("click", openListRenameRow);
+    el.musicListDelete?.addEventListener("click", () => void armOrDeleteList());
     el.musicBarMode.addEventListener("click", cycleMusicMode);
     el.musicStageVol.addEventListener("click", () => {
       el.musicVolBar.classList.remove("open");

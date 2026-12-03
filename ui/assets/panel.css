@@ -2928,52 +2928,18 @@ body.ob-open { overflow: hidden; }
 }
 .music-search button:hover { background: #e2f3ea; }
 .music-tabs { display: flex; align-items: center; gap: 6px; flex: none; overflow-x: auto; padding-bottom: 8px; }
-/* 歌单行：左边可滚动的药丸，右边那顆固定住，滚到底也跑不掉（2026-12-03）。 */
-.music-tabs-row { display: flex; align-items: center; gap: 6px; }
-.music-tabs-row .music-tabs { flex: 1 1 auto; min-width: 0; }
-.music-tabs-more {
-  flex: none;
-  width: 26px;
-  height: 26px;
-  border-radius: 999px;
-  border: 1px solid var(--line-soft);
-  background: transparent;
-  color: var(--ink-soft);
-  font-size: 14px;
-  line-height: 1;
-  cursor: pointer;
-  margin-bottom: 8px;
-}
-.music-tabs-more:hover { color: var(--primary-deep, var(--primary)); border-color: var(--primary, #7fa86a); }
-/* 歌单管理那一小块：菜单 / 取名字 / 确认删，都用药丸按钮，不另长一套。 */
-.music-list-sheet {
-  flex: none;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  padding: 6px 0 8px;
-}
+/* 新建那颗跟表情包分组一样（2026-12-03）：虚线边，不抢眼。 */
+.music-tab.is-add { border-style: dashed; color: var(--ink-soft); }
+.music-tab.is-add:hover { color: var(--primary-deep, var(--primary)); border-color: rgba(93, 174, 142, .45); }
+/* 改名 / 删掉：跟表情包那边同一套 sticker-tool，不另造长相。 */
+.music-list-tools { flex: none; display: flex; align-items: center; gap: 4px; padding-bottom: 6px; }
+.music-list-tools[hidden] { display: none; }
+.music-list-tools .is-armed { color: #a05042; }
+/* 选歌单加歌时那一块，还是药丸，不弹窗。 */
+.music-list-sheet { flex: none; display: flex; flex-wrap: wrap; gap: 6px; padding: 6px 0 8px; }
+.music-list-sheet[hidden] { display: none; }
 .music-sheet-row { display: flex; flex-wrap: wrap; gap: 6px; flex: 1 1 100%; }
-.music-sheet-row .music-pick-list.is-main { flex: 1.5 1 0; }
-.music-sheet-row .music-pick-list:not(.is-main) { flex: 1 1 0; }
-.music-sheet-note {
-  flex: 1 1 100%;
-  margin: 0;
-  font-size: 11.5px;
-  line-height: 1.5;
-  color: var(--ink-soft);
-}
-.music-sheet-input {
-  flex: 1 1 100%;
-  font-family: inherit;
-  font-size: 12.5px;
-  padding: 7px 10px;
-  border-radius: 10px;
-  border: 1px solid var(--line-soft);
-  background: var(--paper, #f7f2e8);
-  color: var(--ink, #4a4033);
-}
-.music-sheet-input:focus { outline: none; border-color: var(--primary, #7fa86a); }
+.music-sheet-note { flex: 1 1 100%; margin: 0; font-size: 11.5px; line-height: 1.5; color: var(--ink-soft); }
 .music-pick-list.is-danger { color: #a05042; border-color: rgba(160, 80, 66, .3); }
 .music-pick-list.is-danger:hover { color: #8c4033; border-color: rgba(160, 80, 66, .55); }
 .music-pick-list.is-quiet { color: var(--ink-soft); background: transparent; }
