@@ -3019,8 +3019,8 @@ test("自定义歌单：跟表情包同一套，＋ 就地输入（2026-12-03）
 test("管理态里能把一首歌复制到另一张歌单（2026-12-03）", () => {
   // 她要的：把「我喜欢的」里那几首放到新建的那张去。复制，不挪。
   assert.match(panel, /if \(musicManageMode\) \{[\s\S]{0,260}copy\.textContent = "复制到…"/);
-  assert.match(panel, /chooseListFor\(track, \{ excludeId: list\.id, verb: "复制到" \}\)/);
-  assert.match(panel, /addTrackToList\(target, track, \{ copying: true \}\)/);
+  assert.match(panel, /openListPickFor\(track, \{ excludeId: list\.id, verb: "复制到" \}\)/);
+  assert.match(panel, /addTrackToLists\(targets, track, \{ copying: verb === "复制到" \}\)/);
   // 复制到哪张不该把当前这张也列进去
   assert.match(panel, /const mine = myLists\(\)\.filter\(\(one\) => one\.id !== excludeId\)/);
   // 切管理态要重画行，不然那颗按钮不会出现
@@ -3061,11 +3061,34 @@ test("el.xxx 必须先登记：漏登记的事件不报错、也不会响", () =
   assert.deepEqual(missing, [], `这些元素没登记，事件会默默不生效：${missing.join("、")}`);
 });
 
-test("加歌时能选目标歌单：只有一张就不扰她", () => {
-  assert.match(panel, /function chooseListFor\(track, \{ excludeId = "", verb = "加进" \} = \{\}\)/);
-  assert.match(panel, /if \(mine\.length === 1\) return mine\[0\]\.id/);
-  assert.match(panel, /await addTrackToList\(target, song\)/);
-  assert.match(panel, /《\$\{track\.title\}》\$\{verb\}哪张？/);
+test("加歌时弹多选：默认勾上「我喜欢的」，能同时勾好几张（2026-12-03）", () => {
+  // 她的原话：默认就加入我喜欢的，点加入歌单弹出来让我选，还能同时勾好几个。
+  assert.match(panel, /function openListPickFor\(track, \{ excludeId = "", verb = "加进", onPick = null \} = \{\}\)/);
+  assert.match(panel, /const fallback = mine\.find\(\(one\) => one\.isDefault\) \?\? mine\[0\];/);
+  assert.match(panel, /picked\.add\(fallback\.id\)/, "默认那张先替她勾上");
+  assert.match(panel, /chip\.className = `music-pick-list is-check\$\{picked\.has\(list\.id\) \? " on" : ""\}`/);
+  assert.match(panel, /ok\.textContent = "加进这些"/);
+  assert.match(panelCss, /\.music-pick-list\.is-check\.on /);
+});
+
+test("选歌单的浮层放在两个页都能看到的位置：搜索页点加入不能没反应", () => {
+  // 2026-12-03 实机：那会它埋在歌单页里，从搜索页点「加入歌单」弹在看不见的容器里，就是没反应。
+  const stageBody = panel.indexOf('class="music-stage-body"');
+  const sheet = panel.indexOf('id="music-list-sheet"');
+  const firstPane = panel.indexOf('id="music-pane-list"');
+  assert.ok(sheet > stageBody && sheet < firstPane, "浮层必须在两个页的外面、顶上");
+  assert.equal(panel.split('id="music-list-sheet"').length - 1, 1, "只能有一份容器");
+});
+
+test("搜索结果里那颗播放键能暂停：再点不是重放", () => {
+  assert.match(panel, /if \(musicTrack && musicTrack\.id === song\.id && musicReady\) \{ toggleMusicPlay\(\); return; \}/);
+  assert.match(panel, /searchPlayMarks\.push\(\{ id: song\.id, button: play \}\)/);
+  assert.match(panel, /function paintSearchPlayMarks\(\)/);
+});
+
+test("加歌时能选目标歌单：从搜索页点就能弹出来", () => {
+  assert.match(panel, /openListPickFor\(song\)/);
+  assert.match(panel, /await addTrackToLists\(targets, track, \{ copying: verb === "复制到" \}\)/);
 });
 
 test("歌单改成下拉：窄框里再多几张也装得下（2026-12-03）", () => {

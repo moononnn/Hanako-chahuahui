@@ -3008,6 +3008,13 @@ body.ob-open { overflow: hidden; }
 .music-list-sheet[hidden] { display: none; }
 .music-sheet-row { display: flex; flex-wrap: wrap; gap: 6px; flex: 1 1 100%; }
 .music-sheet-note { flex: 1 1 100%; margin: 0; font-size: 11.5px; line-height: 1.5; color: var(--ink-soft); }
+/* 多选的歌单胶囊：勾上就是绿底 + 小钩（2026-12-03）。 */
+.music-pick-list.is-check.on {
+  color: var(--primary-deep, #4f7a44);
+  border-color: rgba(93, 174, 142, .55);
+  background: var(--accent-soft);
+}
+.music-pick-list.is-check.on::before { content: "✓ "; }
 .music-pick-list.is-danger { color: #a05042; border-color: rgba(160, 80, 66, .3); }
 .music-pick-list.is-danger:hover { color: #8c4033; border-color: rgba(160, 80, 66, .55); }
 .music-pick-list.is-quiet { color: var(--ink-soft); background: transparent; }

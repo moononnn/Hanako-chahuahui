@@ -139,6 +139,7 @@
           <button type="button" data-pane="search">搜索</button>
         </div>
         <div class="music-stage-body">
+          <div class="music-list-sheet" id="music-list-sheet" hidden></div>
           <div class="music-pane" id="music-pane-list">
             <div class="music-tabs-row">
               <div class="music-picker" id="music-picker">
@@ -165,7 +166,6 @@
               <button class="sticker-tool" id="music-rename-ok" type="button">好</button>
               <button class="sticker-tool" id="music-rename-cancel" type="button">算了</button>
             </div>
-            <div class="music-list-sheet" id="music-list-sheet" hidden></div>
             <div class="music-tracks" id="music-tracks"></div>
           </div>
           <div class="music-pane" id="music-pane-search" hidden>
@@ -1175,6 +1175,8 @@
     let musicDeleteArmed = false;
     /** 歌单管理态（2026-12-03）：平常不摆改名/删掉，点一下「管理」才出来。 */
     let musicManageMode = false;
+    /** 搜索结果里那几颗播放键（2026-12-03）：要跟着真实播放状态换形。 */
+    let searchPlayMarks = [];
     let musicPlayback = null;
     /** 搜哪个源：netease（默认）或 bilibili。两个源并列，不合并结果。 */
     let musicSource = "netease";
@@ -1259,7 +1261,26 @@
       paintMusicBarOnly();
       paintMusicStagePlayer();
       paintMusicRowStates();
+      paintSearchPlayMarks();
       syncMusicChrome();
+    }
+
+    /**
+     * 搜索结果那几行的播放按钮也跟着真实状态走（2026-12-03）。
+     *
+     * 以前搜索页的三角永远不变，正在放的时候再点一下变成重放——
+     * 因为那里根本没判断“是不是这首”。现在会显暂停形，点了就是暂停。
+     */
+    function paintSearchPlayMarks() {
+      if (!searchPlayMarks.length) return;
+      const playing = Boolean(musicTrack) && musicReady && !el.musicAudio.paused;
+      for (const mark of searchPlayMarks) {
+        const current = Boolean(musicTrack && musicTrack.id === mark.id);
+        const text = current && playing ? "❚❚" : "▶";
+        if (mark.button.textContent !== text) mark.button.textContent = text;
+        const tip = current && playing ? "暂停" : "现在就听";
+        if (mark.button.dataset.tip !== tip) mark.button.dataset.tip = tip;
+      }
     }
 
     /**
@@ -2288,60 +2309,96 @@
     }
 
     /**
-     * 选一张歌单当目标。
+     * 选歌单：多选（2026-12-03）。
      *
-     * 只有一张就不扰她，直接给；多张才问。
-     * copying 为真时排除当前这张（复制到它自己没意义）。
+     * 她的原话：点「加入歌单」直接弹出来让我选，默认勾选我喜欢的，还能同时勾好几张。
+     * 所以这里不是“选一张就关”，而是勾好再确认；默认那张先替她勾上。
+     *
+     * 容器放在 stage-body 顶层，歌单页和搜索页都看得到——
+     * 以前它埋在歌单页里，从搜索页点加入，面板根本不在屏幕上，看着就像没反应。
      */
-    function chooseListFor(track, { excludeId = "", verb = "加进" } = {}) {
+    function openListPickFor(track, { excludeId = "", verb = "加进", onPick = null } = {}) {
       const mine = myLists().filter((one) => one.id !== excludeId);
-      if (!mine.length) return null;
-      if (mine.length === 1) return mine[0].id;
+      if (!mine.length) return;
       const box = el.musicListSheet;
       box.innerHTML = "";
       box.hidden = false;
+
       const note = document.createElement("p");
       note.className = "music-sheet-note";
-      note.textContent = `《${track.title}》${verb}哪张？`;
+      note.textContent = `《${track.title}》${verb}哪几张？（可以选多张）`;
       box.appendChild(note);
+
+      const picked = new Set();
+      const fallback = mine.find((one) => one.isDefault) ?? mine[0];
+      picked.add(fallback.id);
+
+      const chips = document.createElement("div");
+      chips.className = "music-sheet-row";
+      for (const list of mine) {
+        const chip = document.createElement("button");
+        chip.type = "button";
+        chip.className = `music-pick-list is-check${picked.has(list.id) ? " on" : ""}`;
+        chip.setAttribute("aria-pressed", picked.has(list.id) ? "true" : "false");
+        chip.textContent = list.name;
+        chip.onclick = () => {
+          if (picked.has(list.id)) picked.delete(list.id);
+          else picked.add(list.id);
+          const on = picked.has(list.id);
+          chip.classList.toggle("on", on);
+          chip.setAttribute("aria-pressed", on ? "true" : "false");
+          ok.disabled = picked.size === 0;
+        };
+        chips.appendChild(chip);
+      }
+      box.appendChild(chips);
+
       const row = document.createElement("div");
       row.className = "music-sheet-row";
-      for (const list of mine) {
-        const pill = document.createElement("button");
-        pill.type = "button";
-        pill.className = "music-pick-list";
-        pill.textContent = list.name;
-        pill.onclick = () => {
-          box.hidden = true;
-          box.innerHTML = "";
-          if (verb === "复制到") void addTrackToList(list.id, track, { copying: true });
-          else void addTrackToList(list.id, track);
-        };
-        row.appendChild(pill);
-      }
+      const ok = document.createElement("button");
+      ok.type = "button";
+      ok.className = "music-pick-list is-main";
+      ok.textContent = "加进这些";
+      ok.onclick = async () => {
+        if (!picked.size) return;
+        const targets = [...picked];
+        box.hidden = true;
+        box.innerHTML = "";
+        if (typeof onPick === "function") await onPick(targets);
+        else await addTrackToLists(targets, track, { copying: verb === "复制到" });
+      };
       const shut = document.createElement("button");
       shut.type = "button";
       shut.className = "music-pick-list is-quiet";
       shut.textContent = "算了";
       shut.onclick = () => { box.hidden = true; box.innerHTML = ""; };
-      row.appendChild(shut);
+      row.append(ok, shut);
       box.appendChild(row);
-      return null;
     }
 
-    async function addTrackToList(listId, track, { copying = false } = {}) {
+    /** 一次往好几张歌单里加同一首（或者复制）。报一句话说清成了几张。 */
+    async function addTrackToLists(listIds, track, { copying = false } = {}) {
+      const names = [];
+      const skipped = [];
       try {
-        const result = await api("POST", `music/lists/${encodeURIComponent(listId)}/tracks`, { track });
-        await loadMusicLists();
-        const name = musicLists.find((one) => one.id === listId)?.name ?? "歌单";
-        if (copying) {
-          setStatus(result?.added === false ? `「${name}」里已经有「${track.title}」了` : `把「${track.title}」复制到「${name}」了`);
-          return;
+        for (const id of listIds) {
+          const name = musicLists.find((one) => one.id === id)?.name ?? "歌单";
+          const result = await api("POST", `music/lists/${encodeURIComponent(id)}/tracks`, { track });
+          if (result?.added === false) skipped.push(name);
+          else names.push(name);
         }
-        setStatus(result?.added === false ? `「${track.title}」早就在「${name}」里了` : `把「${track.title}」加进「${name}」了`);
+        await loadMusicLists();
+        const verb = copying ? "复制到" : "加进";
+        if (names.length) setStatus(`把「${track.title}」${verb}「${names.join("」「")}」了`);
+        else setStatus(`「${track.title}」早就在这几张里了：${skipped.join("、")}`);
+        if (names.length && skipped.length) setStatus(`「${track.title}」${verb}「${names.join("」「")}」了；${skipped.join("、")}里本来就有`);
       } catch (error) {
         setStatus(`没加进去：${error.message}`);
       }
+    }
+
+    async function addTrackToList(listId, track, { copying = false } = {}) {
+      await addTrackToLists([listId], track, { copying });
     }
 
     /**
@@ -2643,8 +2700,7 @@
           copy.textContent = "复制到…";
           copy.onclick = (event) => {
             event.stopPropagation();
-            const target = chooseListFor(track, { excludeId: list.id, verb: "复制到" });
-            if (target) void addTrackToList(target, track, { copying: true });
+            openListPickFor(track, { excludeId: list.id, verb: "复制到" });
           };
           act.append(copy);
         }
@@ -2683,6 +2739,7 @@
         }
         const data = await api("GET", `music/search?q=${encodeURIComponent(keyword)}&limit=20`, null, { timeoutMs: 35000 });
         box.innerHTML = "";
+        searchPlayMarks = [];
         const rows = Array.isArray(data.songs) ? data.songs : [];
         if (!rows.length) {
           const tip = document.createElement("p");
@@ -2705,7 +2762,11 @@
           sub.textContent = [song.artists, song.album].filter(Boolean).join(" · ");
           main.append(title, sub);
           // 搜到一首想听的：点整行就直接放，不必先进歌单再绕一圈。
-          main.onclick = () => playOneTrack(song);
+          main.onclick = () => {
+            // 已经是这首且声音在：点行就是暂停/继续，不是从头再来一遍。
+            if (musicTrack && musicTrack.id === song.id && musicReady) { toggleMusicPlay(); return; }
+            playOneTrack(song);
+          };
 
           const act = document.createElement("div");
           act.className = "music-row-act";
@@ -2713,23 +2774,24 @@
           const play = document.createElement("button");
           play.type = "button";
           play.className = "music-act is-play";
-          play.textContent = "▶";
           play.dataset.tip = "现在就听";
           play.setAttribute("aria-label", `现在就听《${song.title}》`);
           play.onclick = (event) => {
             event.stopPropagation();
+            // 正在放的就是这首：这个按钮就是暂停键（2026-12-03 她踩到的：再点变成重放）。
+            if (musicTrack && musicTrack.id === song.id && musicReady) { toggleMusicPlay(); return; }
             playOneTrack(song);
           };
+          searchPlayMarks.push({ id: song.id, button: play });
 
           const add = document.createElement("button");
           add.type = "button";
           add.className = "music-row-btn";
           add.textContent = "加入歌单";
-          add.onclick = async () => {
-            // 多张歌单时先问加哪张（2026-12-03），只有一张就直接加。
-            const target = chooseListFor(song);
-            if (!target) return;
-            await addTrackToList(target, song);
+          add.onclick = (event) => {
+            event.stopPropagation();
+            // 弹出来多选，默认勾上「我喜欢的」（2026-12-03）。
+            openListPickFor(song);
           };
 
           act.append(play, add);
@@ -2789,6 +2851,7 @@
           { timeoutMs: 35000 },
         );
         box.innerHTML = "";
+        searchPlayMarks = [];
         const rows = Array.isArray(data.songs) ? data.songs : [];
         if (!rows.length) {
           const tip = document.createElement("p");
@@ -2839,27 +2902,25 @@
           add.textContent = "加入歌单";
           add.onclick = async (event) => {
             event.stopPropagation();
-            // B 站这边可能一次拆出好几 P，先把目标歌单问清（2026-12-03）。
-            const target = chooseListFor({ title: row.title });
-            if (!target) return;
+            // B 站这边可能一次拆出好几 P：先选目标歌单（可多选），再把每一 P 都放进去。
             add.disabled = true;
-            try {
-              const tracks = await expandBiliVideo(row.bvid);
-              let added = 0;
-              for (const track of tracks) {
-                const result = await api("POST", `music/lists/${encodeURIComponent(target)}/tracks`, { track });
-                if (result?.added) added += 1;
-              }
-              await loadMusicLists();
-              const name = musicLists.find((one) => one.id === target)?.name ?? "歌单";
-              setStatus(tracks.length > 1
-                ? `这个投稿有 ${tracks.length} P，拆开都加进「${name}」了`
-                : (added ? `把「${tracks[0].title}」加进「${name}」了` : "这首早就在歌单里了"));
-            } catch (error) {
-              setStatus(`没加进去：${error.message}`);
-            } finally {
-              add.disabled = false;
-            }
+            openListPickFor({ title: row.title }, {
+              onPick: async (targets) => {
+                try {
+                  const tracks = await expandBiliVideo(row.bvid);
+                  for (const track of tracks) await addTrackToLists(targets, track);
+                  const names = targets.map((id) => musicLists.find((one) => one.id === id)?.name ?? "歌单").join("、");
+                  setStatus(tracks.length > 1
+                    ? `这个投稿有 ${tracks.length} P，拆开都加进「${names}」了`
+                    : `把「${tracks[0].title}」加进「${names}」了`);
+                } catch (error) {
+                  setStatus(`没加进去：${error.message}`);
+                } finally {
+                  add.disabled = false;
+                }
+              },
+            });
+            add.disabled = false;
           };
 
           // 去 B 站看：鼠标停在这条才长出来，平时不占宽度（2026-12-02）
@@ -2974,6 +3035,7 @@
         }
         el.musicSearch.placeholder = musicSource === "bilibili" ? "搜视频标题或 UP 主…" : "搜歌名或歌手…";
         el.musicResultsRows.innerHTML = "";
+        searchPlayMarks = [];
         // 换了源就拿同一个词直接再搜一次（2026-12-03）：她已经站在那里等着结果了，
         // 还要再点一下放大镜就显得多余。没输入词就只切源，不搜。
         if (el.musicSearch.value.trim()) void searchMusicSongs();
