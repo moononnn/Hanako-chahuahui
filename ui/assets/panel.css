@@ -2759,6 +2759,16 @@ body.ob-open { overflow: hidden; }
   gap: 6px;
   padding: 0 14px 6px;
 }
+/* 选了歌单之后真的得收起来（2026-12-04）：
+   它写了 display: flex，跟 [hidden] 同特异度又后定义，于是那个 hidden 从来没生效过——
+   她发完邀请还看到一排歌单摆在那儿。 */
+.music-together-picker[hidden] { display: none; }
+.music-together-picker-tip {
+  flex: 1 1 100%;
+  margin: 0;
+  font-size: 11.5px;
+  color: var(--ink-soft);
+}
 .music-pick-list {
   font-family: inherit;
   font-size: 11.5px;

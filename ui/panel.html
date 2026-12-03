@@ -1726,6 +1726,14 @@
       const mine = musicLists.filter((one) => !one.agentId);
       if (!mine.length) { setStatus("还没建歌单，先建一张再邀"); return; }
       box.innerHTML = "";
+      /*
+       * 头一行先说清这是在干什么（2026-12-04）。
+       * 她点完邀请，下面直接冒出一排歌单胶囊，没有任何一句话：不知道要不要选、选了会怎样。
+       */
+      const tip = document.createElement("p");
+      tip.className = "music-together-picker-tip";
+      tip.textContent = "挑一张歌单，邀 ta 一起听";
+      box.appendChild(tip);
       for (const list of mine) {
         const button = document.createElement("button");
         button.type = "button";

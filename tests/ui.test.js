@@ -2768,6 +2768,17 @@ test("一起听：入口单独立一条，散场不分谁发起（2026-12-04）"
   assert.ok(byGuardAt > 0, "发起人守卫还在（accept/decline 用）");
   assert.ok(leaveAt < byGuardAt, "leave 不能被「等她回话」挡在后面");
   assert.match(route.slice(leaveAt, leaveAt + 700), /idle: true/, "已散过的再点一下也得回成功，不能报错把她堵住");
+
+  /*
+   * 第三件（同日她追加的）：挑歌单那一块本身没说清要选、选完也不消失、
+   * 邀请消息里也看不出是哪张单。
+   */
+  assert.match(panel, /music-together-picker-tip/, "弹出来得有一句提示，说清是要挑一张");
+  assert.match(panel, /挑一张歌单，邀 ta 一起听/);
+  // 同特异度的 display 会把 [hidden] 盖掉，以前它从来没真收过
+  assert.match(panelCss, /\.music-together-picker\[hidden\] \{ display: none; \}/, "选完得真的收起来");
+  assert.match(app, /我的歌单《\$\{fromList\}》/, "她发起的邀请得写上是哪张歌单");
+  assert.match(app, /从《\$\{from\}》里挑的/, "ta 邀她时默认句也得带单名");
 });
 
 test("一行装不下的长标题：鼠标停上去才滚，正在放的那条一直滚（2026-12-02）", () => {

@@ -1059,7 +1059,12 @@ export function apply(ctx) {
    */
   async function sendTogetherInvite({ agentId, listId, listName, track, note }) {
     const title = String(track?.title ?? "").trim();
-    const line = String(note ?? "").trim() || `来听这个，《${title}》，我歌单里的。`;
+    const from = String(listName ?? "").trim();
+    // 默认句带上那张歌单的名字（2026-12-04）：只有歌名，她不知道 ta 是从哪张单里挑的。
+    const fallback = from
+      ? `来听这个，《${title}》，从《${from}》里挑的。`
+      : `来听这个，《${title}》，我歌单里的。`;
+    const line = String(note ?? "").trim() || fallback;
     store.appendMessage(agentId, {
       role: "assistant",
       kind: "music-invite",
@@ -12419,10 +12424,19 @@ export function apply(ctx) {
       function appendUserInvite(agentId, { listId = "", listName = "", track } = {}) {
         if (!agentId || !track?.id) return false;
         try {
+          /*
+           * 系统条也写清是哪张歌单（2026-12-04）。
+           * 她原话：“邀请的消息应该得加一个这次邀请的列表标题是啥吧”——以前只写歌名，
+           * 她不知道这一场听的是自己哪张单，卡片小字被截了就更看不出来。
+           */
+          const fromList = String(listName ?? "").trim();
+          const inviteLine = fromList
+            ? `邀请一起听《${String(track.title ?? "").slice(0, 80)}》· 我的歌单《${fromList}》`
+            : `邀请一起听《${String(track.title ?? "").slice(0, 80)}》`;
           store.appendMessage(agentId, {
             role: "user",
             kind: "music-invite",
-            text: `邀请一起听《${String(track.title ?? "").slice(0, 80)}》`,
+            text: inviteLine,
             musicInvite: {
               by: "user",
               listId: String(listId ?? ""),
