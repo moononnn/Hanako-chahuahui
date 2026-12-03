@@ -1419,7 +1419,10 @@ body.slot-embedded .chat.has-bg .composer::before {
   border-top: 1px solid var(--line-soft);
   padding: 10px 14px 12px;
   /* 同上：有背景时它是磨砂玻璃，要压在聊天流上面 */
-  z-index: 3;
+  /* 2026-12-03：z-index 从 3 提到 7。听歌大面板是 6，它底边正好压在输入框上方，
+     而“已加入歌单”那条提示是从输入框顶部向上冒的，以前就被面板盖掉。
+     面板本身不会伸到输入框这一截，提上来不挡任何东西。 */
+  z-index: 7;
 }
 .pending-image,
 .pending-sticker {
@@ -2863,6 +2866,14 @@ body.ob-open { overflow: hidden; }
 }
 .music-tab.on { color: var(--primary-deep, var(--primary)); background: var(--accent-soft); border-color: rgba(93, 174, 142, .3); }
 .music-body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 6px; }
+/* 搜索按钮在跑的时侯淡下去，右右转半圈：不加这个的话，旧结果留着不动，她不知道到底搜没搜 */
+.music-search button.is-busy { opacity: .55; }
+.music-search button.is-busy svg { animation: music-search-spin 1s linear infinite; }
+@keyframes music-search-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .music-search button.is-busy svg { animation: none; }
+}
+
 /* 只写 overflow-y: auto 时，另一个方向的 visible 会被规范算成 auto，
    这块列表其实一直是「可以横向滚」的（2026-12-03 查到的元凶）。
    标题那行里装着比容器宽的内容，触控板的横向惯性、shift+滚轮都能把整行推着走，

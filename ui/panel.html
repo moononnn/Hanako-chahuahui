@@ -2366,22 +2366,30 @@
       if (!keyword) return;
       setMusicPane("search");
       const box = el.musicResultsRows;
-      box.innerHTML = "";
-      const tip = document.createElement("p");
-      tip.className = "music-empty";
-      tip.textContent = "正在找…";
-      box.appendChild(tip);
-
-      if (musicSource === "bilibili") {
-        await searchBiliRows(keyword, box, tip);
-        return;
+      /*
+       * 不清空旧结果（2026-12-03）：以前一按搜索就把列表抹白、摆一句「正在找…」，
+       * 等几秒才出内容，看着就是整页刷了一下。现在旧结果先留着，
+       * 新结果到了再一次性换掉；只有头一回搜（里面什么都没有）才摆那句。
+       */
+      if (!box.querySelector(".music-row")) {
+        box.innerHTML = "";
+        const wait = document.createElement("p");
+        wait.className = "music-empty";
+        wait.textContent = "正在找…";
+        box.appendChild(wait);
       }
-
+      el.musicSearchGo.classList.add("is-busy");
       try {
+        if (musicSource === "bilibili") {
+          await searchBiliRows(keyword, box);
+          return;
+        }
         const data = await api("GET", `music/search?q=${encodeURIComponent(keyword)}&limit=20`, null, { timeoutMs: 35000 });
         box.innerHTML = "";
         const rows = Array.isArray(data.songs) ? data.songs : [];
         if (!rows.length) {
+          const tip = document.createElement("p");
+          tip.className = "music-empty";
           tip.textContent = "什么都没搜到，换个说法试试。";
           box.appendChild(tip);
           return;
@@ -2448,8 +2456,12 @@
         armMarquees(box);
       } catch (error) {
         box.innerHTML = "";
+        const tip = document.createElement("p");
+        tip.className = "music-empty";
         tip.textContent = `搜索没成：${error.message}`;
         box.appendChild(tip);
+      } finally {
+        el.musicSearchGo.classList.remove("is-busy");
       }
     }
 
@@ -2477,7 +2489,7 @@
     }
 
     /** B 站搜索结果的列表（2026-12-02）。 */
-    async function searchBiliRows(keyword, box, tip) {
+    async function searchBiliRows(keyword, box) {
       try {
         const data = await api(
           "GET",
@@ -2488,6 +2500,8 @@
         box.innerHTML = "";
         const rows = Array.isArray(data.songs) ? data.songs : [];
         if (!rows.length) {
+          const tip = document.createElement("p");
+          tip.className = "music-empty";
           tip.textContent = "B 站那边什么都没搜到，换个说法试试。";
           box.appendChild(tip);
           return;
@@ -2582,6 +2596,8 @@
         armMarquees(box);
       } catch (error) {
         box.innerHTML = "";
+        const tip = document.createElement("p");
+        tip.className = "music-empty";
         tip.textContent = `B 站搜索没成：${error.message}`;
         box.appendChild(tip);
       }

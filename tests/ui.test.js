@@ -2939,3 +2939,13 @@ test("朗读模型归到模型页：配置模型只在一个地方（2026-12-03�
   assert.ok(voicePanel.includes("念出来用哪个模型在「模型与搜索」那一页填"), "语音页要指路");
   assert.match(settings, /聊天、识图、听音、念语音，用的哪几个模型都在这一页/);
 });
+
+test("搜索不闪、提示不被面板盖（2026-12-03）", () => {
+  // 她说的两件事：换词点搜索，列表先白一下才出内容；加了歌之后那条提示被听歌面板挡住。
+  assert.match(panel, /if \(!box\.querySelector\("\.music-row"\)\) \{[\s\S]{0,200}正在找…/, "有旧结果就留着，别先抹白");
+  assert.doesNotMatch(panel, /setMusicPane\("search"\);\s*\n\s*const box = el\.musicResultsRows;\s*\n\s*box\.innerHTML = "";/, "开头不许清空");
+  assert.match(panel, /el\.musicSearchGo\.classList\.add\("is-busy"\)/);
+  assert.match(panel, /finally \{[\s\S]{0,120}classList\.remove\("is-busy"\)/, "不管成不成都要把转圈停下");
+  // 输入框那一层要压过听歌面板（z-index 6），不然从它顶上冒出来的提示会被盖
+  assert.match(panelCss, /\.composer \{[\s\S]{0,400}z-index: 7;/, "composer 要高于听歌面板");
+});
