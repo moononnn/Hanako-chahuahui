@@ -3061,6 +3061,20 @@ test("el.xxx 必须先登记：漏登记的事件不报错、也不会响", () =
   assert.deepEqual(missing, [], `这些元素没登记，事件会默默不生效：${missing.join("、")}`);
 });
 
+test("空卡片不该悬在那儿：is-float 会把 hidden 盖掉", () => {
+  // 2026-12-03 实机：一个白框框一直浮在歌单面板上，里面什么都没有。
+  // 原因是 .music-list-sheet.is-float 的 display: flex 跟 [hidden] 同特异度，后定义的赢了。
+  assert.match(panelCss, /\.music-list-sheet\[hidden\] \{ display: none !important; \}/);
+});
+
+test("小卡的主操作不能看着像禁用", () => {
+  // 她的原话：这个「加进这两张」的按钮有点丑、简陋，说不上哪里不对。
+  assert.match(panelCss, /\.music-sheet-go \{[\s\S]{0,320}background: linear-gradient\(180deg, #e8f5ec/u);
+  assert.match(panelCss, /\.music-sheet-go \{[\s\S]{0,400}box-shadow/u);
+  assert.match(panelCss, /\.music-sheet-go \{[\s\S]{0,400}color: #3f6b39/u);
+  assert.match(panelCss, /\.music-sheet-actions \{/);
+});
+
 test("选歌单的小卡必须挂在 body 上：听歌面板会把它裁掉", () => {
   // 2026-12-03 实机：.music-stage 带 will-change: transform，会给 fixed 子元素另建包含块，
   // 外层 .music-stage-body 又是 overflow: hidden，卡片被裁在面板里，看着就是点了没反应。
@@ -3080,7 +3094,7 @@ test("选歌单的小卡浮在按钮旁边，歌单行和动作品级分开（20
   assert.match(panelCss, /\.music-list-sheet\.is-float \{/);
   assert.match(panelCss, /position: fixed;/);
   assert.match(panelCss, /\.music-sheet-opt\.on \.music-sheet-tick \{/);
-  assert.match(panelCss, /\.music-sheet-go \{[\s\S]{0,80}flex: 1\.5 1 0/);
+  assert.match(panelCss, /\.music-sheet-go \{[\s\S]{0,120}flex: 1\.5 1 0/);
   assert.match(panelCss, /\.music-sheet-cancel \{[\s\S]{0,80}flex: 1 1 0/);
 });
 
