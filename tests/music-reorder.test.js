@@ -75,6 +75,19 @@ test("面板真的挂了拖动，也存了顺序", () => {
   assert.match(css, /\.music-row\.is-drop-before/);
 });
 
+test("搜索的时序：先出结果，再收上面那块面板（2026-12-03）", () => {
+  // 她的原话：一点搜索先收面板，没搜到又缩回来，等结果出来再铺满，顺序错了。
+  const panel = fs.readFileSync(new URL("../ui/panel.html", import.meta.url), "utf8");
+  const body = panel.slice(panel.indexOf("async function searchMusicSongs"));
+  const head = body.slice(0, body.indexOf("const box = el.musicResultsRows"));
+  assert.doesNotMatch(head, /classList\.add\("compact"\)/, "开始搜的那一刻不能先收");
+  // 结果画完才收
+  assert.match(panel, /paintSearchPlayMarks\(\);\s*\n\s*\/\/ 真有结果了才把上面那块收起来[\s\S]{0,40}classList\.add\("compact"\)/);
+  // 没结果、出错这两条都要把面板放回来
+  assert.match(panel, /什么都没搜到[\s\S]{0,200}classList\.remove\("compact"\)/);
+  assert.match(panel, /搜索没成：[\s\S]{0,200}classList\.remove\("compact"\)/);
+});
+
 test("拖完是滑过去的，不是瞬跳（2026-12-03）", () => {
   const panel = fs.readFileSync(new URL("../ui/panel.html", import.meta.url), "utf8");
   // 先量、再改、再画，最后让行从旧位置滑到新位置

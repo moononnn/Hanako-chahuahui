@@ -2877,9 +2877,11 @@
       const keyword = el.musicSearch.value.trim();
       if (!keyword) return;
       setMusicPane("search");
-      // 一点搜索就直接进列表大屏（2026-12-03）：她要的是“点了就变成下拉列表页”，
-      // 不必再自己滚一下。没结果或者出错时在下面又退回来，不把她卡在空白大屏里。
-      el.musicStage.classList.add("compact");
+      /*
+       * 收起上面那块要等结果出来再收（2026-12-03 她指出的顺序错）：
+       * 以前一点搜索就收，结果没搜到又把面板放回来，页面先小一下再撑满，看着抽。
+       * 现在搜索中保持原样（旧结果也先留着），真有结果了才收。
+       */
       const box = el.musicResultsRows;
       /*
        * 不清空旧结果（2026-12-03）：以前一按搜索就把列表抹白、摆一句「正在找…」，
@@ -2971,6 +2973,8 @@
         armMarquees(box);
         // 画完就对一次形状：否则三角要等到下一次播放上报才出现（2026-12-03）。
         paintSearchPlayMarks();
+        // 真有结果了才把上面那块收起来（2026-12-03）。
+        el.musicStage.classList.add("compact");
       } catch (error) {
         box.innerHTML = "";
         const tip = document.createElement("p");
@@ -3113,6 +3117,8 @@
         box.appendChild(warn);
         armMarquees(box);
         paintSearchPlayMarks();
+        // B 站这条路也一样：真有结果了才收上面那块（2026-12-03）。
+        el.musicStage.classList.add("compact");
       } catch (error) {
         box.innerHTML = "";
         const tip = document.createElement("p");
