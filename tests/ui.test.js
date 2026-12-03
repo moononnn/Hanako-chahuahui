@@ -2732,7 +2732,8 @@ test("一起听两头都能开：谁发起听谁的，谁都能退（2026-12-02�
 
   // ta 的歌单：切到某位伙伴时后台预热，失败也别挡路
   assert.match(app, /if \(who\) kickMusicTaste\(who\)/);
-  assert.match(app, /function kickMusicTaste\(agentId\)[\s\S]{0,220}void maybeSeedPartnerMusic\(agentId\)\.catch\(\(\) => \{\}\)/);
+  // 2026-12-03：catch 不再吞错，改成记一笔（以前断了连痕都没有）
+  assert.match(app, /function kickMusicTaste\(agentId\)[\s\S]{0,320}maybeSeedPartnerMusic\(agentId\)\.catch\(\(error\) => \{/);
 });
 
 test("一行装不下的长标题：鼠标停上去才滚，正在放的那条一直滚（2026-12-02）", () => {
@@ -2963,4 +2964,20 @@ test("点搜索直接进列表大屏，换音源自动重搜（2026-12-03）", (
   assert.match(panel, /什么都没搜到，换个说法试试。[\s\S]{0,240}classList\.remove\("compact"\)/);
   assert.match(panel, /搜索没成：\$\{error\.message\}[\s\S]{0,160}classList\.remove\("compact"\)/);
   assert.match(panel, /if \(el\.musicSearch\.value\.trim\(\)\) void searchMusicSongs\(\);/, "切源就重搜");
+});
+
+test("我邀 ta 听歌：落进消息流，不许只闪一句（2026-12-03）", () => {
+  // 她的原话：应该在消息框里做一个邀请，而不是现在这种一下悬浮气泡，一会就消失了。
+  assert.match(app, /kind: "music-invite",[\s\S]{0,200}by: "user"/, "她发起的邀请也要落消息");
+  assert.match(app, /diagnostics\(\{ event: "music\.together\.invite\.user"/);
+  // 卡片要分两种：ta 邀她有按钮，她邀 ta 只摆状态
+  assert.match(panel, /const byUser = m\.musicInvite\.by === "user";/);
+  assert.match(panel, /music-invite-card\$\{byUser \? " is-mine" : ""\}/);
+  assert.match(panel, /function togetherInviteStateText\(m\)/);
+  assert.match(panel, /ta 来了，一起听着呢/);
+  assert.match(panel, /ta 这回没来/);
+  // 邀完要当场出现在聊天里
+  assert.match(panel, /action: "invite", agentId: current \}\);[\s\S]{0,260}await reloadCurrentThread\(\)/);
+  assert.match(panelCss, /\.music-invite-card\.is-mine/);
+  assert.match(panelCss, /\.music-invite-state/);
 });

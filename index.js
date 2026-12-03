@@ -12665,6 +12665,8 @@ export function apply(ctx) {
 
         if (action === "invite") {
           const queue = musicQueue.get();
+          const track = queue?.current ?? null;
+          const list = queue?.source?.listId ? musicLists.get(queue.source.listId) : null;
           const next = musicPlayback.set({
             together: {
               agentId,
@@ -12676,6 +12678,35 @@ export function apply(ctx) {
               trackId: String(queue?.current?.id ?? ""),
             },
           });
+          /*
+           * 她发起的那一场也要落进消息流（2026-12-03）。
+           * 以前只在面板上闪一句「等 ta 回一句」，三秒就没了：她翻回聊天根本找不到这件事，
+           * ta 回了也看不出是哪一场。现在跟 ta 邀她一样挂一张卡，只是这张写的是「等 ta 回话」。
+           */
+          if (track && agentId) {
+            try {
+              store.appendMessage(agentId, {
+                role: "user",
+                kind: "music-invite",
+                text: `邀请一起听《${String(track.title ?? "").slice(0, 80)}》`,
+                musicInvite: {
+                  by: "user",
+                  listId: String(queue?.source?.listId ?? ""),
+                  listName: String(list?.name ?? "").slice(0, 24),
+                  track: {
+                    id: String(track.id ?? ""),
+                    title: String(track.title ?? "").slice(0, 120),
+                    artists: String(track.artists ?? "").slice(0, 120),
+                    cover: String(track.cover ?? ""),
+                    durationMs: Number(track.durationMs) || 0,
+                  },
+                },
+              });
+              diagnostics({ event: "music.together.invite.user", agentId, trackId: String(track.id ?? "") });
+            } catch (error) {
+              diagnostics({ event: "music.together.invite.user.failed", agentId, error: describeError(error) });
+            }
+          }
           return c.json({ ok: true, playback: next });
         }
 

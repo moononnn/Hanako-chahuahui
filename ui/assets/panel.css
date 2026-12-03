@@ -2762,6 +2762,21 @@ body.ob-open { overflow: hidden; }
 }
 .music-invite-go:hover { background: var(--primary-deep); }
 .music-invite-go:disabled { opacity: .6; cursor: default; }
+/* 她发起的那一张（2026-12-03）：没有按钮，右边只有一行状态。
+   颜色跟着主色走，但她这侧卡片的底色跟着自己的气泡，不要跟 ta 那张撞脸。 */
+.music-invite-card.is-mine {
+  background: var(--bubble-me-bg, var(--accent-soft));
+  border-color: rgba(93, 174, 142, .32);
+}
+.music-invite-state {
+  flex: none;
+  max-width: 96px;
+  font-size: 11px;
+  line-height: 1.4;
+  text-align: right;
+  color: var(--primary-deep, var(--primary));
+  white-space: normal;
+}
 
 .music-stage-progress { flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 14px 0; }
 .music-stage-time { flex: none; font-size: 10.5px; color: var(--ink-soft); font-variant-numeric: tabular-nums; }

@@ -1543,6 +1543,8 @@
       const state = mine?.state ?? "";
       const by = mine?.by ?? "";
       const theirs = by === "partner" && state === "invited";
+      // 聊天流里那几张「我邀 ta」的卡也跟着换状态，不然她只看到一句三秒的提示。
+      try { refreshTogetherInviteCards(); } catch { /* 还没渲染出聊天流时忽略 */ }
       const joined = state === "joined";
       const mineSent = by !== "partner" && state === "invited";
 
@@ -1654,6 +1656,9 @@
         const data = await api("POST", "music/together", { action: "invite", agentId: current });
         if (data?.playback) musicPlayback = data.playback;
         paintMusicTogether();
+        // 邀请现在会落进消息流（2026-12-03）：重新拉一遍，让那张卡当场出现在聊天里。
+        // 以前只闪一句三秒的话，翻回聊天根本找不到这件事。
+        await reloadCurrentThread();
         setStatus(`已经把这首放给 ta 听了，等 ta 回一句`);
       } catch (error) {
         setStatus(`没邀上：${error.message}`);
@@ -5842,14 +5847,23 @@
      * 邀请走消息流，所以她很可能过很久才翻到它。一条旧邀请不该看起来还能点，
      * 所以这里不在渲染时定死——点了才去问后端「还是这一场吗」，不是就直说过去了。
      */
+    /**
+     * 一起听的邀请卡。
+     *
+     * 两边都用这一张（2026-12-03）：
+     * · ta 邀她（by=partner）：右侧一个「来听」按钮，点了才去问后端还是不是这一场；
+     * · 她邀 ta（by=user）：没有按钮，只摆一行状态——等 ta 回话 / ta 来了 / ta 没来。
+     *   以前她那边只闪一句三秒就消失的提示，翻回聊天什么都找不到。
+     */
     function renderMusicInviteCard(row, m) {
       const col = row?.querySelector(".msg-col");
       const track = m?.musicInvite?.track;
       if (!col || !track?.id || !track?.title) return;
       const listName = String(m.musicInvite.listName ?? "");
+      const byUser = m.musicInvite.by === "user";
 
       const card = document.createElement("div");
-      card.className = "music-invite-card";
+      card.className = `music-invite-card${byUser ? " is-mine" : ""}`;
 
       const cover = document.createElement("div");
       cover.className = "music-invite-cover";
@@ -5868,23 +5882,52 @@
       title.textContent = track.title;
       const sub = document.createElement("div");
       sub.className = "music-invite-sub";
-      sub.textContent = [track.artists, listName ? `《${listName}》` : ""].filter(Boolean).join(" · ") || "ta 的歌单";
+      sub.textContent = [track.artists, listName ? `《${listName}》` : ""].filter(Boolean).join(" · ") || (byUser ? "我的歌单" : "ta 的歌单");
       meta.append(title, sub);
 
-      const go = document.createElement("button");
-      go.type = "button";
-      go.className = "music-invite-go";
-      go.textContent = "来听";
-      go.addEventListener("click", () => {
-        go.disabled = true;
-        void acceptTogetherInvite({ expectTrackId: track.id }).then((ok) => {
-          go.disabled = false;
-          if (ok) go.textContent = "正在听";
-        });
-      });
+      card.append(cover, meta);
 
-      card.append(cover, meta, go);
+      if (byUser) {
+        const state = document.createElement("div");
+        state.className = "music-invite-state";
+        state.textContent = togetherInviteStateText(m);
+        state.dataset.inviteTrackId = track.id;
+        card.append(state);
+      } else {
+        const go = document.createElement("button");
+        go.type = "button";
+        go.className = "music-invite-go";
+        go.textContent = "来听";
+        go.addEventListener("click", () => {
+          go.disabled = true;
+          void acceptTogetherInvite({ expectTrackId: track.id }).then((ok) => {
+            go.disabled = false;
+            if (ok) go.textContent = "正在听";
+          });
+        });
+        card.append(go);
+      }
+
       col.appendChild(card);
+    }
+
+    /** 她发起的邀请现在是什么状态。渲染时算一次，面板刷新时再回填。 */
+    function togetherInviteStateText(m) {
+      const together = musicPlayback?.together;
+      const trackId = String(m?.musicInvite?.track?.id ?? "");
+      const same = together && together.by === "user" && String(together.trackId ?? "") === trackId;
+      if (!same) return together?.by === "user" ? "上一场已经结束了" : "等 ta 回话…";
+      if (together.state === "joined") return "ta 来了，一起听着呢";
+      if (together.state === "declined") return "ta 这回没来";
+      return "等 ta 回话…";
+    }
+
+    /** 状态变了就把聊天流里那几张卡的文字换掉，不重画整段。 */
+    function refreshTogetherInviteCards() {
+      for (const node of el.stream.querySelectorAll(".music-invite-state[data-invite-track-id]")) {
+        const trackId = node.dataset.inviteTrackId;
+        node.textContent = togetherInviteStateText({ musicInvite: { by: "user", track: { id: trackId } } });
+      }
     }
 
     function invalidateRendering() {
