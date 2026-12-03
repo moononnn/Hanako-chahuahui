@@ -3006,7 +3006,7 @@ test("邀请卡的两个毛病：心穿模、没封面一个白框（2026-12-03�
 
 test("自定义歌单：跟表情包同一套，＋ 就地输入（2026-12-03）", () => {
   // 她的原话：参考表情包的新建逻辑，都是在茶话会里，用同一套 UI 更统一。
-  assert.match(panel, /add\.className = "music-tab is-add"/);
+  assert.match(panel, /add\.className = "music-picker-row is-add"/);
   assert.match(panel, /id="music-new-list"[\s\S]{0,220}music-new-list-ok/u, "新建是就地一行，不弹框");
   assert.match(panel, /class="sticker-new-group" id="music-new-list"/, "跟表情包共用同一套输入行样式");
   assert.match(panel, /await api\("POST", "music\/lists", \{ agentId: "", name \}\)/);
@@ -3035,7 +3035,7 @@ test("歌单管理要有个「管理」：平常不摆改名删掉（2026-12-03�
   // 摆不摆只认管理态 + 是否为默认那张
   assert.match(panel, /const show = Boolean\(musicManageMode && list && !list\.isDefault\)/);
   assert.match(panelCss, /\.music-manage \{/);
-  assert.match(panelCss, /\.music-tabs-row \.music-tabs \{ flex: 1 1 auto; min-width: 0; \}/);
+  assert.match(panelCss, /\.music-picker \{ position: relative; flex: 1 1 auto; min-width: 0; \}/);
 });
 
 test("默认那张不给改名也不给删：面板不摆按钮，后端也拦着", () => {
@@ -3068,11 +3068,22 @@ test("加歌时能选目标歌单：只有一张就不扰她", () => {
   assert.match(panel, /《\$\{track\.title\}》\$\{verb\}哪张？/);
 });
 
-test("歌单行还是那排药丸，不加圆图标按钮", () => {
-  assert.match(panelCss, /\.music-tab\.is-add \{ border-style: dashed/);
-  assert.match(panelCss, /\.music-list-tools \{/, "改名/删掉那行跟表情包同一套");
-  assert.doesNotMatch(panelCss, /\.music-tabs-more \{/, "那颗圆按钮已经拆了");
-  assert.doesNotMatch(panel, /music-list-more/);
+test("歌单改成下拉：窄框里再多几张也装得下（2026-12-03）", () => {
+  // 她的原话：窄框里再加一张就装不下了，能不能优雅点。药丸平铺到第三张就顶出框、只剩滚条。
+  assert.match(panel, /class="music-picker" id="music-picker"/);
+  assert.match(panel, /id="music-picker-btn"/);
+  assert.match(panel, /class="music-picker-menu" id="music-tabs"/);
+  assert.match(panel, /function toggleListPicker\(\)/);
+  assert.match(panel, /function closeListPicker\(\)/);
+  // 点外面、按 Esc 都要收
+  assert.match(panel, /if \(el\.musicPicker\?\.contains\(event\.target\)\) return;\s*\n\s*closeListPicker\(\);/);
+  assert.match(panel, /event\.key === "Escape" && !el\.musicTabs\.hidden/);
+  // 新建放在下拉底部，行里不再挤 ＋
+  assert.match(panel, /add\.className = "music-picker-row is-add"/);
+  // 药丸那套样式彻底拆了
+  assert.doesNotMatch(panelCss, /\.music-tabs \{[^}]*overflow-x: auto/);
+  assert.match(panelCss, /\.music-picker-menu \{/);
+  assert.match(panelCss, /\.music-picker-row\.on \{/);
 });
 
 test("队列那一页拆了：听的直接就是歌单本身，没有临时排队", () => {

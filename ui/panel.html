@@ -141,7 +141,14 @@
         <div class="music-stage-body">
           <div class="music-pane" id="music-pane-list">
             <div class="music-tabs-row">
-              <div class="music-tabs" id="music-tabs"></div>
+              <div class="music-picker" id="music-picker">
+                <button class="music-picker-btn" id="music-picker-btn" type="button" aria-haspopup="listbox" aria-expanded="false">
+                  <span class="music-picker-name" id="music-picker-name">歌单</span>
+                  <span class="music-picker-count" id="music-picker-count"></span>
+                  <svg class="music-picker-caret" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.6 6 7.6l3-3"></path></svg>
+                </button>
+                <div class="music-picker-menu" id="music-tabs" role="listbox" hidden></div>
+              </div>
               <button class="music-manage" id="music-list-manage" type="button">管理</button>
             </div>
             <div class="sticker-new-group" id="music-new-list" hidden>
@@ -438,6 +445,10 @@
       musicSearch: document.getElementById("music-search"),
       musicSearchGo: document.getElementById("music-search-go"),
       musicTabs: document.getElementById("music-tabs"),
+      musicPicker: document.getElementById("music-picker"),
+      musicPickerBtn: document.getElementById("music-picker-btn"),
+      musicPickerName: document.getElementById("music-picker-name"),
+      musicPickerCount: document.getElementById("music-picker-count"),
       musicListManage: document.getElementById("music-list-manage"),
       musicNewList: document.getElementById("music-new-list"),
       musicNewListName: document.getElementById("music-new-list-name"),
@@ -2080,32 +2091,67 @@
       }
     }
 
+    /**
+     * 歌单选择（2026-12-03）。
+     *
+     * 以前是一排药丸平铺，窄框里第三张就顶出去了，只剩一条横向滚动条，难看。
+     * 改成「当前这张 + 下拉」：永远只占一行，多几首歌单也装得下。
+     */
     function paintMusicTabs() {
+      const list = currentList();
+      if (el.musicPickerName) el.musicPickerName.textContent = list?.name ?? "还没有歌单";
+      if (el.musicPickerCount) el.musicPickerCount.textContent = list ? String(list.tracks.length) : "";
+
       el.musicTabs.innerHTML = "";
-      for (const list of musicLists.filter((one) => !one.agentId)) {
-        const btn = document.createElement("button");
-        btn.type = "button";
-        btn.className = `music-tab${list.id === musicListId ? " on" : ""}`;
-        btn.textContent = list.tracks.length ? `${list.name} ${list.tracks.length}` : list.name;
-        btn.onclick = () => {
-          musicListId = list.id;
+      for (const one of myLists()) {
+        const row = document.createElement("button");
+        row.type = "button";
+        row.className = `music-picker-row${one.id === musicListId ? " on" : ""}`;
+        row.setAttribute("role", "option");
+        row.setAttribute("aria-selected", one.id === musicListId ? "true" : "false");
+        const name = document.createElement("span");
+        name.className = "music-picker-row-name";
+        name.textContent = one.name;
+        const count = document.createElement("span");
+        count.className = "music-picker-row-count";
+        count.textContent = one.tracks.length ? String(one.tracks.length) : "";
+        row.append(name, count);
+        row.onclick = () => {
+          musicListId = one.id;
           musicManageMode = false;
           closeListPanels();
+          closeListPicker();
           paintMusicTabs();
           paintMusicTracks();
         };
-        el.musicTabs.appendChild(btn);
+        el.musicTabs.appendChild(row);
       }
-      // 新建那颗：跟表情包分组那边一模一样，点一下就地长出一行输入（2026-12-03）。
+
+      // 新建这颗放在选单底部：跟切换歌单是同一件事，不用在行里再挤一个 ＋。
       const add = document.createElement("button");
       add.type = "button";
-      add.className = "music-tab is-add";
-      add.textContent = "＋";
-      add.dataset.tip = "新建歌单";
-      add.setAttribute("aria-label", "新建歌单");
-      add.onclick = () => (el.musicNewList.hidden ? openNewListRow() : closeNewListRow());
+      add.className = "music-picker-row is-add";
+      add.textContent = "＋ 新建歌单";
+      add.onclick = () => {
+        closeListPicker();
+        openNewListRow();
+      };
       el.musicTabs.appendChild(add);
-      paintListTools();
+    }
+
+    function openListPicker() {
+      el.musicTabs.hidden = false;
+      el.musicPickerBtn?.setAttribute("aria-expanded", "true");
+    }
+
+    function closeListPicker() {
+      el.musicTabs.hidden = true;
+      el.musicPickerBtn?.setAttribute("aria-expanded", "false");
+    }
+
+    function toggleListPicker() {
+      if (el.musicTabs.hidden) openListPicker();
+      else closeListPicker();
     }
 
     /* ── 歌单管理（2026-12-03）─────────────────────────
@@ -2134,6 +2180,7 @@
     function toggleListManage() {
       musicManageMode = !musicManageMode;
       musicDeleteArmed = false;
+      closeListPicker();
       if (!musicManageMode) {
         el.musicNewList.hidden = true;
         el.musicRenameRow.hidden = true;
@@ -2164,6 +2211,7 @@
     function openNewListRow() {
       el.musicNewList.hidden = false;
       el.musicRenameRow.hidden = true;
+      closeListPicker();
       el.musicNewListName.value = "";
       el.musicNewListName.focus();
     }
@@ -2887,6 +2935,16 @@
     el.musicListRename?.addEventListener("click", openListRenameRow);
     el.musicListDelete?.addEventListener("click", () => void armOrDeleteList());
     el.musicListManage?.addEventListener("click", toggleListManage);
+    el.musicPickerBtn?.addEventListener("click", toggleListPicker);
+    // 点别处、或者按 Esc，下拉就收起来（窄框里它盖着列表，不能一直赖在那里）。
+    document.addEventListener("click", (event) => {
+      if (el.musicTabs.hidden) return;
+      if (el.musicPicker?.contains(event.target)) return;
+      closeListPicker();
+    }, true);
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && !el.musicTabs.hidden) closeListPicker();
+    });
     el.musicBarMode.addEventListener("click", cycleMusicMode);
     el.musicStageVol.addEventListener("click", () => {
       el.musicVolBar.classList.remove("open");

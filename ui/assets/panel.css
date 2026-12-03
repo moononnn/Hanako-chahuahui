@@ -1391,8 +1391,6 @@ body.slot-embedded .chat.has-bg .composer::before {
   82% { transform: rotate(-.6deg) translateY(0); }
 }
 
-
-
 @keyframes wRipple {
   0% { transform: scale(.15); opacity: 0; }
   20% { opacity: .62; }
@@ -2927,10 +2925,67 @@ body.ob-open { overflow: hidden; }
   stroke-linecap: round;
 }
 .music-search button:hover { background: #e2f3ea; }
-.music-tabs { display: flex; align-items: center; gap: 6px; flex: none; overflow-x: auto; padding-bottom: 8px; }
-/* 歌单行：左边可滚的药丸，右边「管理」固定住，不跟着滚走。 */
+
+/* 歌单行：一个当前歌单按钮 + 「管理」，永远只占一行（2026-12-03）。 */
 .music-tabs-row { display: flex; align-items: center; gap: 6px; }
-.music-tabs-row .music-tabs { flex: 1 1 auto; min-width: 0; }
+.music-picker { position: relative; flex: 1 1 auto; min-width: 0; }
+.music-picker-btn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  box-sizing: border-box;
+  font-family: inherit;
+  font-size: 12.5px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--line-soft);
+  background: var(--accent-soft);
+  color: var(--primary-deep, var(--primary));
+  cursor: pointer;
+  text-align: left;
+}
+.music-picker-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.music-picker-count { flex: none; font-size: 11px; color: var(--ink-soft); }
+.music-picker-caret { flex: none; width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; opacity: .7; }
+.music-picker-btn[aria-expanded="true"] .music-picker-caret { transform: rotate(180deg); }
+/* 下拉：一张纸卡，不抢位置，往下一层盖在列表上 */
+.music-picker-menu {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(100% + 4px);
+  z-index: 6;
+  max-height: 46vh;
+  overflow-y: auto;
+  padding: 4px;
+  border-radius: 12px;
+  border: 1px solid var(--line-soft);
+  background: var(--paper, #f7f2e8);
+  box-shadow: 0 10px 24px rgba(60, 48, 32, .14);
+}
+.music-picker-menu[hidden] { display: none; }
+.music-picker-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  box-sizing: border-box;
+  font-family: inherit;
+  font-size: 12.5px;
+  padding: 7px 9px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink, #4a4033);
+  cursor: pointer;
+  text-align: left;
+}
+.music-picker-row:hover { background: var(--sunken, rgba(120, 100, 70, .08)); }
+.music-picker-row.on { color: var(--primary-deep, var(--primary)); background: var(--accent-soft); }
+.music-picker-row-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.music-picker-row-count { flex: none; font-size: 11px; color: var(--ink-soft); }
+.music-picker-row.is-add { color: var(--primary-deep, var(--primary)); border-top: 1px solid var(--line-soft); border-radius: 0 0 8px 8px; margin-top: 2px; }
 .music-manage {
   flex: none;
   border: 0;
@@ -2943,9 +2998,7 @@ body.ob-open { overflow: hidden; }
 }
 .music-manage:hover { color: var(--primary-deep, var(--primary)); }
 .music-manage.is-on { color: var(--primary-deep, var(--primary)); }
-/* 新建那颗跟表情包分组一样（2026-12-03）：虚线边，不抢眼。 */
-.music-tab.is-add { border-style: dashed; color: var(--ink-soft); }
-.music-tab.is-add:hover { color: var(--primary-deep, var(--primary)); border-color: rgba(93, 174, 142, .45); }
+
 /* 改名 / 删掉：跟表情包那边同一套 sticker-tool，不另造长相。 */
 .music-list-tools { flex: none; display: flex; align-items: center; gap: 4px; padding-bottom: 6px; }
 .music-list-tools[hidden] { display: none; }
@@ -2959,17 +3012,7 @@ body.ob-open { overflow: hidden; }
 .music-pick-list.is-danger:hover { color: #8c4033; border-color: rgba(160, 80, 66, .55); }
 .music-pick-list.is-quiet { color: var(--ink-soft); background: transparent; }
 .music-pick-list.is-main { color: var(--primary-deep, #4f7a44); border-color: rgba(93, 174, 142, .45); background: var(--accent-soft); }
-.music-tab {
-  flex: none;
-  padding: 4px 10px;
-  font-size: 12px;
-  color: var(--ink-soft);
-  background: transparent;
-  border: 1px solid var(--line-soft);
-  border-radius: 999px;
-  cursor: pointer;
-}
-.music-tab.on { color: var(--primary-deep, var(--primary)); background: var(--accent-soft); border-color: rgba(93, 174, 142, .3); }
+
 .music-body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 6px; }
 /* 搜索按钮在跑的时侯轻轻呼吸一下：
    放大镜转圈看着像洗衣机，而且放大镜本来就不是会转的东西。
@@ -3159,6 +3202,4 @@ button.music-src-tag:hover { background: #d7ebe1; color: var(--primary-ink, #2f6
   .music-bar { margin: 0 6px 6px; }
   .music-drawer { left: 6px; right: 6px; }
 }
-
-
 
