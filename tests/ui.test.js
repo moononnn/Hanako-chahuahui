@@ -2738,6 +2738,38 @@ test("一起听两头都能开：谁发起听谁的，谁都能退（2026-12-02�
   assert.match(app, /function kickMusicTaste\(agentId\)[\s\S]{0,320}maybeSeedPartnerMusic\(agentId\)\.catch\(\(error\) => \{/);
 });
 
+test("一起听：入口单独立一条，散场不分谁发起（2026-12-04）", () => {
+  /*
+   * 两件事一起钉住。
+   * ① 入口太小：以前只是标题行里一行 11.5px 小字加一颗透明按钮，她说找不着。
+   *    现在单独一条带，有图标有实心按钮；收面板时跟着收，不在浏览列表时占一行。
+   * ② 散不掉：她发起的那一场重载后 ta 那边断了，点「不听了」被「等她回话」挡了 409，
+   *    一场会只能看着。leave 必须提到发起人守卫前面，而且幂等。
+   */
+  assert.match(panel, /id="music-together-bar"/, "一起听得有独立一条");
+  assert.match(panel, /class="music-together-mark"/, "条带上得有图标，不再是一行小字");
+  assert.match(panelCss, /\.music-together-bar \{/, "条带得有自己的样式");
+  assert.match(panelCss, /\.music-stage\.compact \.music-together-bar \{ display: none; \}/, "收面板时整条让位");
+  assert.match(panel, /const showBar = joined \|\| theirs \|\| mineSent \|\| Boolean\(musicTrack\) \|\| musicLists\.length > 0;/);
+  assert.match(panel, /if \(bar\) bar\.hidden = !showBar;/);
+  // 一起听时文字带歌名，她一眼知道在跟 ta 听哪首
+  assert.match(panel, /和 ta 一起听《\$\{title\}》/);
+  // 「不听了」降成描边款，不抢实心绿的位置
+  assert.match(panel, /invite\.classList\.toggle\("is-away", joined\)/);
+  assert.match(panelCss, /\.music-together-main\.is-away \{/);
+
+  // 后端：leave 必须排在「这一场是你在邀 ta」之前，已散过的再点也回成功
+  const start = app.indexOf('app.post("/music/together"');
+  assert.ok(start > 0, "得找到 /music/together 那条路由");
+  const route = app.slice(start, start + 9000);
+  const leaveAt = route.indexOf('if (action === "leave")');
+  const byGuardAt = route.indexOf('if (current.together.by !== "partner")');
+  assert.ok(leaveAt > 0, "leave 得单独一条路");
+  assert.ok(byGuardAt > 0, "发起人守卫还在（accept/decline 用）");
+  assert.ok(leaveAt < byGuardAt, "leave 不能被「等她回话」挡在后面");
+  assert.match(route.slice(leaveAt, leaveAt + 700), /idle: true/, "已散过的再点一下也得回成功，不能报错把她堵住");
+});
+
 test("一行装不下的长标题：鼠标停上去才滚，正在放的那条一直滚（2026-12-02）", () => {
   // 她选的方案 A。三件事必须同时成立，少一件就变成「满屏字在抽搐」：
   // 只有真溢出的才滚、鼠标停在那一条才走、正在播放的那一首不用停。
@@ -2961,7 +2993,14 @@ test("回到底部按钮不许浮在听歌面板上（2026-12-03）", () => {
 
 test("点搜索直接进列表大屏，换音源自动重搜（2026-12-03）", () => {
   // 她的两条：点了搜索就该直接是下拉列表页；同一个词切 B站/网易云，别还要再点一次放大镜。
-  assert.match(panel, /setMusicPane\("search"\);[\s\S]{0,320}el\.musicStage\.classList\.add\("compact"\)/, "搜索一开始就收起上面那几块");
+  // 2026-12-04 补：收面板得等结果真回来。以前一点搜索就先收，没搜到又缩回来，
+  // 页面先小一下再撑满，她说看着就是错的。
+  const fnStart = panel.indexOf("async function searchMusicSongs()");
+  assert.ok(fnStart > 0, "得找到搜索那一支");
+  const fnBody = panel.slice(fnStart, fnStart + 6000);
+  const firstAdd = fnBody.indexOf('el.musicStage.classList.add("compact")');
+  const firstRows = fnBody.indexOf("box.appendChild(row);");
+  assert.ok(firstAdd > firstRows, "先画出结果，再收上面那几块");
   // 没结果 / 出错要退回来，别把她卡在一整屏一句话里
   assert.match(panel, /什么都没搜到，换个说法试试。[\s\S]{0,240}classList\.remove\("compact"\)/);
   assert.match(panel, /搜索没成：\$\{error\.message\}[\s\S]{0,160}classList\.remove\("compact"\)/);

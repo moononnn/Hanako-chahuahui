@@ -12839,6 +12839,26 @@ export function apply(ctx) {
 
         if (!agentId) return c.json({ ok: false, error: { message: "先说跟谁一起听" } }, 400);
 
+        /*
+         * 散场不分发起人（2026-12-04）。
+         *
+         * 来处：她邀了一场一起听，中途重载 App 改代码，ta 那边断了，面板上却还挂着「和 ta 一起听」。
+         * 她点「不听了」退不掉——那一场是她发起的（by=user），被下面那条「等她回话」挡了 409，
+         * 于是一场散不掉的会只能看着。
+         *
+         * 所以 leave 提到所有守卫前头：只要这场是她和这位伙伴的，谁开的一按就散。
+         * 幂等：已经散过的再点一下也回成功，不报「没有待回的邀请」。
+         */
+        if (action === "leave") {
+          if (!current.together || current.together.agentId !== agentId) {
+            return c.json({ ok: true, playback: current, idle: true });
+          }
+          const next = musicPlayback.set({
+            together: { ...current.together, state: "declined", reply: String(body?.reply ?? "").slice(0, 200) },
+          });
+          return c.json({ ok: true, playback: next });
+        }
+
         if (action === "invite") {
           /*
            * 邀请可以指定听哪张歌单（2026-12-03）。
@@ -12880,7 +12900,7 @@ export function apply(ctx) {
           return c.json({ ok: true, playback: next, queue, switched: Boolean(picked) });
         }
 
-        if (action === "accept" || action === "join" || action === "decline" || action === "leave") {
+        if (action === "accept" || action === "join" || action === "decline") {
           if (!current.together || current.together.agentId !== agentId) {
             return c.json({ ok: false, error: { message: "这会儿没有待回的邀请" } }, 409);
           }
@@ -12889,7 +12909,7 @@ export function apply(ctx) {
             return c.json({ ok: false, error: { message: "这一场是你在邀 ta，等她回话" } }, 409);
           }
 
-          if (action === "decline" || action === "leave") {
+          if (action === "decline") {
             const next = musicPlayback.set({
               together: { ...current.together, state: "declined", reply: String(body?.reply ?? "").slice(0, 200) },
             });

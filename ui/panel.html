@@ -104,8 +104,16 @@
         <div class="music-stage-titlebar">
           <span class="music-stage-eyebrow" id="music-stage-eyebrow">一起听歌</span>
           <span class="picker-spacer"></span>
-          <button class="sticker-tool" id="music-decline" type="button" hidden>算了</button>
-          <button class="sticker-tool" id="music-invite" type="button" hidden>邀请 ta 一起听</button>
+        </div>
+        <!-- 一起听的那一条（2026-12-04）：以前只是标题行里一行小字，她找不着。
+             现在单独一条常驻在播放区上方，带图标和实心按钮，收面板时跟着收。 -->
+        <div class="music-together-bar" id="music-together-bar" hidden>
+          <span class="music-together-mark" aria-hidden="true">
+            <svg viewBox="0 0 20 20"><path d="M4.6 13V10a5.4 5.4 0 0 1 10.8 0v3"></path><rect x="3.1" y="11.5" width="3.3" height="4.8" rx="1.5"></rect><rect x="13.6" y="11.5" width="3.3" height="4.8" rx="1.5"></rect></svg>
+          </span>
+          <span class="music-together-text" id="music-together-text">和 ta 一起听</span>
+          <button class="music-together-ghost" id="music-decline" type="button" hidden>算了</button>
+          <button class="music-together-main" id="music-invite" type="button" hidden>邀请 ta 一起听</button>
         </div>
         <div class="music-together-picker" id="music-together-picker" hidden></div>
         <div class="music-stage-player">
@@ -441,6 +449,8 @@
       musicInvite: document.getElementById("music-invite"),
       musicDecline: document.getElementById("music-decline"),
       musicTogetherPicker: document.getElementById("music-together-picker"),
+      musicTogetherBar: document.getElementById("music-together-bar"),
+      musicTogetherText: document.getElementById("music-together-text"),
       musicStageEyebrow: document.getElementById("music-stage-eyebrow"),
       musicSearch: document.getElementById("music-search"),
       musicSearchGo: document.getElementById("music-search-go"),
@@ -1563,6 +1573,27 @@
         tag.classList.toggle("is-live", joined || theirs);
       }
 
+      /*
+       * 条带（2026-12-04）。
+       *
+       * 来处：她嫌入口太小——只在标题行有一个 11.5px 小字，找不着。
+       * 现在单独一条常驻在播放区上头，带耳机图标和实心按钮；
+       * 收面板（compact）时跟着收，不在浏览列表时多占一行。
+       */
+      const bar = el.musicTogetherBar;
+      const label = el.musicTogetherText;
+      const showBar = joined || theirs || mineSent || Boolean(musicTrack) || musicLists.length > 0;
+      if (bar) bar.hidden = !showBar;
+      if (label) {
+        const title = String(musicTrack?.title ?? "").trim();
+        label.textContent = joined
+          ? (title ? `和 ta 一起听《${title}》` : "和 ta 一起听")
+          : theirs ? "ta 邀你听这首"
+            : mineSent ? "等 ta 回话…"
+              : "和 ta 一起听";
+        label.classList.toggle("is-live", joined || theirs);
+      }
+
       const invite = el.musicInvite;
       if (invite) {
         invite.textContent = joined ? "不听了"
@@ -1570,8 +1601,10 @@
             : mineSent ? "邀请已发出"
               : "邀请 ta 一起听";
         invite.disabled = mineSent;
-        // 她没在放歌也没人邀她时，这个按钮先不占地方。
-        invite.hidden = !joined && !theirs && !mineSent && !musicTrack;
+        // 「不听了」不是主推的动作，别占实心绿的位置（2026-12-04）。
+        invite.classList.toggle("is-away", joined);
+        // 没在放歌、手里又没歌单时，这条没什么可做，整条不占地方。
+        invite.hidden = !showBar;
       }
 
       const decline = el.musicDecline;

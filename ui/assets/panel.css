@@ -1826,8 +1826,7 @@ button.send:disabled { opacity: .45; cursor: default; transform: none; }
 }
 .music-stage.compact .music-stage-titlebar { padding-top: 1px; }
 /* 紧凑时右上角那两个按钮先让位：那一行只留“在看什么” */
-.music-stage.compact #music-invite,
-.music-stage.compact #music-decline { display: none; }
+.music-stage.compact .music-together-bar { display: none; }
 @media (prefers-reduced-motion: reduce) {
   .music-stage-player,
   .music-stage-progress,
@@ -2670,6 +2669,85 @@ body.ob-open { overflow: hidden; }
 }
 .music-stage-eyebrow { font-size: 11.5px; color: var(--ink-soft); letter-spacing: .06em; }
 .music-stage-eyebrow.is-live { color: var(--primary-deep, var(--primary)); }
+/*
+ * 一起听那一条（2026-12-04）。
+ *
+ * 来处：入口以前只是标题行里一行 11.5px 的小字加一颗透明按钮，她说根本找不着。
+ * 现在做成常驻条带：浅绿底、耳机图标、右边一颗实心按钮。
+ * 状态还是原来那四个（没开 / ta 邀她 / 她邀 ta / 在一起听），只是看起来明显了。
+ */
+.music-together-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 12px 6px;
+  padding: 6px 7px 6px 10px;
+  border-radius: 11px;
+  background: var(--accent-soft);
+  border: 1px solid rgba(93, 174, 142, .2);
+}
+.music-together-bar[hidden] { display: none; }
+.music-together-mark {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: rgba(93, 174, 142, .16);
+  color: var(--primary-deep);
+}
+.music-together-mark svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.music-together-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--ink-soft);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.music-together-text.is-live { color: var(--primary-deep); }
+.music-together-main {
+  flex: none;
+  border: 1px solid transparent;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: var(--primary);
+  color: #fff;
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+  transition: background .15s ease, color .15s ease, border-color .15s ease;
+}
+.music-together-main:hover { background: var(--primary-deep); }
+/* 「不听了」不是主推动作：同一条带里降成描边款，但照样一按就散 */
+.music-together-main.is-away { background: transparent; border-color: rgba(93, 174, 142, .34); color: var(--ink-soft); }
+.music-together-main.is-away:hover { background: rgba(93, 174, 142, .12); color: var(--primary-deep); }
+.music-together-main:disabled { opacity: .55; cursor: default; background: transparent; border-color: var(--line); color: var(--ink-soft); }
+.music-together-ghost {
+  flex: none;
+  border: 0;
+  padding: 5px 9px;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ink-soft);
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+  transition: background .15s ease, color .15s ease;
+}
+.music-together-ghost:hover { background: rgba(255, 255, 255, .72); color: var(--ink); }
 #music-invite:disabled { opacity: .55; cursor: default; }
 /*
  * 发邀请前选歌单（2026-12-03）。
