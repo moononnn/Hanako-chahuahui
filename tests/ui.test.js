@@ -3001,3 +3001,19 @@ test("邀请卡的两个毛病：心穿模、没封面一个白框（2026-12-03�
   // 卡片底色用纸色，别跟系统条和自己的气泡撞脸
   assert.match(panelCss, /\.music-invite-card\.is-mine \{[\s\S]{0,120}background: var\(--paper\)/);
 });
+
+test("自己发出的邀请能撤回：不许一直卡在「邀请已发出」（2026-12-03）", () => {
+  // 她的原话：还是邀请已发出的状态，你后台关一下。ta 一直不回，她既撤不掉也重发不了。
+  assert.match(panel, /decline\.textContent = mineSent \? "撤回" : "算了"/, "副按钮在她发邀请时要变成撤回");
+  assert.match(panel, /decline\.hidden = !theirs && !mineSent/);
+  assert.match(
+    panel,
+    /if \(mine\?\.by !== "partner" && mine\?\.state === "invited"\) return void cancelListenInvite\(\)/,
+    "副按钮要分得清「算了」和「撤回」",
+  );
+  assert.match(panel, /async function cancelListenInvite\(\)/);
+  assert.match(panel, /action: "end"/, "撤回走后端已有的 end，不自己编状态");
+  assert.match(app, /if \(action === "end"\) \{[\s\S]{0,160}together: null/, "后端 end 真的清场");
+  // 整场没了就别再挂「等 ta 回话」，那是没影的事
+  assert.match(panel, /if \(!together\) return "这一场已经结束了"/);
+});
