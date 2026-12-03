@@ -2658,10 +2658,61 @@
       const byId = new Map(list.tracks.map((one) => [one.id, one]));
       const rows = ids.map((id) => byId.get(id)).filter(Boolean);
       if (!rows.length) return null;
-      // 本地先换上，免得等一个往返才看到变化。
+      /*
+       * 丝滑的关键（2026-12-03）：整行重画之后会“瞬跳”，
+       * 所以先量一遍、改顺序、再画，然后让每行从旧位置滑到新位置（FLIP）。
+       */
+      const before = snapshotRowRects();
       list.tracks = rows;
       paintMusicTracks();
+      flipRows(before);
       return ids;
+    }
+
+    /** 量一下当前每行在屏幕上的位置（按 trackId 存）。 */
+    function snapshotRowRects() {
+      const map = new Map();
+      for (const row of el.musicTracks.querySelectorAll(".music-row")) {
+        map.set(row.dataset.trackId, row.getBoundingClientRect());
+      }
+      return map;
+    }
+
+    /**
+     * 让重画后的行从旧位置滑到新位置。
+     *
+     * 先给每行一个反向位移、禁掉过渡，下一帧再放开过渡回到零，
+     * 视觉上就是“从原位荡过去”。系统设了减少动态就跳过。
+     */
+    function flipRows(before) {
+      if (!before || !before.size) return;
+      if (window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches) return;
+      const rows = [...el.musicTracks.querySelectorAll(".music-row")];
+      const moved = [];
+      for (const row of rows) {
+        const old = before.get(row.dataset.trackId);
+        if (!old) continue;
+        const now = row.getBoundingClientRect();
+        const dy = old.top - now.top;
+        if (Math.abs(dy) < 1) continue;
+        row.style.transition = "none";
+        row.style.transform = `translateY(${dy}px)`;
+        moved.push(row);
+      }
+      if (!moved.length) return;
+      requestAnimationFrame(() => {
+        for (const row of moved) {
+          row.style.transition = "transform .24s cubic-bezier(.22, .61, .36, 1)";
+          row.style.transform = "";
+        }
+        // 跑完就把内联样式摘掉，不留给以后的拖动。
+        window.setTimeout(() => {
+          for (const row of moved) {
+            row.style.transition = "";
+            row.style.transform = "";
+          }
+        }, 320);
+      });
     }
 
     async function saveTrackOrder(listId, trackIds) {

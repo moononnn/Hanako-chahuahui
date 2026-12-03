@@ -75,6 +75,21 @@ test("面板真的挂了拖动，也存了顺序", () => {
   assert.match(css, /\.music-row\.is-drop-before/);
 });
 
+test("拖完是滑过去的，不是瞬跳（2026-12-03）", () => {
+  const panel = fs.readFileSync(new URL("../ui/panel.html", import.meta.url), "utf8");
+  // 先量、再改、再画，最后让行从旧位置滑到新位置
+  assert.match(panel, /const before = snapshotRowRects\(\);/);
+  assert.match(panel, /list\.tracks = rows;\s*\n\s*paintMusicTracks\(\);\s*\n\s*flipRows\(before\);/);
+  assert.match(panel, /function snapshotRowRects\(\)/);
+  assert.match(panel, /function flipRows\(before\)/);
+  // 反向位移 + 下一帧放开过渡，跑完把内联样式摘干净
+  assert.match(panel, /row\.style\.transform = `translateY\(\$\{dy\}px\)`;/);
+  assert.match(panel, /cubic-bezier\(\.22, \.61, \.36, 1\)/);
+  assert.match(panel, /row\.style\.transform = "";/);
+  // 系统说减少动态就不演
+  assert.match(panel, /prefers-reduced-motion: reduce["\s\S]{0,40}matches/);
+});
+
 test("搜索结果那颗三角画完就在，不用等下一次播放上报", () => {
   const panel = fs.readFileSync(new URL("../ui/panel.html", import.meta.url), "utf8");
   assert.match(panel, /play\.textContent = "▶";/);
