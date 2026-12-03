@@ -12323,11 +12323,30 @@ export function apply(ctx) {
       // 歌单是按人分的：agentId 空串是她的，有值是那位伙伴自己的。
       // 一起听不合并歌单——伙伴加入时按**她的**列表从头放，这是她定的规矩。
 
-      app.get("/music/lists", (c) => {
+      app.get("/music/lists", async (c) => {
         const lists = musicLists.all();
-        // 切到某位伙伴时顺手在后台把 ta 那份歌单弄出来。不 await：
-        // 逐首核对要几十秒，不能让她为了看个歌单卡在这儿。
-        const who = String(c.req.query("agentId") ?? "").trim();
+        /*
+         * 切到某位伙伴时顺手在后台把 ta 那份歌单弄出来。不 await：
+         * 逐首核对要几十秒，不能让她为了看个歌单卡在这儿。
+         *
+         * 2026-12-03：前端不一定带得到 agentId。她点开听歌面板时 current 可能还是空，
+         * 于是这条链一次都没被触发过，ta 的歌单自然一直是 0 首。
+         * 没传的时候退一步，取最近有动静的那位。
+         */
+        let who = String(c.req.query("agentId") ?? "").trim();
+        let whoFrom = who ? "query" : "";
+        if (!who) {
+          try {
+            const dir = path.join(ctx.dataDir, "v2", "threads");
+            const rows = fs.readdirSync(dir)
+              .filter((name) => name.endsWith(".json"))
+              .map((name) => ({ id: name.slice(0, -".json".length), at: fs.statSync(path.join(dir, name)).mtimeMs }))
+              .sort((a, b) => b.at - a.at);
+            who = rows[0]?.id ?? "";
+            whoFrom = "latest-thread";
+          } catch { who = ""; }
+        }
+        diagnostics({ event: "music.lists.who", who, from: whoFrom });
         if (who) kickMusicTaste(who);
         // 留一行账：前端说「加了但看不见」的时候，先分清楚是没读到还是没画出来。
         diagnostics({
