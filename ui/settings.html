@@ -499,6 +499,7 @@
       <div class="section-head">
         <div><h2>模型</h2><p>聊天、识图、听音、念语音，用的哪几个模型都在这一页。给某位伙伴单独挑了聊天模型就用挑的；没挑的，跟 ta 自己在 Hana 里配的。</p></div>
       </div>
+      <h3 class="model-group-title">对话</h3>
       <article class="setting-card">
         <div class="card-title"><div><h3>默认模型</h3><p>茶话会自己的兜底：某位伙伴没在这里单独设、也没读到 ta 在 Hana 里的模型时，才轮到这一条。</p></div></div>
         <div class="detail-field" id="global-model-host"></div>
@@ -514,6 +515,7 @@
         <div class="detail-field" id="global-recognition-model-host"></div>
         <small class="detail-field-note" id="global-recognition-model-note"></small>
       </article>
+      <h3 class="model-group-title">看图与听音</h3>
       <article class="setting-card">
         <div class="card-title"><div><h3>全局辅助识图</h3><p>全局只这一份。聊天模型自己看得懂图片的照旧用它自己的，不受这里影响；看不懂图的那几位、还有生成之后审图那一张，用的都是这一份。测试过通才算配置可用；没配或没测过，图还是照收，只是这回看不清，她会补一句交代。</p></div></div>
         <div class="detail-field" id="global-vision-host"></div>
@@ -538,6 +540,7 @@
           <small id="voice-model-test-note" class="detail-field-note"></small>
         </div>
       </article>
+      <h3 class="model-group-title">账号</h3>
       <article class="setting-card">
         <div class="card-title"><div><h3>网易云</h3><p>搜歌、封面、歌词不用登录。要尝试播放完整版，可以填网易云网页登录凭据：只填 MUSIC_U 的值、粘贴整条 Cookie，或直接粘贴播放器配置里以 NETEASE_COOKIE= 开头的那一行。验证成功只表示网易云识别了账号，能不能播整首还要看实际音源。凭据不回传页面，想清除就点「不要了」。</p></div></div>
         <div class="detail-field" id="music-cookie-host"></div>
@@ -546,6 +549,18 @@
           <button class="soft-button" id="music-cookie-clear" type="button">不要了</button>
         </div>
         <small class="detail-field-note" id="music-cookie-note"></small>
+      </article>
+      <article class="setting-card" id="video-login-card">
+        <div class="card-title"><div><h3>B站</h3><p>扫码后在 B 站确认登录。登录凭据加密保存在本机，下次打开不用重扫；只有 B 站明确判定过期才清除，网络暂时不可用不会清掉凭据。不评论、不点赞、不投币。分享设置和每日上限在「主动联系」那一页。</p></div></div>
+        <div class="detail-field">
+          <div class="detail-actions" id="video-login-actions">
+            <button class="soft-button" id="video-qrcode-refresh" type="button" hidden>刷新二维码</button>
+            <button class="primary-button" id="video-login-button" type="button">扫码登录B站</button>
+          </div>
+          <img id="video-qrcode" alt="B站登录二维码，请使用B站客户端扫码" hidden>
+          <small class="detail-field-note" id="video-login-status" role="status" aria-live="polite">正在读取B站登录状态…</small>
+          <small class="detail-field-note" id="video-qrcode-countdown" aria-live="off" hidden></small>
+        </div>
       </article>
     </section>
 
@@ -693,16 +708,7 @@
         <div class="detail-actions">
           <button class="primary-button" id="video-share-save" type="button" disabled>保存B站分享设置</button>
         </div>
-        <div class="detail-field">
-          <small class="detail-field-note" id="video-login-note">扫码后在B站确认登录。登录凭据加密保存在本机，下次打开不用重扫；只有B站明确判定过期才清除，网络暂时不可用不会清掉凭据。不评论、不点赞、不投币。</small>
-          <div class="detail-actions" id="video-login-actions">
-            <button class="soft-button" id="video-qrcode-refresh" type="button" hidden>刷新二维码</button>
-            <button class="primary-button" id="video-login-button" type="button">扫码登录B站</button>
-          </div>
-          <img id="video-qrcode" alt="B站登录二维码，请使用B站客户端扫码" hidden>
-          <small class="detail-field-note" id="video-login-status" role="status" aria-live="polite">正在读取B站登录状态…</small>
-          <small class="detail-field-note" id="video-qrcode-countdown" aria-live="off" hidden></small>
-        </div>
+        <small class="detail-field-note">要扫码登录 B 站，在「模型与搜索」那一页的「账号」里。</small>
       </article>
     </section>
 

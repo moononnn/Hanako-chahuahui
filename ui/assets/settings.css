@@ -252,6 +252,16 @@ textarea { min-height: 104px; resize: vertical; line-height: 1.6; }
 .voice-chip { border: 0; background: var(--mint-soft); color: var(--mint-deep); font-size: 12px; padding: 4px 10px; border-radius: 8px; cursor: pointer; transition: background 160ms ease, color 160ms ease; }
 .voice-chip.on { background: var(--mint); color: #fff; font-weight: 600; }
 @media (hover: hover) and (pointer: fine) { .voice-chip:not(.on):hover { background: #d8ebe2; } }
+/* 模型页分组小标题（2026-12-03）：卡片多到一屏拉不完，靠留白和字重分层，不画框。 */
+.model-group-title {
+  margin: 22px 2px 0;
+  color: var(--mint-deep);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: .02em;
+}
+.model-group-title:first-of-type { margin-top: 6px; }
+
 /* 音色格子里的小喇叭：只试听、不改设置；名字归名字，声音归声音，两件事分开才敢慢慢挑 */
 /* 2026-12-03：名字和试听当成一整块。
    以前 chip 自带 1px 透明边框、play 又用 border 描边，两块一拼就露出一条底色，

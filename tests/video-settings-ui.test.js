@@ -56,14 +56,20 @@ test("客户端内联脚本语法与所有固定DOM监听目标", () => {
 });
 
 test("保留全局六档，扫码区替代凭据输入且状态独占一行", () => {
-  const panel = html.slice(html.indexOf('<section id="panel-proactive"'), html.indexOf('<section id="panel-partners"'));
+  const sharePanel = html.slice(html.indexOf('<section id="panel-proactive"'), html.indexOf('<section id="panel-partners"'));
+  // 2026-12-03：扫码登录搬到「模型与搜索」的「账号」组里了（跟网易云放一起），
+  // 分享设置留在「主动联系」，两边各管一件。
+  const loginCard = html.slice(html.indexOf('id="video-login-card"'), html.indexOf('<section id="panel-usage"'));
   const choices = vm.runInNewContext(client.match(/const VIDEO_SHARE_CHOICES = (\[.*\]);/)[1]);
   assert.deepEqual(plain(choices), [[0, "暂停"], [1, "很少"], [2, "少一些"], [3, "差不多"], [4, "多一些"], [5, "很多"]]);
-  assert.doesNotMatch(panel, /SESSDATA|type="password"|type="number"|type="range"|退出登录/);
-  assert.match(panel, /扫码登录B站/); assert.match(panel, /刷新二维码/);
-  assert.match(panel, /加密保存在本机/); assert.match(panel, /下次打开不用重扫/); assert.match(panel, /只有B站明确判定过期才清除/); assert.match(panel, /不评论、不点赞、不投币/);
-  assert.match(panel, /<\/div>\s*<img[^>]+id="video-qrcode"[^>]+hidden>\s*<small[^>]+id="video-login-status"/);
-  assert.match(panel, /id="video-qrcode-countdown" aria-live="off" hidden><\/small>/);
+  assert.doesNotMatch(sharePanel, /SESSDATA|type="password"|type="number"|type="range"|退出登录/);
+  assert.doesNotMatch(loginCard, /SESSDATA|type="password"|type="number"|type="range"|退出登录/);
+  assert.match(loginCard, /扫码登录B站/); assert.match(loginCard, /刷新二维码/);
+  assert.match(loginCard, /加密保存在本机/); assert.match(loginCard, /下次打开不用重扫/); assert.match(loginCard, /只有 B 站明确判定过期才清除/); assert.match(loginCard, /不评论、不点赞、不投币/);
+  assert.match(loginCard, /<\/div>\s*<img[^>]+id="video-qrcode"[^>]+hidden>\s*<small[^>]+id="video-login-status"/);
+  assert.match(loginCard, /id="video-qrcode-countdown" aria-live="off" hidden><\/small>/);
+  assert.ok(!sharePanel.includes('id="video-login-button"'), "分享页不再留扫码按钮");
+  assert.match(sharePanel, /要扫码登录 B 站，在「模型与搜索」那一页的「账号」里/, "分享页要指路");
   assert.match(html, /#video-login-actions \{[^}]*flex-wrap: nowrap;/);
   assert.doesNotMatch(loginCode, /localStorage|sessionStorage|console\.|innerHTML|video\/login|sessdata/i);
 });
