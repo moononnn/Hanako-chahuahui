@@ -2949,3 +2949,9 @@ test("搜索不闪、提示不被面板盖（2026-12-03）", () => {
   // 输入框那一层要压过听歌面板（z-index 6），不然从它顶上冒出来的提示会被盖
   assert.match(panelCss, /\.composer \{[\s\S]{0,400}z-index: 7;/, "composer 要高于听歌面板");
 });
+
+test("回到底部按钮不许浮在听歌面板上（2026-12-03）", () => {
+  // 实机截图：它挡住搜索结果里的一行「加入歌单」。
+  // 根因是我为了让提示不被面板盖住，把输入框整层提到 z-index 7，它跟着上去了。
+  assert.match(panelCss, /body:has\(#music-stage:not\(\[hidden\]\)\) #jump-bottom \{ display: none !important; \}/);
+});

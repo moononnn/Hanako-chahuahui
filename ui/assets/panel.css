@@ -627,6 +627,11 @@ body.slot-embedded .slot-band-title {
   transition: transform .15s ease, color .15s ease, background .15s ease, border-color .15s ease, box-shadow .15s ease;
 }
 .jump-bottom:hover { transform: translateY(-1px); background: var(--jump-hover-bg, var(--accent-soft)); box-shadow: 0 6px 16px rgba(74, 70, 64, .18); }
+/* 听歌面板开着的时候先收起来（2026-12-03）。
+   它挂在输入框那一层，而上一步为了让「已加入歌单」那句提示不被盖住，
+   把输入框整层提到了面板之上——连它一起上去了，结果浮在搜索结果上挡着行。
+   面板开着时聊天流本来就被盖住，按它也没意义。 */
+body:has(#music-stage:not([hidden])) #jump-bottom { display: none !important; }
 .jump-bottom:active { transform: scale(.94); }
 .jump-bottom svg { display: block; width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .jump-bottom[hidden] { display: none; }
