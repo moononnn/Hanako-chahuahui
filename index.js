@@ -81,6 +81,7 @@ import { recordUsageCall } from "./lib/usage-book.js";
 import { registerPersonalityTool } from "./lib/personality-tool.js";
 import { registerListenTogetherTool } from "./lib/listen-together-tool.js";
 import { TOGETHER_TOOL, TOGETHER_TOOL_NAME, createTogetherChatTool } from "./lib/listen-together-chat.js";
+import { judgeTrack } from "./lib/music-judge.js";
 import { createFocusCompanion, focusReminderSpec, focusChatText } from "./lib/focus-companion.js";
 import { createMobileAccess } from "./lib/mobile-access.js";
 import { createInterruptibleComposer, hasNewerUserMessage, isSpeechMessage } from "./lib/turn-window.js";
@@ -845,6 +846,25 @@ export function apply(ctx) {
     return list.tracks.find((one) => one.id === together.trackId) ?? null;
   }
 
+  /**
+   * 一首歌的「像不像那种俗气改编」（2026-12-03）。
+   *
+   * 她原话：听到广场舞、DJ 版这种，看名字或听个开头就切了。
+   * 判据在 lib/music-judge.js，写死的常量，不交给模型即兴——不然今天讨厌 DJ、
+   * 明天又爱听，那种飘移最出戏。这里只把线索递过去，骂不骂、切不切归它自己。
+   */
+  function dirtHint(track) {
+    if (!track) return "";
+    let judged = null;
+    try { judged = judgeTrack(track); } catch { judged = null; }
+    if (!judged || judged.verdict === "clean") return "";
+    const what = judged.hits.join("、");
+    if (judged.verdict === "dirty") {
+      return `这首看名字（${what}）就是一眼你听不下去的那种，不用硬着头皮夸。真不想听就直说，别装着爱听。`;
+    }
+    return `名字里有点可疑的味道（${what}），真听了不对再说。`;
+  }
+
   function musicContextText(agentId, partnerName = "") {
     const playback = musicPlayback.get();
     const together = playback.together && playback.together.agentId === agentId ? playback.together : null;
@@ -868,7 +888,11 @@ export function apply(ctx) {
      * 所以「DJ 版」「慢摇」「remix」这些能看出来的东西就藏在别名和标题里。
      * 只把这个事实交给它，不爱听判断是它自己的事。
      */
-    const line = [base, track.alias ? `这首歌的别名写着「${track.alias}」。` : ""].join("");
+    const line = [
+      base,
+      track.alias ? `这首歌的别名写着「${track.alias}」。` : "",
+      dirtHint(track),
+    ].join("");
 
     if (state === "invited" && together.by === "partner") {
       return [
