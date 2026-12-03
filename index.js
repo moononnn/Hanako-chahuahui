@@ -80,6 +80,7 @@ import { collectUsage } from "./lib/usage-stats.js";
 import { recordUsageCall } from "./lib/usage-book.js";
 import { registerPersonalityTool } from "./lib/personality-tool.js";
 import { registerListenTogetherTool } from "./lib/listen-together-tool.js";
+import { TOGETHER_TOOL, TOGETHER_TOOL_NAME, createTogetherChatTool } from "./lib/listen-together-chat.js";
 import { createFocusCompanion, focusReminderSpec, focusChatText } from "./lib/focus-companion.js";
 import { createMobileAccess } from "./lib/mobile-access.js";
 import { createInterruptibleComposer, hasNewerUserMessage, isSpeechMessage } from "./lib/turn-window.js";
@@ -1011,36 +1012,42 @@ export function apply(ctx) {
     return { badge, unread, lastMessage, hasHistory };
   }
 
+  /**
+   * ta 主动邀她：进聊天流，不能只在面板里亮一块牌——她可能根本没开面板。
+   *
+   * 宿主工具和聊天内工具都是这一份（2026-12-03）。
+   */
+  async function sendTogetherInvite({ agentId, listId, listName, track, note }) {
+    const title = String(track?.title ?? "").trim();
+    const line = String(note ?? "").trim() || `来听这个，《${title}》，我歌单里的。`;
+    store.appendMessage(agentId, {
+      role: "assistant",
+      kind: "music-invite",
+      text: line.slice(0, 200),
+      proactive: true,
+      musicInvite: {
+        listId: String(listId ?? ""),
+        listName: String(listName ?? "").slice(0, 24),
+        track: {
+          id: String(track?.id ?? ""),
+          title: title.slice(0, 120),
+          artists: String(track?.artists ?? "").slice(0, 120),
+          cover: String(track?.cover ?? ""),
+          durationMs: Number(track?.durationMs) || 0,
+        },
+      },
+    });
+    diagnostics({ event: "music.together.invite.sent", agentId, trackId: String(track?.id ?? "") });
+    return true;
+  }
+
   try { registerPersonalityTool(ctx, { store, listPartners }); }  catch { ctx.logger?.error?.("[chahuahui] 性格档案工具注册失败，其余功能继续装载"); }
-  // 一起听的口：她点了邀请，ta 靠这个答 accept / decline；ta 也能用 invite 反过来邀她。
+  // 一起听的口（宿主那份）：她点了邀请，ta 靠这个答 accept / decline；ta 也能用 invite 反过来邀她。
   try {
     registerListenTogetherTool(ctx, {
       playback: musicPlayback,
       musicLists,
-      // ta 主动邀她：进聊天流，不能只在面板里亮一块牌——她可能根本没开面板。
-      sendInvite: async ({ agentId, listId, listName, track, note }) => {
-        const title = String(track?.title ?? "").trim();
-        const line = String(note ?? "").trim() || `来听这个，《${title}》，我歌单里的。`;
-        store.appendMessage(agentId, {
-          role: "assistant",
-          kind: "music-invite",
-          text: line.slice(0, 200),
-          proactive: true,
-          musicInvite: {
-            listId: String(listId ?? ""),
-            listName: String(listName ?? "").slice(0, 24),
-            track: {
-              id: String(track?.id ?? ""),
-              title: title.slice(0, 120),
-              artists: String(track?.artists ?? "").slice(0, 120),
-              cover: String(track?.cover ?? ""),
-              durationMs: Number(track?.durationMs) || 0,
-            },
-          },
-        });
-        diagnostics({ event: "music.together.invite.sent", agentId, trackId: String(track?.id ?? "") });
-        return true;
-      },
+      sendInvite: sendTogetherInvite,
     });
   } catch { ctx.logger?.error?.("[chahuahui] 一起听工具注册失败，其余功能继续装载"); }
   // 凭据仅供B站内部请求，公开状态不带凭据，且不进入设置、诊断或模型上下文。
@@ -9885,11 +9892,39 @@ export function apply(ctx) {
     const collectedShelf = partnerAttachmentMetas(agentId).filter((meta) => isCollectedSticker(meta));
     const findImageTool = (imageShelf.length || collectedShelf.length) ? createFindImageTool({ messages: threadForTools, agentId }) : null;
     if (findImageTool) chatTools.push(IMAGE_TOOL);
+    /**
+     * 一起听（2026-12-03）。
+     *
+     * 这里才是真入口：伙伴说话走的是 App 自己的模型调用，只看得见 chatTools。
+     * 以前这件事只注册在宿主那边，它压根拿不到，于是只能嘴上应一句「我跟着听」。
+     *
+     * 什么时候给：她那边有一道待回的邀请（该 accept/decline），
+     * 或者两人已经在一起听（可能想退）。其余时候不给，免得它天天掏这个工具去邀人。
+     */
+    const togetherNow = musicPlayback.get()?.together ?? null;
+    const togetherMine = togetherNow && togetherNow.agentId === agentId ? togetherNow : null;
+    const togetherPending = Boolean(togetherMine && togetherMine.by === "user" && togetherMine.state === "invited");
+    const togetherJoined = Boolean(togetherMine && togetherMine.state === "joined");
+    // 平白无故不给：只有她这轮真在聊歌的时候才把 invite 摆出来，不然它每句都想邀人去听歌。
+    const wantsListening = /听|歌|音乐|耳机|耳机|歌单|单曲|唱片/u.test(String(latestUser?.text ?? ""));
+    const offerTogetherTool = togetherPending || togetherJoined || (wantsListening && !togetherMine);
+    if (offerTogetherTool) chatTools.push(TOGETHER_TOOL);
     const runChatTool = chatTools.length
       ? async (payload) => {
         if (payload?.name === HISTORY_LOOKUP_TOOL_NAME && historyLookup) {
           const result = await historyLookup.lookup(payload.arguments?.query, { excludeIds: historyWindowIds, before: latestUser?.at });
           return { text: result.text, isError: false };
+        }
+        if (payload?.name === TOGETHER_TOOL_NAME) {
+          const result = await createTogetherChatTool({ playback: musicPlayback, musicLists, sendInvite: sendTogetherInvite, agentId })(payload);
+          // 日志留痕：她那边到底有没有真调到、调的是哪个动作（以前只能靠聊天记录猜）。
+          diagnostics({
+            event: "music.together.tool.call",
+            agentId,
+            action: String(payload?.arguments?.action ?? ""),
+            ok: result.isError !== true,
+          });
+          return result;
         }
         if (payload?.name === READ_VIDEO_TOOL_NAME) return readVideoTool(payload);
         if (payload?.name === IMAGE_TOOL_NAME && findImageTool) return findImageTool(payload);

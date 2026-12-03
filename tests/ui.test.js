@@ -2704,6 +2704,8 @@ test("复制要真的进剪贴板：先走宿主那条，一层不行就往下�
 
 test("一起听两头都能开：谁发起听谁的，谁都能退（2026-12-02）", () => {
   const tool = fs.readFileSync(new URL("../lib/listen-together-tool.js", import.meta.url), "utf8");
+  // 2026-12-03 把动作规则抽到核心，两个入口（宿主 / 聊天内）共用一份。
+  const togetherCore = fs.readFileSync(new URL("../lib/listen-together-core.js", import.meta.url), "utf8");
   // 她定的规矩：随时切、随时退；歌单归属看谁发起。
   // 前端：主按钮按状态分三路（退 / 接 / 发邀请），拒的那一下有独立按钮。
   assert.match(panel, /async function onMusicInviteClick\(\)/);
@@ -2726,7 +2728,7 @@ test("一起听两头都能开：谁发起听谁的，谁都能退（2026-12-02�
   // 后端：记住是谁发起的、听哪份歌单；接受时拿它建队列
   assert.match(app, /const queue = list \? musicQueue\.fromList\(list, current\.together\.trackId\) : null/);
   assert.match(app, /by: "user"/);
-  assert.match(tool, /by: "partner"/, "工具发起的那一场要标出是谁开的");
+  assert.match(togetherCore, /by: "partner"/, "工具发起的那一场要标出是谁开的");
   assert.match(app, /kind: "music-invite"/, "邀请要落进消息流，不能只在面板上亮牌");
   assert.match(app, /registerListenTogetherTool\(\{?\s*[\s\S]{0,120}musicLists/, "工具要拿到歌单仓库才能挑歌");
 
@@ -3016,4 +3018,13 @@ test("自己发出的邀请能撤回：不许一直卡在「邀请已发出」�
   assert.match(app, /if \(action === "end"\) \{[\s\S]{0,160}together: null/, "后端 end 真的清场");
   // 整场没了就别再挂「等 ta 回话」，那是没影的事
   assert.match(panel, /if \(!together\) return "这一场已经结束了"/);
+
+  // 真入口在聊天里：伙伴说话走的是 App 自己的模型调用，只看得见 chatTools
+  assert.match(app, /chatTools\.push\(TOGETHER_TOOL\)/, "聊天内得真的有这件工具，不然它只能嘴上应");
+  assert.match(app, /if \(payload\?\.name === TOGETHER_TOOL_NAME\)/);
+  assert.match(app, /createTogetherChatTool\(\{ playback: musicPlayback, musicLists, sendInvite: sendTogetherInvite, agentId \}\)/);
+  // 两个入口共一份规则，不各写一遭
+  const togetherCoreSrc = fs.readFileSync(new URL("../lib/listen-together-core.js", import.meta.url), "utf8");
+  assert.match(togetherCoreSrc, /export async function performTogetherAction\(/);
+  assert.match(fs.readFileSync(new URL("../lib/listen-together-tool.js", import.meta.url), "utf8"), /performTogetherAction\(/, "宿主那层壳也得走核心");
 });
