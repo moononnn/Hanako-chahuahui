@@ -1947,6 +1947,8 @@
 
     function setMusicPane(pane) {
       const wanted = pane === "search" || pane === "queue" ? pane : "list";
+      // 先记住原来在哪页：同一个页里重新搜一次不该把专注态撤掉（2026-12-03）
+      const current = !el.musicPaneList.hidden ? "list" : !el.musicPaneSearch.hidden ? "search" : "queue";
       el.musicPaneList.hidden = wanted !== "list";
       el.musicPaneSearch.hidden = wanted !== "search";
       el.musicPaneQueue.hidden = wanted !== "queue";
@@ -1956,8 +1958,9 @@
       if (wanted === "queue") paintMusicQueue();
       // 切回歌单就把滚动重新接一遍：那一页刚才是 display:none，量不出来（2026-12-02）
       if (wanted === "list") armMarquees(el.musicTracks);
-      // 换了页就把紧凑态还原：新那一页还没滚，收起状态不该带过来
-      el.musicStage.classList.remove("compact");
+      // 真的换了页才还原：新那一页还没滚，收起状态不该带过来。
+      // 同一页（比如搜着搜着又换个词）就别动，不然每搜一次都被抽回去看到控制面板（2026-12-03）。
+      if (current !== wanted) el.musicStage.classList.remove("compact");
     }
 
     /** 大面板上头的播放区：跟窄条同一份状态，只是画得更大。 */
