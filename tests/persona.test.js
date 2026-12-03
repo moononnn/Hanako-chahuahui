@@ -135,7 +135,9 @@ test("用量盘点：没写的算空、读不到算读不到，不当成超了",
   assert.equal(empty.status, "empty");
   assert.equal(empty.dropped, 0);
   // AGENTS.md 压根不存在时方言读不到，但其余照样盘得出来
-  assert.equal(usage.files.length, 8);
+  // 2026-12-03：经验不进聊天提示词，盘点也不列了，所以是 7 份（6 个文件 + 方言块）。
+  assert.equal(usage.files.length, 7);
+  assert.ok(!usage.files.some((row) => row.key === "experience"), "经验不该出现在聊天口径的盘点里");
   assert.equal(usage.files.filter((row) => row.status === "trimmed").length, 0);
 });
 
@@ -189,4 +191,19 @@ test("用量盘点：编号不合法直接空盘，不去拼路径", async () =>
   const usage = await readPersonaUsage(fakeCtx({ "identity.md": "x" }), { agentsRoot: "/agents", agentId: "../etc" });
   assert.deepEqual(usage.files, []);
   assert.equal(usage.trimmedCount, 0);
+});
+
+test("盘点报的是真进提示词的量：钉选记忆要走聊天透镜，经验不列（2026-12-03）", async () => {
+  // 实机：面板上钉选记忆写着 17405 字超限 14905，经验写着 145366 字超限 144166，
+  // 看着像两处都爆了。其实钉选记忆进聊天前会先滤掉操作规程，经验压根不进聊天。
+  const line = "阿澈要求所有助手先判断需求合理性，不要直接执行，宁可先停下来讨论。";
+  const work = "插件开发前置纪律：启动任何插件任务前先读 SKILL.md 和 references/09-common-pitfalls.md。";
+  const ctx = fakeCtx({
+    "pinned.md": [line, work, line, line].join("\n"),
+    "experience.md": "插件调试排查".repeat(2000),
+  });
+  const usage = await readPersonaUsage(ctx, { agentsRoot: "/agents", agentId: "hanako" });
+  const pinned = usage.files.find((row) => row.key === "pinned");
+  assert.ok(pinned, "钉选记忆还在盘点里");
+  assert.ok(!usage.files.some((row) => row.key === "experience"), "经验不进聊天，就不占盘点的位置");
 });
