@@ -1791,14 +1791,16 @@ button.send:disabled { opacity: .45; cursor: default; transform: none; }
 /*
  * 专注浏览（2026-12-02，她要的那一下“滚轮往下就自动缩放”）。
  *
- * 列表往下滚超过一截，上面那几块常驻的（封面、进度、控制键、音源切换）
+ * 列表往下滚超过一截，上面那几块常驻的（封面、进度、控制键）
  * 就把高度收到零，把空间让给列表；滚回顶部再放回来。
- * 中间留一段回差：进 48、出 12，不然在临界点上会一直抽。
+ *
+ * 2026-12-03：网易云/B 站那条音源切换不在这份名单里了。
+ * 它在搜索页，收到零之后搜索框底下就剩一条绿线（选中态的下划线），
+ * 看着像界面坏了；切音源本来就是搜索页最常用的东西，不该藏。
  */
 .music-stage-player,
 .music-stage-progress,
-.music-stage-ctrls,
-.music-source {
+.music-stage-ctrls {
   overflow: hidden;
   transition: max-height .32s cubic-bezier(.22, .61, .36, 1), opacity .18s ease, padding .32s cubic-bezier(.22, .61, .36, 1);
 }
@@ -1807,12 +1809,10 @@ button.send:disabled { opacity: .45; cursor: default; transform: none; }
 .music-stage-player { max-height: 84px; }
 .music-stage-progress { max-height: 36px; }
 .music-stage-ctrls { max-height: 60px; }
-.music-source { max-height: 40px; }
 .music-stage-titlebar { transition: padding .28s ease; }
 .music-stage.compact .music-stage-player,
 .music-stage.compact .music-stage-progress,
-.music-stage.compact .music-stage-ctrls,
-.music-stage.compact .music-source {
+.music-stage.compact .music-stage-ctrls {
   max-height: 0;
   opacity: 0;
   padding-top: 0;
@@ -1825,8 +1825,7 @@ button.send:disabled { opacity: .45; cursor: default; transform: none; }
 @media (prefers-reduced-motion: reduce) {
   .music-stage-player,
   .music-stage-progress,
-  .music-stage-ctrls,
-  .music-source { transition: none; }
+  .music-stage-ctrls { transition: none; }
 }
 
 /*

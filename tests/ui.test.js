@@ -2864,6 +2864,9 @@ test("专注浏览：列表往下滚就收起上面那几块，滚回顶部再�
   assert.match(panel, /el\.musicStage\.classList\.remove\("compact"\)/);
 
   assert.match(panelCss, /\.music-stage\.compact \.music-stage-player,/, "收起时封面那一块要跟着收");
+  // 2026-12-03：音源切换（网易云/B站）不收 —— 它在搜索页，收成 0 之后只剩一条绿线
+  assert.doesNotMatch(panelCss, /\.music-stage\.compact \.music-source/, "音源切换不许跟着收");
+  assert.doesNotMatch(panelCss, /\.music-source \{ max-height: 40px; \}/, "它也不该有收起用的 max-height");
   assert.match(panelCss, /max-height: 0;/);
   assert.match(panelCss, /cubic-bezier\(\.22, \.61, \.36, 1\)/, "要丝滑过渡，不要匀速");
   // 初始 max-height 要贴着真实高度，给 200 那种会让收起时卡一下才动
