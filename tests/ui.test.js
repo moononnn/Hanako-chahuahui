@@ -3016,6 +3016,17 @@ test("自定义歌单：跟表情包同一套，＋ 就地输入（2026-12-03）
   assert.match(panel, /musicDeleteArmed \? "再点一下就删" : "删掉"/);
 });
 
+test("管理态里能把一首歌复制到另一张歌单（2026-12-03）", () => {
+  // 她要的：把「我喜欢的」里那几首放到新建的那张去。复制，不挪。
+  assert.match(panel, /if \(musicManageMode\) \{[\s\S]{0,260}copy\.textContent = "复制到…"/);
+  assert.match(panel, /chooseListFor\(track, \{ excludeId: list\.id, verb: "复制到" \}\)/);
+  assert.match(panel, /addTrackToList\(target, track, \{ copying: true \}\)/);
+  // 复制到哪张不该把当前这张也列进去
+  assert.match(panel, /const mine = myLists\(\)\.filter\(\(one\) => one\.id !== excludeId\)/);
+  // 切管理态要重画行，不然那颗按钮不会出现
+  assert.match(panel, /el\.musicListManage\.classList\.toggle\("is-on", musicManageMode\);\s*\n\s*paintListTools\(\);\s*\n\s*\/\/[^\n]*\n\s*paintMusicTracks\(\);/);
+});
+
 test("歌单管理要有个「管理」：平常不摆改名删掉（2026-12-03）", () => {
   // 她的原话：应该有个类似管理的按钮，点一下才出来改名、删掉，平时不显示。
   assert.match(panel, /id="music-list-manage" type="button">管理</);
@@ -3051,10 +3062,10 @@ test("el.xxx 必须先登记：漏登记的事件不报错、也不会响", () =
 });
 
 test("加歌时能选目标歌单：只有一张就不扰她", () => {
-  assert.match(panel, /function chooseListFor\(track\)/);
+  assert.match(panel, /function chooseListFor\(track, \{ excludeId = "", verb = "加进" \} = \{\}\)/);
   assert.match(panel, /if \(mine\.length === 1\) return mine\[0\]\.id/);
   assert.match(panel, /await addTrackToList\(target, song\)/);
-  assert.match(panel, /《\$\{track\.title\}》加进哪张？/);
+  assert.match(panel, /《\$\{track\.title\}》\$\{verb\}哪张？/);
 });
 
 test("歌单行还是那排药丸，不加圆图标按钮", () => {

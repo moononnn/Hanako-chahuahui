@@ -2130,7 +2130,7 @@
       paintListTools();
     }
 
-    /** 管理态开关：平常只看到一排歌单，点「管理」才长出改名/删掉。 */
+    /** 管理态开关：平常只看到一排歌单，点「管理」才长出改名/删掉，以及每首歌的「复制到」。 */
     function toggleListManage() {
       musicManageMode = !musicManageMode;
       musicDeleteArmed = false;
@@ -2141,6 +2141,8 @@
       el.musicListManage.textContent = musicManageMode ? "完成" : "管理";
       el.musicListManage.classList.toggle("is-on", musicManageMode);
       paintListTools();
+      // 每首歌那行也要跟着变：管理态才多出「复制到」
+      paintMusicTracks();
     }
 
     /**
@@ -2238,11 +2240,13 @@
     }
 
     /**
-     * 选一张歌单当目标（搜歌加进来时用）。
-     * 只有一张就不扰她，直接加；多张才问。
+     * 选一张歌单当目标。
+     *
+     * 只有一张就不扰她，直接给；多张才问。
+     * copying 为真时排除当前这张（复制到它自己没意义）。
      */
-    function chooseListFor(track) {
-      const mine = myLists();
+    function chooseListFor(track, { excludeId = "", verb = "加进" } = {}) {
+      const mine = myLists().filter((one) => one.id !== excludeId);
       if (!mine.length) return null;
       if (mine.length === 1) return mine[0].id;
       const box = el.musicListSheet;
@@ -2250,7 +2254,7 @@
       box.hidden = false;
       const note = document.createElement("p");
       note.className = "music-sheet-note";
-      note.textContent = `《${track.title}》加进哪张？`;
+      note.textContent = `《${track.title}》${verb}哪张？`;
       box.appendChild(note);
       const row = document.createElement("div");
       row.className = "music-sheet-row";
@@ -2262,7 +2266,8 @@
         pill.onclick = () => {
           box.hidden = true;
           box.innerHTML = "";
-          void addTrackToList(list.id, track);
+          if (verb === "复制到") void addTrackToList(list.id, track, { copying: true });
+          else void addTrackToList(list.id, track);
         };
         row.appendChild(pill);
       }
@@ -2276,11 +2281,15 @@
       return null;
     }
 
-    async function addTrackToList(listId, track) {
+    async function addTrackToList(listId, track, { copying = false } = {}) {
       try {
         const result = await api("POST", `music/lists/${encodeURIComponent(listId)}/tracks`, { track });
         await loadMusicLists();
         const name = musicLists.find((one) => one.id === listId)?.name ?? "歌单";
+        if (copying) {
+          setStatus(result?.added === false ? `「${name}」里已经有「${track.title}」了` : `把「${track.title}」复制到「${name}」了`);
+          return;
+        }
         setStatus(result?.added === false ? `「${track.title}」早就在「${name}」里了` : `把「${track.title}」加进「${name}」了`);
       } catch (error) {
         setStatus(`没加进去：${error.message}`);
@@ -2578,6 +2587,19 @@
         };
 
         act.append(play, del);
+        // 管理态才多一颗「复制到」：把这首抄进另一张歌单（2026-12-03）
+        if (musicManageMode) {
+          const copy = document.createElement("button");
+          copy.type = "button";
+          copy.className = "music-row-btn";
+          copy.textContent = "复制到…";
+          copy.onclick = (event) => {
+            event.stopPropagation();
+            const target = chooseListFor(track, { excludeId: list.id, verb: "复制到" });
+            if (target) void addTrackToList(target, track, { copying: true });
+          };
+          act.append(copy);
+        }
         row.append(main, act);
         el.musicTracks.appendChild(row);
       });
