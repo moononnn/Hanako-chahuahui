@@ -2871,12 +2871,16 @@ body.ob-open { overflow: hidden; }
 }
 .music-tab.on { color: var(--primary-deep, var(--primary)); background: var(--accent-soft); border-color: rgba(93, 174, 142, .3); }
 .music-body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 6px; }
-/* 搜索按钮在跑的时侯淡下去，右右转半圈：不加这个的话，旧结果留着不动，她不知道到底搜没搜 */
-.music-search button.is-busy { opacity: .55; }
-.music-search button.is-busy svg { animation: music-search-spin 1s linear infinite; }
-@keyframes music-search-spin { to { transform: rotate(360deg); } }
+/* 搜索按钮在跑的时侯轻轻呼吸一下：
+   放大镜转圈看着像洗衣机，而且放大镜本来就不是会转的东西。
+   缩放一点 + 忽明忽暗，像是在仔细看；节奏放慢，不抢眼睛。 */
+.music-search button.is-busy svg { animation: music-search-pulse 1.25s ease-in-out infinite; }
+@keyframes music-search-pulse {
+  0%, 100% { transform: scale(1); opacity: .5; }
+  50% { transform: scale(1.14); opacity: 1; }
+}
 @media (prefers-reduced-motion: reduce) {
-  .music-search button.is-busy svg { animation: none; }
+  .music-search button.is-busy svg { animation: none; opacity: .55; }
 }
 
 /* 只写 overflow-y: auto 时，另一个方向的 visible 会被规范算成 auto，
