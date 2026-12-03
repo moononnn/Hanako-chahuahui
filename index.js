@@ -8391,8 +8391,19 @@ export function apply(ctx) {
   }
 
   async function maybeSeedPartnerMusic(agentId, { force = false } = {}) {
-    const partner = (await listPartners()).find((row) => row.id === agentId);
-    if (!partner) return { ok: false, reason: "no-partner" };
+    // 账本文件从来没有过，说明这条链一次都没走到底。先留痕（2026-12-03）。
+    diagnostics({ event: "music.taste.start", agentId });
+    let partner = null;
+    try {
+      partner = (await listPartners()).find((row) => row.id === agentId) ?? null;
+    } catch (error) {
+      diagnostics({ event: "music.taste.partners.failed", agentId, error: describeError(error) });
+      return { ok: false, reason: "partners" };
+    }
+    if (!partner) {
+      diagnostics({ event: "music.taste.no-partner", agentId });
+      return { ok: false, reason: "no-partner" };
+    }
     if (taHasOwnMusicList(agentId)) {
       const ready = musicLists.of(agentId).find((list) => list.tracks.length) ?? null;
       return { ok: true, reason: "ready", listId: ready?.id ?? "" };
@@ -8405,6 +8416,7 @@ export function apply(ctx) {
     musicTasteInFlight.add(agentId);
     // 先记一笔：生成要几十秒，期间再有人来问就是 throttled，不会又开一轮。
     musicTasteBook.save(agentId, { listId: "", tried: 0, found: 0, missed: [] });
+    diagnostics({ event: "music.taste.planning", agentId });
     try {
       const knowing = store.getKnowing(agentId);
       const spec = musicTasteSpec({
@@ -8505,7 +8517,10 @@ export function apply(ctx) {
   function kickMusicTaste(agentId) {
     if (!agentId) return;
     if (taHasOwnMusicList(agentId) || musicTasteInFlight.has(agentId)) return;
-    void maybeSeedPartnerMusic(agentId).catch(() => {});
+    // 以前这里 .catch(() => {})：链断了连个痕都没有，事后根本查不出为什么（2026-12-03）。
+    void maybeSeedPartnerMusic(agentId).catch((error) => {
+      diagnostics({ event: "music.taste.crash", agentId, error: describeError(error) });
+    });
   }
 
   /**
