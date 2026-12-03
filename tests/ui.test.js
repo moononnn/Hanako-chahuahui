@@ -2779,6 +2779,15 @@ test("一起听：入口单独立一条，散场不分谁发起（2026-12-04）"
   assert.match(panelCss, /\.music-together-picker\[hidden\] \{ display: none; \}/, "选完得真的收起来");
   assert.match(app, /我的歌单《\$\{fromList\}》/, "她发起的邀请得写上是哪张歌单");
   assert.match(app, /从《\$\{from\}》里挑的/, "ta 邀她时默认句也得带单名");
+
+  /*
+   * 开机收场（同日第三次）：重载后上一场还挂着，她得先点「不听了」才邀得了下一次。
+   * 一起听本来就是两端同时在才算数，App 起来先清。
+   */
+  const bootAt = app.indexOf("const musicPlayback = createMusicPlayback(ctx.dataDir);");
+  const clearAt = app.indexOf("musicPlayback.set({ together: null })");
+  assert.ok(bootAt > 0 && clearAt > bootAt, "开机得把上一场一起听收掉");
+  assert.ok(clearAt - bootAt < 1200, "就在建完那一行后面清，别埋到别处去");
 });
 
 test("一行装不下的长标题：鼠标停上去才滚，正在放的那条一直滚（2026-12-02）", () => {

@@ -817,6 +817,19 @@ export function apply(ctx) {
   // 歌单（她的 + 每位伙伴的）与播放状态。都落在 app-data 里，跟设置分开。
   const musicLists = createMusicLists(ctx.dataDir);
   const musicPlayback = createMusicPlayback(ctx.dataDir);
+  /*
+   * 开机把上一场一起听收掉（2026-12-04）。
+   *
+   * 来处：她重载 App 改代码，声音断了、ta 那边也重来一遍，可 joined 那条状态还挂在盘上：
+   * 面板上写着「和 ta 一起听」，她得先手动点一下「不听了」才退得出来、才邀得了下一次。
+   *
+   * 一起听本来就是两端同时在才算数：她这边没在放，ta 那边也重开过，这条就名存实亡。
+   * 所以每次 App 起来先清掉，想听就重新邀。清成 null 而不是标 declined，
+   * 是因为 declined 会被卡片说成「ta 这回没来」—— ta 明明来过。
+   */
+  try {
+    if (musicPlayback.get()?.together) musicPlayback.set({ together: null });
+  } catch { /* 读不到就当没有，不挡开机 */ }
   /** 今天每首放了几遍（2026-12-03）：退场门槛靠这本账说话。 */
   const musicPlays = createMusicPlays(ctx.dataDir);
   // 队列（现在要放的顺序）与歌单分开存：歌单是仓库，队列是这一轮。
