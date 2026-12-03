@@ -861,8 +861,14 @@ export function apply(ctx) {
     }
 
     // 「一起听」那半句自己拼，不让 playbackLine 代劳：它只知道有个 joined，不知道是谁邀的。
-    const line = playbackLine({ ...playback, together: null }, track, {});
-    if (!line) return "";
+    const base = playbackLine({ ...playback, together: null }, track, {});
+    if (!base) return "";
+    /*
+     * 别名也算一条线索（2026-12-03）：官方不给单曲曲风标签，本地实测过，
+     * 所以「DJ 版」「慢摇」「remix」这些能看出来的东西就藏在别名和标题里。
+     * 只把这个事实交给它，不爱听判断是它自己的事。
+     */
+    const line = [base, track.alias ? `这首歌的别名写着「${track.alias}」。` : ""].join("");
 
     if (state === "invited" && together.by === "partner") {
       return [
