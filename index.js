@@ -873,8 +873,9 @@ export function apply(ctx) {
     if (state === "invited") {
       return [
         `${USER_NAME}${line}。`,
-        "她刚把这首放给你听，还等你一句回话。想听就用 chahuahui_listen_together 的 accept，",
-        "不想听就 decline（也可以先说两句再答）。不要装作没看见这条邀请。",
+        "她刚把这首放给你听，还等你一句回话。这一轮请真的用 chahuahui_listen_together 表个态：",
+        "想听就 accept，不想听就 decline。光在嘴上说「我跟着听」不算，状态过不去，",
+        "她那边会一直看到「等 ta 回话」（2026-12-03 实机就是这样）。可以先说两句再调工具。",
       ].join("");
     }
     if (state === "joined") {
@@ -12459,13 +12460,24 @@ export function apply(ctx) {
 
       const noteCurrent = (queue) => {
         if (!queue?.current) return;
+        const nextId = String(queue.current.id);
+        /*
+         * 她换歌，一起听那一场也跟着走（2026-12-03）。
+         * 她邀的是「现在这首」，不是当时那首；不跟，卡片和注入会一直指着旧歌，
+         * 她换了半天，ta 那边还以为在听最开始那首。
+         */
+        const together = musicPlayback.get()?.together;
+        const follows = together && together.by === "user"
+          && (together.state === "invited" || together.state === "joined")
+          && String(together.trackId ?? "") !== nextId;
         musicPlayback.set({
           listId: queue.source.listId,
           index: queue.index,
-          trackId: queue.current.id,
+          trackId: nextId,
           progress: 0,
           lyricsLine: "",
           lyricsAt: 0,
+          ...(follows ? { together: { ...together, trackId: nextId, listId: String(queue.source.listId ?? "") } } : {}),
         });
       };
 
