@@ -276,14 +276,14 @@
 
     <section id="panel-voice" data-settings-panel hidden>
       <div class="section-head">
-        <div><h2>语音</h2><p>伙伴偶尔发一条语音，念得带点情绪；怎么念、用哪个模型都在这一页。</p></div>
+        <div><h2>语音</h2><p>伙伴偶尔发一条语音，念得带点情绪。念出来用哪个模型在「模型与搜索」那一页填；这一页管开关和每位伙伴的声音。</p></div>
       </div>
       <div class="switch-grid">
         <article class="setting-card compact">
           <div class="setting-copy">
             <h3>伙伴语音消息</h3>
             <p>打开后，伙伴偶尔会把适合短短说出来的回复发成一条语音；长回复仍然用文字。</p>
-            <p class="setting-hint" id="voice-ready-hint" hidden>下面那条朗读模型还缺必填项，现在合成不出语音。</p>
+            <p class="setting-hint" id="voice-ready-hint" hidden>「模型与搜索」里那条朗读模型还缺必填项，现在合成不出语音。</p>
             <p class="setting-hint" id="voice-plainkey-hint" hidden>系统加密这会儿用不上，朗读 Key 是明文放在茶话会自己的数据文件里（只有你的 Windows 账户能读）。</p>
           </div>
           <button class="switch" id="voice-switch" type="button" role="switch" aria-checked="false">
@@ -300,18 +300,6 @@
           </button>
         </article>
       </div>
-      <article class="setting-card" id="voice-model-card">
-        <div class="setting-copy">
-          <h3>朗读模型</h3>
-          <p>茶话会自己的一套朗读配置：填好接口、模型名和 Key 就能存下来，可以存多条，随时在不同供应商之间切换；伙伴页只负责选择各自的声音和频率。</p>
-        </div>
-        <div class="detail-field">
-          <div id="voice-model-host"></div>
-          <small id="voice-model-note">可以存多条朗读模型，随时切换。</small>
-          <button class="soft-button" id="voice-model-test" type="button">测试模型连接</button>
-          <small id="voice-model-test-note" class="detail-field-note"></small>
-        </div>
-      </article>
     </section>
 
     <section id="panel-image" data-settings-panel hidden>
@@ -509,7 +497,7 @@
 
     <section id="panel-model" data-settings-panel hidden>
       <div class="section-head">
-        <div><h2>模型</h2><p>决定聊天时用哪个模型。给某位伙伴单独挑了就用挑的；没挑的，跟 ta 自己在 Hana 里配的模型。</p></div>
+        <div><h2>模型</h2><p>聊天、识图、听音、念语音，用的哪几个模型都在这一页。给某位伙伴单独挑了聊天模型就用挑的；没挑的，跟 ta 自己在 Hana 里配的。</p></div>
       </div>
       <article class="setting-card">
         <div class="card-title"><div><h3>默认模型</h3><p>茶话会自己的兜底：某位伙伴没在这里单独设、也没读到 ta 在 Hana 里的模型时，才轮到这一条。</p></div></div>
@@ -540,6 +528,15 @@
           <button class="soft-button" id="global-audio-save" type="button">保存</button>
         </div>
         <small class="detail-field-note" id="global-audio-note"></small>
+      </article>
+      <article class="setting-card" id="voice-model-card">
+        <div class="card-title"><div><h3>朗读模型</h3><p>伙伴发语音时用它把字念出来。茶话会自己的一套配置：填好接口、模型名和 Key 就能存下来，可以存多条随时切换供应商；每位伙伴具体用哪个嗓子、多久发一次，在「伙伴设置」里挑。</p></div></div>
+        <div class="detail-field">
+          <div id="voice-model-host"></div>
+          <small id="voice-model-note">可以存多条朗读模型，随时切换。</small>
+          <button class="soft-button" id="voice-model-test" type="button">测试模型连接</button>
+          <small id="voice-model-test-note" class="detail-field-note"></small>
+        </div>
       </article>
       <article class="setting-card">
         <div class="card-title"><div><h3>网易云</h3><p>搜歌、封面、歌词不用登录。要尝试播放完整版，可以填网易云网页登录凭据：只填 MUSIC_U 的值、粘贴整条 Cookie，或直接粘贴播放器配置里以 NETEASE_COOKIE= 开头的那一行。验证成功只表示网易云识别了账号，能不能播整首还要看实际音源。凭据不回传页面，想清除就点「不要了」。</p></div></div>
@@ -4655,7 +4652,7 @@
       if (!globalSettings.voiceReady) {
         const warn = document.createElement("p");
         warn.className = "detail-field-note warn";
-        warn.textContent = "上面那条朗读模型还缺必填项，现在一条语音也合成不出来。";
+        warn.textContent = "朗读模型还缺必填项（在「模型与搜索」那一页填），现在一条语音也合成不出来。";
         voiceCard.appendChild(warn);
       }
       // 试听小喇叭：只播，不改设置。
