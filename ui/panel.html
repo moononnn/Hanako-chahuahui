@@ -1301,6 +1301,21 @@
       el.musicToggle.textContent = audio.paused ? "▶" : "❚❚";
     }
 
+    /**
+     * 跟着别人换的歌走（2026-12-03）。
+     *
+     * 一起听已经不是「只有她能动播放器」了：伙伴能直接切。它手里握的还是旧那首，
+     * 所以要有一个口子让界面认下来，而不是把自己那份再推回去。
+     */
+    function followExternalTrack(queue) {
+      const next = queue?.current ?? null;
+      if (!next?.id) return;
+      if (musicTrack && musicTrack.id === next.id) return;
+      applyMusicQueue(queue);
+      void startTrack(next);
+      setStatus(`ta 把这首换成了《${next.title}》`);
+    }
+
     /** 向后端报一句「听到哪了」。伙伴知道她在听什么全靠这条。 */
     function reportMusicPlayback(force = false) {
       if (!musicTrack) return;
@@ -1321,6 +1336,9 @@
         if (data?.playback) musicPlayback = data.playback;
         // 上报的回包里就带着一起听的状态：ta 刚答了邀请也会从这里回来。
         paintMusicTogether();
+        // ta 那边把歌切走了（2026-12-03）：这份上报是旧那首，没被采信，
+        // 队列跟着回来，直接换成当前这首，不要跟它抢方向盘。
+        if (data?.stale && data?.queue) followExternalTrack(data.queue);
       }).catch(() => {});
     }
 
@@ -6679,6 +6697,10 @@
       try {
         const data = await api("GET", "music/queue");
         if (data?.playback) musicPlayback = data.playback;
+        // 队列已经换了、自己手里还是旧那首：跟着换（ta 切歌走的就是这条路）。
+        if (data?.queue?.current?.id && musicTrack?.id && data.queue.current.id !== musicTrack.id) {
+          followExternalTrack(data.queue);
+        }
         paintMusicTogether();
       } catch { /* 刷不到就等下一轮 */ }
     }

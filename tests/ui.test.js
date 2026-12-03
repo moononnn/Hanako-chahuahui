@@ -3029,7 +3029,7 @@ test("自己发出的邀请能撤回：不许一直卡在「邀请已发出」�
   // 真入口在聊天里：伙伴说话走的是 App 自己的模型调用，只看得见 chatTools
   assert.match(app, /chatTools\.push\(TOGETHER_TOOL\)/, "聊天内得真的有这件工具，不然它只能嘴上应");
   assert.match(app, /if \(payload\?\.name === TOGETHER_TOOL_NAME\)/);
-  assert.match(app, /createTogetherChatTool\(\{ playback: musicPlayback, musicLists, sendInvite: sendTogetherInvite, agentId \}\)/);
+  assert.match(app, /createTogetherChatTool\(\{[\s\S]{0,400}agentId,/);
   // 两个入口共一份规则，不各写一遭
   const togetherCoreSrc = fs.readFileSync(new URL("../lib/listen-together-core.js", import.meta.url), "utf8");
   assert.match(togetherCoreSrc, /export async function performTogetherAction\(/);

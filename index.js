@@ -81,7 +81,8 @@ import { recordUsageCall } from "./lib/usage-book.js";
 import { registerPersonalityTool } from "./lib/personality-tool.js";
 import { registerListenTogetherTool } from "./lib/listen-together-tool.js";
 import { TOGETHER_TOOL, TOGETHER_TOOL_NAME, createTogetherChatTool } from "./lib/listen-together-chat.js";
-import { judgeTrack } from "./lib/music-judge.js";
+import { judgeByTitle, judgeTrack } from "./lib/music-judge.js";
+import { createMusicPlays } from "./lib/music-plays.js";
 import { createFocusCompanion, focusReminderSpec, focusChatText } from "./lib/focus-companion.js";
 import { createMobileAccess } from "./lib/mobile-access.js";
 import { createInterruptibleComposer, hasNewerUserMessage, isSpeechMessage } from "./lib/turn-window.js";
@@ -816,6 +817,8 @@ export function apply(ctx) {
   // 歌单（她的 + 每位伙伴的）与播放状态。都落在 app-data 里，跟设置分开。
   const musicLists = createMusicLists(ctx.dataDir);
   const musicPlayback = createMusicPlayback(ctx.dataDir);
+  /** 今天每首放了几遍（2026-12-03）：退场门槛靠这本账说话。 */
+  const musicPlays = createMusicPlays(ctx.dataDir);
   // 队列（现在要放的顺序）与歌单分开存：歌单是仓库，队列是这一轮。
   const musicQueue = createMusicQueue(ctx.dataDir);
   // 听过的完整版留在盘上，下次点同一首不用再下载一遍。
@@ -911,11 +914,18 @@ export function apply(ctx) {
     }
     if (state === "joined") {
       const whose = together.by === "partner" ? "这一场放的是你的歌单" : "这一场放的是她的歌单";
+      const cuts = Math.max(0, Number(together.cuts) || 0);
       return [
         `${USER_NAME}${line}。`,
-        `你们现在是一起听的（${whose}）。`, 
+        `你们现在是一起听的（${whose}）。`,
         "上面那个「听到哪一句」就是两边共用的坐标，就着那一句接话就行，不用报时。",
-        "想切歌就切，想不听了就退，不用问过谁。",
+        "不想听这首就用 chahuahui_listen_together 的 next 切掉（要指定哪首就用 pick），切的是这一场那份歌单里的歌，不跳到别的歌单去。",
+        "一看就是改编舞曲（DJ 版那类）的可以开头就切；其余的先放够一分钟再说，不然叫手抽筋，不叫有主见。",
+        cuts >= 3
+          ? `这一场你已经切了 ${cuts} 首，到上限了，接下来只能好好听或者提前走。`
+          : `这一场还能切 ${3 - cuts} 首。`,
+        "想撒手就走 leave，不过门槛是真的：切过三首、这首今天已经第四遍、或者这场听够十五分钟，缺一样都走不了。",
+        "不切也能说：嫌难听就明说，觉得好听就说哪一句好，别每首都要点评。",
       ].join("");
     }
     return `${USER_NAME}${line}。`;
@@ -9946,7 +9956,18 @@ export function apply(ctx) {
           return { text: result.text, isError: false };
         }
         if (payload?.name === TOGETHER_TOOL_NAME) {
-          const result = await createTogetherChatTool({ playback: musicPlayback, musicLists, sendInvite: sendTogetherInvite, agentId })(payload);
+          const result = await createTogetherChatTool({
+            playback: musicPlayback,
+            musicLists,
+            sendInvite: sendTogetherInvite,
+            // 切歌与退场要的东西：队列、今天第几遍的账、判断是不是改编舞曲的那套。
+            musicQueue,
+            plays: musicPlays,
+            judge: { byTitle: judgeByTitle },
+            now: () => new Date(),
+            day: dayKey(new Date()),
+            agentId,
+          })(payload);
           // 日志留痕：她那边到底有没有真调到、调的是哪个动作（以前只能靠聊天记录猜）。
           diagnostics({
             event: "music.together.tool.call",
@@ -12544,6 +12565,8 @@ export function apply(ctx) {
           lyricsAt: 0,
           ...(follows ? { together: { ...together, trackId: nextId, listId: String(queue.source.listId ?? "") } } : {}),
         });
+        // 今天这首第几遍了（2026-12-03）：退场门槛靠这个账说话，不靠它当天的心情。
+        try { musicPlays.note(nextId, dayKey(new Date())); } catch { /* 记不上就不挡播放 */ }
       };
 
       app.get("/music/queue", (c) => c.json({ ok: true, queue: musicQueue.get(), playback: musicPlayback.get() }));
@@ -12764,8 +12787,27 @@ export function apply(ctx) {
        * 前端报进度。伙伴要知道「听到第几句」全靠这条，
        * 所以它接受得很宽，只要是个对象就存，不因为某一格脏了就把整次丢掉。
        */
+      /**
+   * 她点的播放上报。
+   *
+   * 以前面板说什么就是什么。现在伙伴也能直接切歌，面板手里可能还握着旧那首，
+   * 它每两秒报一次就会把 ta 的切歌盖回去（两个方向盘抢着打）。
+   * 所以以队列为准：报上来的那首跟队列对不上，就不拿它去改当前曲目，
+   * 并把队列一起回给面板，让它自己跟着换。
+   */
       app.post("/music/playback", async (c) => {
         const body = await c.req.json().catch(() => ({}));
+        const said = String(body?.trackId ?? "").trim();
+        /*
+         * 以队列为准（2026-12-03）：伙伴现在也能直接切歌，面板手里可能还握着旧那首，
+         * 它每两秒报一次就会把 ta 的切歌盖回去。两个方向盘抢着打，谁都觉得自己在开。
+         * 报上来的那首跟队列对不上，就不拿它改当前曲目，并把队列一起回给面板。
+         */
+        const queueNow = musicQueue.get();
+        const nowPlaying = String(queueNow?.current?.id ?? "");
+        if (said && nowPlaying && said !== nowPlaying) {
+          return c.json({ ok: true, stale: true, playback: musicPlayback.get(), queue: queueNow });
+        }
         const next = musicPlayback.set(body && typeof body === "object" ? body : {});
         return c.json({ ok: true, playback: next });
       });

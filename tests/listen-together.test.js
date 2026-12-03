@@ -69,6 +69,9 @@ test("加入之后能退出", async () => {
   const tool = makeTool(playback);
   invite(playback);
   await tool.call({ action: "accept" }, { agentId: "hana" });
+  // 2026-12-03 起退场有门槛：这里直接给一个成立的依据（这场已经听了很久），
+  // 门槛本身的行为在下面单独测。
+  playback.set({ together: { ...playback.get().together, since: new Date(Date.now() - 20 * 60 * 1000).toISOString() } });
 
   const result = await tool.call({ action: "leave" }, { agentId: "hana" });
 
@@ -282,10 +285,12 @@ test("已经在一起听时能退", async () => {
   herInvite(playback);
   const call = chatTool(playback);
   await call({ arguments: { action: "accept" } });
+  // 退场要有门槛，这里给它一个成立的依据。
+  playback.set({ together: { ...playback.get().together, since: new Date(Date.now() - 20 * 60 * 1000).toISOString() } });
 
   const result = await call({ arguments: { action: "leave" } });
 
-  assert.equal(result.isError, false);
+  assert.equal(result.isError, false, result.text);
   assert.equal(playback.get().together.state, "declined");
 });
 
@@ -321,6 +326,149 @@ test("聊天里邀她：发进聊天，没发进去也要如实说", async () =>
 
 test("聊天内这件的名字和参数跟宿主那份对得上，别各叫各的", () => {
   assert.equal(TOGETHER_TOOL.name, "chahuahui_listen_together");
-  assert.deepEqual(TOGETHER_TOOL.parameters.properties.action.enum, ["accept", "decline", "leave", "invite"]);
+  assert.deepEqual(TOGETHER_TOOL.parameters.properties.action.enum, ["accept", "decline", "leave", "invite", "next", "pick"]);
   assert.deepEqual(TOGETHER_TOOL.parameters.required, ["action"]);
+});
+
+/* ── 它自己切歌（2026-12-03）──────────────────────────────
+ *
+ * 她定的规矩：双方都有权切，切别人的歌单也是从那份歌单里挑下一首；
+ * 一看就不对味的允许开头就切，其余先放够一分钟；一场最多连切三首。
+ */
+
+function fakeQueue(tracks, index = 0) {
+  let state = { tracks, index, source: { listId: "lst_her", name: "我喜欢的" } };
+  return {
+    get: () => ({ ...state, current: state.tracks[state.index] ?? null }),
+    setIndex: (value) => {
+      const i = Math.max(0, Math.min(state.tracks.length - 1, Number(value) || 0));
+      state = { ...state, index: i };
+      return { ...state, current: state.tracks[i] };
+    },
+    fromList: (list, id) => {
+      const at = Math.max(0, (list?.tracks ?? []).findIndex((one) => one.id === id));
+      state = { tracks: [...(list?.tracks ?? [])], index: at, source: { listId: list?.id ?? "", name: list?.name ?? "" } };
+      return { ...state, current: state.tracks[at] };
+    },
+  };
+}
+
+const herTracks = [
+  { id: "1001", title: "消愁" },
+  { id: "1002", title: "南方姑娘" },
+  { id: "1003", title: "庐州月" },
+];
+
+/** 已经在一起听（她发起，听她的歌单）。 */
+function joinedTogether(playback, extra = {}) {
+  playback.set({
+    progress: 120,
+    together: { agentId: "hana", state: "joined", by: "user", since: new Date().toISOString(), reply: "", listId: "lst_her", trackId: "1001", ...extra },
+  });
+}
+
+function cutTool(playback, { queue = fakeQueue(herTracks), judge = null, plays = null, now = () => new Date() } = {}) {
+  return createTogetherChatTool({
+    playback,
+    agentId: "hana",
+    musicQueue: queue,
+    musicLists: { get: () => ({ id: "lst_her", name: "我喜欢的", tracks: herTracks }) },
+    judge,
+    plays,
+    now,
+    day: "2026-12-03",
+  });
+}
+
+test("放够一分钟就能切：换的是这一场歌单里的下一首，并留下换歌凭证", async () => {
+  const playback = createMusicPlayback(tempDir());
+  joinedTogether(playback);
+  const queue = fakeQueue(herTracks);
+
+  const result = await cutTool(playback, { queue })({ arguments: { action: "next" } });
+
+  assert.equal(result.isError, false, result.text);
+  assert.equal(playback.get().trackId, "1002");
+  assert.equal(playback.get().together.cuts, 1);
+  assert.equal(playback.get().steer.by, "partner", "面板靠这个凭证知道自己该跟着换");
+  assert.equal(playback.get().steer.trackId, "1002");
+});
+
+test("一看就是改编舞曲的，开头就能切，不用等那一分钟", async () => {
+  const playback = createMusicPlayback(tempDir());
+  joinedTogether(playback, { trackId: "1001" });
+  playback.set({ progress: 8 });
+  const queue = fakeQueue([{ id: "1001", title: "梦的翅膀受了伤 (DJ阿智版)" }, { id: "1002", title: "南方姑娘" }]);
+
+  const result = await cutTool(playback, {
+    queue,
+    judge: { byTitle: () => ({ verdict: "dirty", hits: ["DJ 改编版"] }) },
+  })({ arguments: { action: "next" } });
+
+  assert.equal(result.isError, false, result.text);
+  assert.match(result.text, /没听完就掐了/u);
+});
+
+test("普通歌才放几秒就想切：拦住，让它先听一会儿或者直接说难听", async () => {
+  const playback = createMusicPlayback(tempDir());
+  joinedTogether(playback);
+  playback.set({ progress: 12 });
+
+  const result = await cutTool(playback)({ arguments: { action: "next" } });
+
+  assert.equal(result.isError, true);
+  assert.match(result.text, /才放了 12 秒/u);
+  assert.equal(playback.get().together.cuts, 0);
+});
+
+test("一场最多连切三首：再切就拦住，得让歌活一会儿", async () => {
+  const playback = createMusicPlayback(tempDir());
+  joinedTogether(playback, { cuts: 3 });
+
+  const result = await cutTool(playback)({ arguments: { action: "next" } });
+
+  assert.equal(result.isError, true);
+  assert.match(result.text, /切了 3 首/u);
+});
+
+test("退场有门槛：刚听两分钟、一首没切，走不了", async () => {
+  const playback = createMusicPlayback(tempDir());
+  joinedTogether(playback);
+
+  const result = await cutTool(playback)({ arguments: { action: "leave" } });
+
+  assert.equal(result.isError, true);
+  assert.match(result.text, /还不能走/u);
+  assert.equal(playback.get().together.state, "joined");
+});
+
+test("切过三首就准走：它已经忍过了", async () => {
+  const playback = createMusicPlayback(tempDir());
+  joinedTogether(playback, { cuts: 3 });
+
+  const result = await cutTool(playback)({ arguments: { action: "leave" } });
+
+  assert.equal(result.isError, false, result.text);
+  assert.equal(playback.get().together.state, "declined");
+});
+
+test("同一首今天第四遍，也准走", async () => {
+  const playback = createMusicPlayback(tempDir());
+  joinedTogether(playback);
+
+  const result = await cutTool(playback, {
+    plays: { countOf: () => 4 },
+  })({ arguments: { action: "leave" } });
+
+  assert.equal(result.isError, false, result.text);
+});
+
+test("听够十五分钟就能走", async () => {
+  const playback = createMusicPlayback(tempDir());
+  const long = new Date(Date.now() - 16 * 60 * 1000).toISOString();
+  joinedTogether(playback, { since: long });
+
+  const result = await cutTool(playback)({ arguments: { action: "leave" } });
+
+  assert.equal(result.isError, false, result.text);
 });
