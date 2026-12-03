@@ -394,7 +394,23 @@ textarea { min-height: 104px; resize: vertical; line-height: 1.6; }
 .sound-partner-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); font-size: 13px; }
 /* 提示音的下拉被套了壳，四个角都是圆的；试听按钮跟着改成整圆，中间留一道缝，
    不然按钮的直角紧贴圆角会看着别扭（语音那边是方的，因为那边下拉右边也是方的）。 */
-#panel-sound .voice-play { border-radius: 8px; border-left: 1px solid var(--line-soft); margin-left: 6px; }
+/* 提示音那页的试听是独立圆角钮（旁边是下拉框，不该拼成一块）。
+   注意：它不能依赖上面那条全局 .voice-play 了——那条已经收进 .voice-picker 里，
+   这里得自己写全，否则会退回浏览器默认的灰底黑三角（2026-12-03 实机踩过）。 */
+#panel-sound .voice-play {
+  width: 30px; flex: none;
+  border: 1px solid var(--line-soft);
+  border-radius: 8px;
+  background: var(--mint-soft);
+  color: var(--mint-deep);
+  font-size: 10px; line-height: 1;
+  margin-left: 6px;
+  cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center;
+  transition: background 160ms ease, color 160ms ease;
+}
+@media (hover: hover) and (pointer: fine) { #panel-sound .voice-play:hover { background: #d8ebe2; } }
+#panel-sound .voice-play.playing { background: var(--mint); color: #fff; }
 .room-gallery img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .room-note { display: block; color: var(--ink-soft); font-size: 11.5px; }
 
