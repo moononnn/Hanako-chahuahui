@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { protectKey, unprotectKey, isProtectedKey, encryptionAvailable, encryptionStatus } from "../lib/crypto.js";
@@ -579,4 +580,12 @@ test("伙伴语音运行账本会递增，普通文字会打断连续语音计�
 test("用户点播语音不消耗主动额度、冷却时间或连续发送状态", () => {
   const runtime = { voiceDay: "2026-09-24", voiceSentToday: 2, lastVoiceAt: "2026-09-24T01:00:00.000Z", consecutiveVoiceReplies: 0 };
   assert.deepEqual(nextVoiceRuntime(runtime, { requested: true, voiceId: "female-shaonv" }), { ...runtime, voicePending: false });
+});
+
+test("MiniMax 的业务错误不能被吞成「没有音频」（2026-12-03）", () => {
+  // 实机：套餐到期那几条语音全报「MiniMax 没有返回可播放的音频」，
+  // 因为 HTTP 是 200、错误装在 base_resp.status_code 里，旧代码只看 HTTP 状态。
+  const src = fs.readFileSync(new URL("../lib/voice.js", import.meta.url), "utf8");
+  assert.match(src, /const businessCode = Number\(data\?\.base_resp\?\.status_code \?\? 0\);/);
+  assert.match(src, /if \(!response\.ok \|\| \(Number\.isFinite\(businessCode\) && businessCode !== 0\)\)/);
 });
