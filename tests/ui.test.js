@@ -2955,3 +2955,12 @@ test("回到底部按钮不许浮在听歌面板上（2026-12-03）", () => {
   // 根因是我为了让提示不被面板盖住，把输入框整层提到 z-index 7，它跟着上去了。
   assert.match(panelCss, /body:has\(#music-stage:not\(\[hidden\]\)\) #jump-bottom \{ display: none !important; \}/);
 });
+
+test("点搜索直接进列表大屏，换音源自动重搜（2026-12-03）", () => {
+  // 她的两条：点了搜索就该直接是下拉列表页；同一个词切 B站/网易云，别还要再点一次放大镜。
+  assert.match(panel, /setMusicPane\("search"\);[\s\S]{0,320}el\.musicStage\.classList\.add\("compact"\)/, "搜索一开始就收起上面那几块");
+  // 没结果 / 出错要退回来，别把她卡在一整屏一句话里
+  assert.match(panel, /什么都没搜到，换个说法试试。[\s\S]{0,240}classList\.remove\("compact"\)/);
+  assert.match(panel, /搜索没成：\$\{error\.message\}[\s\S]{0,160}classList\.remove\("compact"\)/);
+  assert.match(panel, /if \(el\.musicSearch\.value\.trim\(\)\) void searchMusicSongs\(\);/, "切源就重搜");
+});

@@ -2365,6 +2365,9 @@
       const keyword = el.musicSearch.value.trim();
       if (!keyword) return;
       setMusicPane("search");
+      // 一点搜索就直接进列表大屏（2026-12-03）：她要的是“点了就变成下拉列表页”，
+      // 不必再自己滚一下。没结果或者出错时在下面又退回来，不把她卡在空白大屏里。
+      el.musicStage.classList.add("compact");
       const box = el.musicResultsRows;
       /*
        * 不清空旧结果（2026-12-03）：以前一按搜索就把列表抹白、摆一句「正在找…」，
@@ -2392,6 +2395,8 @@
           tip.className = "music-empty";
           tip.textContent = "什么都没搜到，换个说法试试。";
           box.appendChild(tip);
+          // 搜索没结果就把上面那几块放回来：一整屏就一句“没搜到”，看着像页面坏了
+          el.musicStage.classList.remove("compact");
           return;
         }
 
@@ -2460,6 +2465,7 @@
         tip.className = "music-empty";
         tip.textContent = `搜索没成：${error.message}`;
         box.appendChild(tip);
+        el.musicStage.classList.remove("compact");
       } finally {
         el.musicSearchGo.classList.remove("is-busy");
       }
@@ -2504,6 +2510,7 @@
           tip.className = "music-empty";
           tip.textContent = "B 站那边什么都没搜到，换个说法试试。";
           box.appendChild(tip);
+          el.musicStage.classList.remove("compact");
           return;
         }
 
@@ -2600,6 +2607,7 @@
         tip.className = "music-empty";
         tip.textContent = `B 站搜索没成：${error.message}`;
         box.appendChild(tip);
+        el.musicStage.classList.remove("compact");
       }
     }
 
@@ -2658,6 +2666,9 @@
         }
         el.musicSearch.placeholder = musicSource === "bilibili" ? "搜视频标题或 UP 主…" : "搜歌名或歌手…";
         el.musicResultsRows.innerHTML = "";
+        // 换了源就拿同一个词直接再搜一次（2026-12-03）：她已经站在那里等着结果了，
+        // 还要再点一下放大镜就显得多余。没输入词就只切源，不搜。
+        if (el.musicSearch.value.trim()) void searchMusicSongs();
       });
     }
     el.musicSearch.addEventListener("keydown", (event) => {
