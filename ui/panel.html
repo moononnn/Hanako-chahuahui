@@ -1175,6 +1175,8 @@
     let musicDeleteArmed = false;
     /** 歌单管理态（2026-12-03）：平常不摆改名/删掉，点一下「管理」才出来。 */
     let musicManageMode = false;
+    /** 正在拖的那首（2026-12-03）：空 = 没在拖。 */
+    let dragTrackId = "";
     /** 搜索结果里那几颗播放键（2026-12-03）：要跟着真实播放状态换形。 */
     let searchPlayMarks = [];
     let musicPlayback = null;
@@ -2647,6 +2649,42 @@
       }
     }
 
+    /** 把拖着的这首移到目标位置：先把本地列表改成那个顺序，再去后端。 */
+    function reorderLocally(list, fromId, toId, after) {
+      const ids = list.tracks.map((one) => one.id).filter((id) => id !== fromId);
+      const at = ids.indexOf(toId);
+      if (at < 0) return null;
+      ids.splice(after ? at + 1 : at, 0, fromId);
+      const byId = new Map(list.tracks.map((one) => [one.id, one]));
+      const rows = ids.map((id) => byId.get(id)).filter(Boolean);
+      if (!rows.length) return null;
+      // 本地先换上，免得等一个往返才看到变化。
+      list.tracks = rows;
+      paintMusicTracks();
+      return ids;
+    }
+
+    async function saveTrackOrder(listId, trackIds) {
+      try {
+        const data = await api("POST", `music/lists/${encodeURIComponent(listId)}/reorder`, { trackIds });
+        if (data?.list) {
+          const at = musicLists.findIndex((one) => one.id === listId);
+          if (at >= 0) musicLists[at] = data.list;
+          paintMusicTracks();
+        }
+        setStatus("顺序存好了");
+      } catch (error) {
+        setStatus(`顺序没存上：${error.message}`);
+        await loadMusicLists();
+      }
+    }
+
+    function clearDropHint() {
+      for (const node of el.musicTracks.querySelectorAll(".is-drop-before, .is-drop-after")) {
+        node.classList.remove("is-drop-before", "is-drop-after");
+      }
+    }
+
     function paintMusicTracks() {
       el.musicTracks.innerHTML = "";
       const list = musicLists.find((one) => one.id === musicListId);
@@ -2663,6 +2701,38 @@
         const row = document.createElement("div");
         row.className = `music-row${musicTrack && musicTrack.id === track.id ? " on" : ""}`;
         row.dataset.trackId = track.id;
+        // 拖着排（2026-12-03）：她自己要的歌单顺序，不靠“新加的排最前”。
+        row.draggable = true;
+        row.addEventListener("dragstart", (event) => {
+          dragTrackId = track.id;
+          row.classList.add("is-dragging");
+          event.dataTransfer?.setData("text/plain", track.id);
+          if (event.dataTransfer) event.dataTransfer.effectAllowed = "move";
+        });
+        row.addEventListener("dragend", () => {
+          row.classList.remove("is-dragging");
+          clearDropHint();
+          dragTrackId = "";
+        });
+        row.addEventListener("dragover", (event) => {
+          if (!dragTrackId || dragTrackId === track.id) return;
+          event.preventDefault();
+          if (event.dataTransfer) event.dataTransfer.dropEffect = "move";
+          const rect = row.getBoundingClientRect();
+          const after = event.clientY > rect.top + rect.height / 2;
+          clearDropHint();
+          row.classList.add(after ? "is-drop-after" : "is-drop-before");
+        });
+        row.addEventListener("drop", (event) => {
+          if (!dragTrackId || dragTrackId === track.id) return;
+          event.preventDefault();
+          const rect = row.getBoundingClientRect();
+          const after = event.clientY > rect.top + rect.height / 2;
+          const ordered = reorderLocally(list, dragTrackId, track.id, after);
+          clearDropHint();
+          dragTrackId = "";
+          if (ordered) void saveTrackOrder(list.id, ordered);
+        });
 
         const main = document.createElement("div");
         main.className = "music-row-main";
@@ -2816,6 +2886,7 @@
           play.type = "button";
           play.className = "music-act is-play";
           play.dataset.tip = "现在就听";
+          play.textContent = "▶";
           play.setAttribute("aria-label", `现在就听《${song.title}》`);
           play.onclick = (event) => {
             event.stopPropagation();
@@ -2847,6 +2918,8 @@
           box.appendChild(warn);
         }
         armMarquees(box);
+        // 画完就对一次形状：否则三角要等到下一次播放上报才出现（2026-12-03）。
+        paintSearchPlayMarks();
       } catch (error) {
         box.innerHTML = "";
         const tip = document.createElement("p");
@@ -2922,6 +2995,7 @@
           play.className = "music-act is-play";
           play.textContent = "▶";
           play.dataset.tip = "现在就听";
+          play.textContent = "▶";
           play.setAttribute("aria-label", `现在就听《${row.title}》`);
           play.onclick = async (event) => {
             event.stopPropagation();
@@ -2987,6 +3061,7 @@
         warn.textContent = "B 站这边不用凭据，但能不能听取决于原视频还在不在；多 P 的投稿会自动拆开。";
         box.appendChild(warn);
         armMarquees(box);
+        paintSearchPlayMarks();
       } catch (error) {
         box.innerHTML = "";
         const tip = document.createElement("p");

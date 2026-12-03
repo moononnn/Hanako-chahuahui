@@ -3129,8 +3129,12 @@ body.ob-open { overflow: hidden; }
   cursor: pointer;
 }
 .music-empty { padding: 22px 4px; font-size: 12.5px; color: var(--ink-soft); text-align: center; }
-.music-row { display: flex; align-items: center; gap: 10px; padding: 7px 4px; border-bottom: 1px solid var(--line-soft); }
+.music-row { display: flex; align-items: center; gap: 10px; padding: 7px 4px; cursor: grab; border-bottom: 1px solid var(--line-soft); }
 .music-row:last-child { border-bottom: 0; }
+/* 拖动排序（2026-12-03）：拽着的那条变淡，目标位置压一道绿线。 */
+.music-row.is-dragging { opacity: .4; cursor: grabbing; }
+.music-row.is-drop-before { box-shadow: inset 0 2px 0 var(--primary, #7fa86a); }
+.music-row.is-drop-after { box-shadow: inset 0 -2px 0 var(--primary, #7fa86a); }
 .music-row-main { flex: 1 1 auto; min-width: 0; cursor: pointer; }
 /* 标题那一行：标题占剩下的宽，来源标签固定不动（2026-12-02）。
    标签要是也跟着滚，标题一跑它就不见了。 */

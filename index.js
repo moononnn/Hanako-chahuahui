@@ -12524,6 +12524,14 @@ export function apply(ctx) {
         return c.json({ ok: true, removed: result.removed, list: result.list });
       });
 
+      /** 她拖着把歌单里的歌重新排序（2026-12-03）。传整串 id 进去，返回排好的那张。 */
+      app.post("/music/lists/:id/reorder", async (c) => {
+        const body = await c.req.json().catch(() => ({}));
+        const list = musicLists.reorder(c.req.param("id"), body?.trackIds);
+        if (!list) return c.json({ ok: false, error: { message: "没找到这个歌单" } }, 404);
+        return c.json({ ok: true, list });
+      });
+
       app.post("/music/lists/:id/rename", async (c) => {
         const body = await c.req.json().catch(() => ({}));
         try {
