@@ -2322,6 +2322,12 @@
       box.innerHTML = "";
       box.hidden = false;
       box.classList.add("is-float");
+      /*
+       * 必须挂在 body 上（2026-12-03 踩到）：听歌面板那个 .music-stage 带 will-change: transform，
+       * 它会给 position: fixed 的子元素另建一个包含块，而 .music-stage-body 又是 overflow: hidden——
+       * 卡片于是被裁在面板里，看着就像“点了没反应”。挪到 body 下面就不受它管了。
+       */
+      if (box.parentElement !== document.body) document.body.appendChild(box);
 
       const title = document.createElement("p");
       title.className = "music-sheet-title";

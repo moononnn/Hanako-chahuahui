@@ -3061,6 +3061,13 @@ test("el.xxx 必须先登记：漏登记的事件不报错、也不会响", () =
   assert.deepEqual(missing, [], `这些元素没登记，事件会默默不生效：${missing.join("、")}`);
 });
 
+test("选歌单的小卡必须挂在 body 上：听歌面板会把它裁掉", () => {
+  // 2026-12-03 实机：.music-stage 带 will-change: transform，会给 fixed 子元素另建包含块，
+  // 外层 .music-stage-body 又是 overflow: hidden，卡片被裁在面板里，看着就是点了没反应。
+  assert.match(panel, /if \(box\.parentElement !== document\.body\) document\.body\.appendChild\(box\);/);
+  assert.match(panelCss, /\.music-stage \{[\s\S]{0,400}will-change: transform/);
+});
+
 test("选歌单的小卡浮在按钮旁边，歌单行和动作品级分开（2026-12-03）", () => {
   // 她截图的三个意见：放顶头奇怪、歌单与按钮长得一样、都紧贴左侧没空隙。
   assert.match(panel, /classList\.add\("is-float"\)/);
