@@ -32,6 +32,11 @@ test("认不出的不硬认：点评一张图不算在点它", () => {
   assert.equal(detectSelfStickerErrand(""), "");
   assert.equal(detectSelfStickerErrand("   "), "");
   assert.equal(detectSelfStickerErrand("做个表情包吧"), "", "没说是它自己那张，不算欠条");
+  // 2026-12-03 实机：她说「你自己做那张没做好诶，我重新给你做了一版」，
+  // 描述的是已经做完的那张，结果被当成又点了一单，白画一张。
+  assert.equal(detectSelfStickerErrand("你自己做那张没做好诶，我重新给你做了一版"), "", "描述已做完的不算点单");
+  assert.equal(detectSelfStickerErrand("用你自己做的那张也行哈"), "", "同样是描述");
+  assert.ok(detectSelfStickerErrand("你自己做一张嘛"), "带量词才是真要一张");
   assert.equal(detectSelfStickerErrand("啊".repeat(300)), "", "超长的灌水不认");
 });
 
