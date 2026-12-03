@@ -3004,6 +3004,34 @@ test("邀请卡的两个毛病：心穿模、没封面一个白框（2026-12-03�
   assert.match(panelCss, /\.music-invite-card\.is-mine \{[\s\S]{0,120}background: var\(--paper\)/);
 });
 
+test("自定义歌单：建、改名、删都给了入口（2026-12-03）", () => {
+  // 她提的「自定义歌单」：以前只能建默认那张，建/改名/删都没地方点。
+  assert.match(panel, /function openListSheet\(mode = "menu"\)/);
+  assert.match(panel, /id="music-list-more"/, "歌单行尾要有那扇门");
+  assert.match(panel, /await api\("POST", "music\/lists", \{ agentId: "", name \}\)/);
+  assert.match(panel, /music\/lists\/\$\{encodeURIComponent\(list\.id\)\}\/rename/);
+  assert.match(panel, /music\/lists\/\$\{encodeURIComponent\(list\.id\)\}\/delete/);
+  // 删是重动作：先问，而且默认那一下是「留着」
+  assert.match(panel, /mode === "delete"[\s\S]{0,900}keep\.textContent = "留着"/);
+  assert.match(panel, /is-danger/);
+  // 它动的是后端本来就有的路由，不新开一套
+  assert.match(app, /app\.post\("\/music\/lists\/:id\/rename"/);
+  assert.match(app, /app\.post\("\/music\/lists\/:id\/delete"/);
+});
+
+test("加歌时能选目标歌单：只有一张就不扰她", () => {
+  assert.match(panel, /function chooseListFor\(track\)/);
+  assert.match(panel, /if \(mine\.length === 1\) return mine\[0\]\.id/);
+  assert.match(panel, /await addTrackToList\(target, song\)/);
+  assert.match(panel, /《\$\{track\.title\}》加进哪张？/);
+});
+
+test("歌单行左边能滚，右边那颗固定住", () => {
+  assert.match(panelCss, /\.music-tabs-row \{ display: flex/);
+  assert.match(panelCss, /\.music-tabs-row \.music-tabs \{ flex: 1 1 auto; min-width: 0; \}/);
+  assert.match(panelCss, /\.music-list-sheet \{/);
+});
+
 test("队列那一页拆了：听的直接就是歌单本身，没有临时排队", () => {
   // 她拍的：不做临时歌单，直接在列表里循环/随机就行。
   assert.doesNotMatch(panel, /data-pane="queue"/, "「接下来」那个页签不该还在");
