@@ -2718,7 +2718,7 @@ test("一起听两头都能开：谁发起听谁的，谁都能退（2026-12-02�
   assert.match(panel, /await startTrack\(track\)/);
 
   // 邀请走消息流，所以聊天里得有那张能点的卡
-  assert.match(panel, /if \(lastRow && m\.kind === "music-invite"\) renderMusicInviteCard\(lastRow, m\)/);
+  assert.match(panel, /if \(lastRow && m\.kind === "music-invite" && m\.musicInvite\?\.by !== "user"\) renderMusicInviteCard\(lastRow, m\)/);
   assert.match(panel, /void acceptTogetherInvite\(\{ expectTrackId: track\.id \}\)/);
   assert.match(panelCss, /\.music-invite-card \{/);
   assert.match(panelCss, /\.music-invite-go \{/);
@@ -2980,4 +2980,14 @@ test("我邀 ta 听歌：落进消息流，不许只闪一句（2026-12-03）", 
   assert.match(panel, /action: "invite", agentId: current \}\);[\s\S]{0,260}await reloadCurrentThread\(\)/);
   assert.match(panelCss, /\.music-invite-card\.is-mine/);
   assert.match(panelCss, /\.music-invite-state/);
+});
+
+test("我发起的邀请走系统样式，不套像素气泡（2026-12-03）", () => {
+  // 她的原话：像这种的是不是应该改成系统专用的气泡样式？QQ 那边也是居中一条小字。
+  assert.match(panel, /if \(m\.kind === "music-invite" && m\.musicInvite\?\.by === "user"\) \{/);
+  assert.match(panel, /regular\.bubble\.classList\.add\("is-invite-note"\)/);
+  assert.match(panel, /row\.classList\.add\("invite-row"\)/);
+  assert.match(panelCss, /\.row\.me\.invite-row \{ justify-content: center; \}/, "整行居中，不靠右");
+  assert.match(panelCss, /\.bubble\.is-invite-note,[\s\S]{0,120}font-family: inherit !important/, "系统提示不许用点阵字说话");
+  assert.match(panelCss, /background: var\(--paper-deep, #f2ece1\) !important/, "浅底、不要气泡壳");
 });

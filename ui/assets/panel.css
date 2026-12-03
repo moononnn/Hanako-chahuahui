@@ -2777,6 +2777,27 @@ body.ob-open { overflow: hidden; }
   color: var(--primary-deep, var(--primary));
   white-space: normal;
 }
+/* 她发起的邀请整行当系统事件摆（2026-12-03）。
+   不把它当她说的一句话：居中、小字、不要气泡壳。
+   像素皮肤那套字也要挡掉，不然一条系统提示会用点阵字说话。 */
+.row.me.invite-row { justify-content: center; }
+.row.me.invite-row .msg-line { flex-direction: column; align-items: center; gap: 0; }
+.row.me.invite-row .msg-line .time { margin: 4px 0 0; }
+.bubble.is-invite-note,
+[data-me-skin] .row.me .bubble.is-invite-note {
+  font-family: inherit !important;
+  font-size: 11.5px !important;
+  line-height: 1.5 !important;
+  letter-spacing: 0 !important;
+  padding: 4px 10px !important;
+  border: 0 !important;
+  border-radius: 8px !important;
+  background: var(--paper-deep, #f2ece1) !important;
+  color: var(--ink-soft) !important;
+  box-shadow: none !important;
+  text-align: center;
+}
+.row.me.invite-row .music-invite-card { margin-top: 8px; }
 
 .music-stage-progress { flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 14px 0; }
 .music-stage-time { flex: none; font-size: 10.5px; color: var(--ink-soft); font-variant-numeric: tabular-nums; }

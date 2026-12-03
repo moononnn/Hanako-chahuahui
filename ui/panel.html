@@ -5759,6 +5759,16 @@
           }
           row = regular.row;
           col = regular.col;
+          /*
+           * 她发起的邀请（2026-12-03）：不套那套像素气泡，改成系统条。
+           * 气泡是说话用的壳，邀请是系统事件；QQ 那边也是居中一条小字，不是对方发的话。
+           * 文字还是走 m.text，不另拼，卡片接着挂在它下面。
+           */
+          if (m.kind === "music-invite" && m.musicInvite?.by === "user") {
+            regular.bubble.classList.add("is-invite-note");
+            row.classList.add("invite-row");
+            renderMusicInviteCard(row, m);
+          }
         }
         // 只把真正需要注意的未读摆出来；已读不占聊天流的位置。
         const read = Boolean(opts.read);
@@ -5835,7 +5845,7 @@
           && (m.role !== "assistant" || isLatestAssistantMessage(m))) bindMessageActions(lastRow, m);
         if (lastRow) renderMessageFeed(lastRow.querySelector(".msg-col"), m);
         // ta 邀你听歌：气泡下面挂一张卡，能直接接下这一场（2026-12-02）。
-        if (lastRow && m.kind === "music-invite") renderMusicInviteCard(lastRow, m);
+        if (lastRow && m.kind === "music-invite" && m.musicInvite?.by !== "user") renderMusicInviteCard(lastRow, m);
       }
       markMessageSoundVisible(m);
       return true;
