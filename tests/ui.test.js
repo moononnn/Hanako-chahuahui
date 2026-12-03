@@ -3027,6 +3027,18 @@ test("默认那张不给改名也不给删：面板不摆按钮，后端也拦�
   assert.match(app, /music\/lists\/:id\/rename[\s\S]{0,600}describeError\(error\)/);
 });
 
+test("el.xxx 必须先登记：漏登记的事件不报错、也不会响", () => {
+  // 2026-12-03 实机踩到：`el.musicNewListOk?.addEventListener(...)` 里的元素根本没登记，
+  // `?.` 把 undefined 吞了，于是「好」那颗按钮点下去什么都不发生。
+  const mapStart = panel.indexOf("const el = {");
+  const mapPart = panel.slice(mapStart, panel.indexOf("};", mapStart));
+  const defined = new Set([...mapPart.matchAll(/^\s*([A-Za-z][A-Za-z0-9]*):/gm)].map((m) => m[1]));
+  const skip = new Set(["dataset", "classList", "style"]);
+  const missing = [...new Set([...panel.matchAll(/\bel\.([A-Za-z][A-Za-z0-9]*)\??\./g)].map((m) => m[1]))]
+    .filter((name) => !skip.has(name) && !defined.has(name));
+  assert.deepEqual(missing, [], `这些元素没登记，事件会默默不生效：${missing.join("、")}`);
+});
+
 test("加歌时能选目标歌单：只有一张就不扰她", () => {
   assert.match(panel, /function chooseListFor\(track\)/);
   assert.match(panel, /if \(mine\.length === 1\) return mine\[0\]\.id/);

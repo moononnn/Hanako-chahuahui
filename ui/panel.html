@@ -143,7 +143,7 @@
             <div class="music-tabs" id="music-tabs"></div>
             <div class="sticker-new-group" id="music-new-list" hidden>
               <input id="music-new-list-name" type="text" maxlength="24" placeholder="给新歌单起个名字" aria-label="新歌单的名字">
-              <button class="sticker-tool" id="music-new-list-ok" type="button">建好了</button>
+              <button class="sticker-tool" id="music-new-list-ok" type="button">好</button>
               <button class="sticker-tool" id="music-new-list-cancel" type="button">算了</button>
             </div>
             <div class="music-list-tools" id="music-list-tools" hidden>
@@ -152,7 +152,7 @@
             </div>
             <div class="sticker-new-group" id="music-rename-row" hidden>
               <input id="music-rename-name" type="text" maxlength="24" placeholder="新的名字" aria-label="歌单新名字">
-              <button class="sticker-tool" id="music-rename-ok" type="button">改好了</button>
+              <button class="sticker-tool" id="music-rename-ok" type="button">好</button>
               <button class="sticker-tool" id="music-rename-cancel" type="button">算了</button>
             </div>
             <div class="music-list-sheet" id="music-list-sheet" hidden></div>
@@ -437,11 +437,15 @@
       musicTabs: document.getElementById("music-tabs"),
       musicNewList: document.getElementById("music-new-list"),
       musicNewListName: document.getElementById("music-new-list-name"),
+      musicNewListOk: document.getElementById("music-new-list-ok"),
+      musicNewListCancel: document.getElementById("music-new-list-cancel"),
       musicListTools: document.getElementById("music-list-tools"),
       musicListRename: document.getElementById("music-list-rename"),
       musicListDelete: document.getElementById("music-list-delete"),
       musicRenameRow: document.getElementById("music-rename-row"),
       musicRenameName: document.getElementById("music-rename-name"),
+      musicRenameOk: document.getElementById("music-rename-ok"),
+      musicRenameCancel: document.getElementById("music-rename-cancel"),
       musicListSheet: document.getElementById("music-list-sheet"),
       musicResultsRows: document.getElementById("music-results-rows"),
       musicTracks: document.getElementById("music-tracks"),
