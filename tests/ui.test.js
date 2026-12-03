@@ -3018,6 +3018,13 @@ test("自己发出的邀请能撤回：不许一直卡在「邀请已发出」�
   assert.match(app, /if \(action === "end"\) \{[\s\S]{0,160}together: null/, "后端 end 真的清场");
   // 整场没了就别再挂「等 ta 回话」，那是没影的事
   assert.match(panel, /if \(!together\) return "这一场已经结束了"/);
+  // 加入了之后她换歌，卡片不许再说「上一场已经结束了」（她就是这么看到的）
+  assert.match(panel, /if \(together.state === "joined"\) \{[\s\S]{0,200}ta 来了，在听/u);
+  assert.doesNotMatch(
+    panel,
+    /const same = together && together\.by === "user" && String\(together\.trackId/u,
+    "别再拿卡片那首跟状态里那首比：一换歌就全错",
+  );
 
   // 真入口在聊天里：伙伴说话走的是 App 自己的模型调用，只看得见 chatTools
   assert.match(app, /chatTools\.push\(TOGETHER_TOOL\)/, "聊天内得真的有这件工具，不然它只能嘴上应");

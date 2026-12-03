@@ -5951,16 +5951,27 @@
     function togetherInviteStateText(m) {
       const together = musicPlayback?.together;
       const trackId = String(m?.musicInvite?.track?.id ?? "");
-      const same = together && together.by === "user" && String(together.trackId ?? "") === trackId;
-      // 整场都没了（她撤回、或散场）就别再说「等 ta 回话」，那是没影的事。
+      // 整场都没了（她撤回、或者散场之后）就别再说「等 ta 回话」，那是没影的事。
       if (!together) return "这一场已经结束了";
-      if (!same) return together.by === "user" ? "上一场已经结束了" : "等 ta 回话…";
+      // ta 发的那一场（卡片上带「来听」按钮）先不管。
+      if (together.by !== "user") return "等 ta 回话…";
+      /*
+       * 这里只看这场现在是什么状态，不再拿卡片上印的是哪首歌去对齐（2026-12-03）。
+       *
+       * 以前先把「卡片那首」和「状态里那首」比对，不一样就一律说「上一场已经结束了」。
+       * 可是一起听加入了就会跟着她换歌走（自动续下一首也算），卡片却永远指着邀请那一刻那首，
+       * 于是好好一场听歌被她自己看成「上一场结束了」。她就是这么发现的。
+       */
       if (together.state === "joined") {
-        // 她换歌之后这场跟着走，卡片上得说现在这首（2026-12-03）。
         const now = musicQueue?.tracks?.[musicQueue?.index] ?? null;
         return now?.title ? `ta 来了，在听《${now.title}》` : "ta 来了，一起听着呢";
       }
       if (together.state === "declined") return "ta 这回没来";
+      // 还在等回话：她要是中途换了歌，说清现在等的是新那首。
+      if (String(together.trackId ?? "") !== trackId) {
+        const now = musicQueue?.tracks?.[musicQueue?.index] ?? null;
+        return now?.title ? `换成了《${now.title}》，还在等 ta` : "还在等 ta 回话…";
+      }
       return "等 ta 回话…";
     }
 
