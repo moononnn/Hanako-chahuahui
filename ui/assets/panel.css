@@ -3003,22 +3003,83 @@ body.ob-open { overflow: hidden; }
 .music-list-tools { flex: none; display: flex; align-items: center; gap: 4px; padding-bottom: 6px; }
 .music-list-tools[hidden] { display: none; }
 .music-list-tools .is-armed { color: #a05042; }
-/* 选歌单加歌时那一块，还是药丸，不弹窗。 */
-.music-list-sheet { flex: none; display: flex; flex-wrap: wrap; gap: 6px; padding: 6px 0 8px; }
+/* 选歌单的那张小卡（2026-12-03 第二版）：贴在按钮旁边，不占版面。 */
 .music-list-sheet[hidden] { display: none; }
-.music-sheet-row { display: flex; flex-wrap: wrap; gap: 6px; flex: 1 1 100%; }
-.music-sheet-note { flex: 1 1 100%; margin: 0; font-size: 11.5px; line-height: 1.5; color: var(--ink-soft); }
-/* 多选的歌单胶囊：勾上就是绿底 + 小钩（2026-12-03）。 */
-.music-pick-list.is-check.on {
-  color: var(--primary-deep, #4f7a44);
-  border-color: rgba(93, 174, 142, .55);
-  background: var(--accent-soft);
+.music-list-sheet.is-float {
+  position: fixed;
+  z-index: 40;
+  width: min(250px, calc(100vw - 24px));
+  box-sizing: border-box;
+  padding: 10px;
+  border-radius: 14px;
+  border: 1px solid var(--line-soft);
+  background: var(--paper, #f7f2e8);
+  box-shadow: 0 14px 30px rgba(60, 48, 32, .18);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }
-.music-pick-list.is-check.on::before { content: "✓ "; }
-.music-pick-list.is-danger { color: #a05042; border-color: rgba(160, 80, 66, .3); }
-.music-pick-list.is-danger:hover { color: #8c4033; border-color: rgba(160, 80, 66, .55); }
-.music-pick-list.is-quiet { color: var(--ink-soft); background: transparent; }
-.music-pick-list.is-main { color: var(--primary-deep, #4f7a44); border-color: rgba(93, 174, 142, .45); background: var(--accent-soft); }
+.music-sheet-title { margin: 0 0 2px; font-size: 11.5px; line-height: 1.5; color: var(--ink-soft); }
+.music-sheet-opts { display: flex; flex-direction: column; gap: 2px; }
+/* 歌单是一个个可勾的行，不是按钮群：一眼看得出这是选项，不是动作。 */
+.music-sheet-opt {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  font-family: inherit;
+  font-size: 12.5px;
+  color: var(--ink, #4a4033);
+  cursor: pointer;
+  text-align: left;
+}
+.music-sheet-opt:hover { background: var(--sunken, rgba(120, 100, 70, .08)); }
+.music-sheet-tick {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
+  border: 1px solid var(--line-soft);
+  display: grid;
+  place-items: center;
+  font-size: 9px;
+  line-height: 1;
+  color: transparent;
+}
+.music-sheet-opt.on .music-sheet-tick { background: var(--primary, #7fa86a); border-color: var(--primary, #7fa86a); color: #fff; }
+.music-sheet-opt-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.music-sheet-opt-count { flex: none; font-size: 11px; color: var(--ink-soft); }
+/* 动作那行跟歌单分开：主操作宽、取消窄，不抢眼睛。 */
+.music-sheet-actions { display: flex; align-items: center; gap: 8px; padding-top: 8px; border-top: 1px solid var(--line-soft); }
+.music-sheet-go {
+  flex: 1.5 1 0;
+  border: 1px solid rgba(93, 174, 142, .45);
+  border-radius: 9px;
+  padding: 7px 10px;
+  background: var(--accent-soft);
+  color: var(--primary-deep, #4f7a44);
+  font-family: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.music-sheet-go:disabled { opacity: .5; cursor: default; }
+.music-sheet-cancel {
+  flex: 1 1 0;
+  border: 0;
+  border-radius: 9px;
+  padding: 7px 8px;
+  background: transparent;
+  color: var(--ink-soft);
+  font-family: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.music-sheet-cancel:hover { color: var(--ink); }
 
 .music-body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 6px; }
 /* 搜索按钮在跑的时侯轻轻呼吸一下：

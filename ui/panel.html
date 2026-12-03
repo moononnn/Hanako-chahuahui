@@ -2309,57 +2309,66 @@
     }
 
     /**
-     * 选歌单：多选（2026-12-03）。
+     * 选歌单：多选、悬浮在点的那颗按钮旁边（2026-12-03 第二版）。
      *
-     * 她的原话：点「加入歌单」直接弹出来让我选，默认勾选我喜欢的，还能同时勾好几张。
-     * 所以这里不是“选一张就关”，而是勾好再确认；默认那张先替她勾上。
-     *
-     * 容器放在 stage-body 顶层，歌单页和搜索页都看得到——
-     * 以前它埋在歌单页里，从搜索页点加入，面板根本不在屏幕上，看着就像没反应。
+     * 第一版把它摊在面板顶上，她看着别扭：按理是该浮在那颗按钮旁边，或者长在歌下面。
+     * 而且歌单胶囊和「加进这些」长得一模一样，一眼分不清哪个是歌单、哪个是动作。
+     * 现在：一个贴着小卡，歌单是一行一个带勾选框，动作单独一行且主次分明。
      */
-    function openListPickFor(track, { excludeId = "", verb = "加进", onPick = null } = {}) {
+    function openListPickFor(track, { excludeId = "", verb = "加进", onPick = null, anchor = null } = {}) {
       const mine = myLists().filter((one) => one.id !== excludeId);
       if (!mine.length) return;
       const box = el.musicListSheet;
       box.innerHTML = "";
       box.hidden = false;
+      box.classList.add("is-float");
 
-      const note = document.createElement("p");
-      note.className = "music-sheet-note";
-      note.textContent = `《${track.title}》${verb}哪几张？（可以选多张）`;
-      box.appendChild(note);
+      const title = document.createElement("p");
+      title.className = "music-sheet-title";
+      title.textContent = `《${track.title}》${verb}哪几张？`;
+      box.appendChild(title);
 
       const picked = new Set();
       const fallback = mine.find((one) => one.isDefault) ?? mine[0];
       picked.add(fallback.id);
 
-      const chips = document.createElement("div");
-      chips.className = "music-sheet-row";
-      for (const list of mine) {
-        const chip = document.createElement("button");
-        chip.type = "button";
-        chip.className = `music-pick-list is-check${picked.has(list.id) ? " on" : ""}`;
-        chip.setAttribute("aria-pressed", picked.has(list.id) ? "true" : "false");
-        chip.textContent = list.name;
-        chip.onclick = () => {
-          if (picked.has(list.id)) picked.delete(list.id);
-          else picked.add(list.id);
-          const on = picked.has(list.id);
-          chip.classList.toggle("on", on);
-          chip.setAttribute("aria-pressed", on ? "true" : "false");
-          ok.disabled = picked.size === 0;
+      const list = document.createElement("div");
+      list.className = "music-sheet-opts";
+      for (const one of mine) {
+        const opt = document.createElement("button");
+        opt.type = "button";
+        opt.className = `music-sheet-opt${picked.has(one.id) ? " on" : ""}`;
+        opt.setAttribute("aria-pressed", picked.has(one.id) ? "true" : "false");
+        const tick = document.createElement("span");
+        tick.className = "music-sheet-tick";
+        tick.textContent = "✓";
+        const name = document.createElement("span");
+        name.className = "music-sheet-opt-name";
+        name.textContent = one.name;
+        const count = document.createElement("span");
+        count.className = "music-sheet-opt-count";
+        count.textContent = one.tracks.length ? String(one.tracks.length) : "";
+        opt.append(tick, name, count);
+        opt.onclick = () => {
+          if (picked.has(one.id)) picked.delete(one.id);
+          else picked.add(one.id);
+          const on = picked.has(one.id);
+          opt.classList.toggle("on", on);
+          opt.setAttribute("aria-pressed", on ? "true" : "false");
+          go.disabled = picked.size === 0;
+          go.textContent = picked.size > 1 ? `加进这 ${picked.size} 张` : `加进「${one.name}」`;
         };
-        chips.appendChild(chip);
+        list.appendChild(opt);
       }
-      box.appendChild(chips);
+      box.appendChild(list);
 
-      const row = document.createElement("div");
-      row.className = "music-sheet-row";
-      const ok = document.createElement("button");
-      ok.type = "button";
-      ok.className = "music-pick-list is-main";
-      ok.textContent = "加进这些";
-      ok.onclick = async () => {
+      const actions = document.createElement("div");
+      actions.className = "music-sheet-actions";
+      const go = document.createElement("button");
+      go.type = "button";
+      go.className = "music-sheet-go";
+      go.textContent = `加进「${fallback.name}」`;
+      go.onclick = async () => {
         if (!picked.size) return;
         const targets = [...picked];
         box.hidden = true;
@@ -2367,13 +2376,39 @@
         if (typeof onPick === "function") await onPick(targets);
         else await addTrackToLists(targets, track, { copying: verb === "复制到" });
       };
-      const shut = document.createElement("button");
-      shut.type = "button";
-      shut.className = "music-pick-list is-quiet";
-      shut.textContent = "算了";
-      shut.onclick = () => { box.hidden = true; box.innerHTML = ""; };
-      row.append(ok, shut);
-      box.appendChild(row);
+      const cancel = document.createElement("button");
+      cancel.type = "button";
+      cancel.className = "music-sheet-cancel";
+      cancel.textContent = "算了";
+      cancel.onclick = () => { box.hidden = true; box.innerHTML = ""; };
+      actions.append(go, cancel);
+      box.appendChild(actions);
+
+      placeListPopover(box, anchor);
+    }
+
+    /** 贴着点的那颗按钮摆：放得下就放下面，放不下就翻到上面，左右不越出窗口。 */
+    function placeListPopover(box, anchor) {
+      const pad = 8;
+      const rect = anchor && typeof anchor.getBoundingClientRect === "function" && anchor.isConnected
+        ? anchor.getBoundingClientRect()
+        : null;
+      box.style.top = "0px";
+      box.style.left = "0px";
+      const size = box.getBoundingClientRect();
+      const winW = window.innerWidth || document.documentElement.clientWidth || 360;
+      const winH = window.innerHeight || document.documentElement.clientHeight || 640;
+      if (!rect) {
+        box.style.left = `${Math.max(pad, (winW - size.width) / 2)}px`;
+        box.style.top = `${Math.max(pad, (winH - size.height) / 2)}px`;
+        return;
+      }
+      let left = rect.left + rect.width / 2 - size.width / 2;
+      left = Math.min(Math.max(pad, left), Math.max(pad, winW - size.width - pad));
+      let top = rect.bottom + 6;
+      if (top + size.height > winH - pad) top = Math.max(pad, rect.top - size.height - 6);
+      box.style.left = `${Math.round(left)}px`;
+      box.style.top = `${Math.round(top)}px`;
     }
 
     /** 一次往好几张歌单里加同一首（或者复制）。报一句话说清成了几张。 */
@@ -2700,7 +2735,7 @@
           copy.textContent = "复制到…";
           copy.onclick = (event) => {
             event.stopPropagation();
-            openListPickFor(track, { excludeId: list.id, verb: "复制到" });
+            openListPickFor(track, { excludeId: list.id, verb: "复制到", anchor: event.currentTarget });
           };
           act.append(copy);
         }
@@ -2790,8 +2825,8 @@
           add.textContent = "加入歌单";
           add.onclick = (event) => {
             event.stopPropagation();
-            // 弹出来多选，默认勾上「我喜欢的」（2026-12-03）。
-            openListPickFor(song);
+            // 弹出来多选，默认勾上「我喜欢的」，贴在这颗按钮旁边（2026-12-03）。
+            openListPickFor(song, { anchor: event.currentTarget });
           };
 
           act.append(play, add);
@@ -2905,6 +2940,7 @@
             // B 站这边可能一次拆出好几 P：先选目标歌单（可多选），再把每一 P 都放进去。
             add.disabled = true;
             openListPickFor({ title: row.title }, {
+              anchor: event.currentTarget,
               onPick: async (targets) => {
                 try {
                   const tracks = await expandBiliVideo(row.bvid);
@@ -2999,12 +3035,20 @@
     el.musicPickerBtn?.addEventListener("click", toggleListPicker);
     // 点别处、或者按 Esc，下拉就收起来（窄框里它盖着列表，不能一直赖在那里）。
     document.addEventListener("click", (event) => {
+      if (!el.musicListSheet.hidden && !el.musicListSheet.contains(event.target)) {
+        // 贴着按钮的那张卡：点别处就收，别一直罜在那儿
+        const insidePickerBtn = event.target.closest?.(".music-row-btn, .music-row-act");
+        if (!insidePickerBtn) { el.musicListSheet.hidden = true; el.musicListSheet.innerHTML = ""; }
+      }
       if (el.musicTabs.hidden) return;
       if (el.musicPicker?.contains(event.target)) return;
       closeListPicker();
     }, true);
     document.addEventListener("keydown", (event) => {
-      if (event.key === "Escape" && !el.musicTabs.hidden) closeListPicker();
+      if (event.key === "Escape") {
+        if (!el.musicListSheet.hidden) { el.musicListSheet.hidden = true; el.musicListSheet.innerHTML = ""; }
+        if (!el.musicTabs.hidden) closeListPicker();
+      }
     });
     el.musicBarMode.addEventListener("click", cycleMusicMode);
     el.musicStageVol.addEventListener("click", () => {

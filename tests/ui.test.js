@@ -3019,7 +3019,7 @@ test("自定义歌单：跟表情包同一套，＋ 就地输入（2026-12-03）
 test("管理态里能把一首歌复制到另一张歌单（2026-12-03）", () => {
   // 她要的：把「我喜欢的」里那几首放到新建的那张去。复制，不挪。
   assert.match(panel, /if \(musicManageMode\) \{[\s\S]{0,260}copy\.textContent = "复制到…"/);
-  assert.match(panel, /openListPickFor\(track, \{ excludeId: list\.id, verb: "复制到" \}\)/);
+  assert.match(panel, /openListPickFor\(track, \{ excludeId: list\.id, verb: "复制到", anchor: event\.currentTarget \}\)/);
   assert.match(panel, /addTrackToLists\(targets, track, \{ copying: verb === "复制到" \}\)/);
   // 复制到哪张不该把当前这张也列进去
   assert.match(panel, /const mine = myLists\(\)\.filter\(\(one\) => one\.id !== excludeId\)/);
@@ -3061,14 +3061,30 @@ test("el.xxx 必须先登记：漏登记的事件不报错、也不会响", () =
   assert.deepEqual(missing, [], `这些元素没登记，事件会默默不生效：${missing.join("、")}`);
 });
 
+test("选歌单的小卡浮在按钮旁边，歌单行和动作品级分开（2026-12-03）", () => {
+  // 她截图的三个意见：放顶头奇怪、歌单与按钮长得一样、都紧贴左侧没空隙。
+  assert.match(panel, /classList\.add\("is-float"\)/);
+  assert.match(panel, /function placeListPopover\(box, anchor\)/);
+  assert.match(panel, /openListPickFor\(song, \{ anchor: event\.currentTarget \}\)/);
+  assert.match(panel, /openListPickFor\(track, \{ excludeId: list\.id, verb: "复制到", anchor: event\.currentTarget \}\)/);
+  // 歌单是可勾的行，动作是另一行
+  assert.match(panel, /opt\.className = `music-sheet-opt\$\{picked\.has\(one\.id\) \? " on" : ""\}`/);
+  assert.match(panel, /go\.className = "music-sheet-go"/);
+  assert.match(panelCss, /\.music-list-sheet\.is-float \{/);
+  assert.match(panelCss, /position: fixed;/);
+  assert.match(panelCss, /\.music-sheet-opt\.on \.music-sheet-tick \{/);
+  assert.match(panelCss, /\.music-sheet-go \{[\s\S]{0,80}flex: 1\.5 1 0/);
+  assert.match(panelCss, /\.music-sheet-cancel \{[\s\S]{0,80}flex: 1 1 0/);
+});
+
 test("加歌时弹多选：默认勾上「我喜欢的」，能同时勾好几张（2026-12-03）", () => {
   // 她的原话：默认就加入我喜欢的，点加入歌单弹出来让我选，还能同时勾好几个。
-  assert.match(panel, /function openListPickFor\(track, \{ excludeId = "", verb = "加进", onPick = null \} = \{\}\)/);
+  assert.match(panel, /function openListPickFor\(track, \{ excludeId = "", verb = "加进", onPick = null, anchor = null \} = \{\}\)/);
   assert.match(panel, /const fallback = mine\.find\(\(one\) => one\.isDefault\) \?\? mine\[0\];/);
   assert.match(panel, /picked\.add\(fallback\.id\)/, "默认那张先替她勾上");
-  assert.match(panel, /chip\.className = `music-pick-list is-check\$\{picked\.has\(list\.id\) \? " on" : ""\}`/);
-  assert.match(panel, /ok\.textContent = "加进这些"/);
-  assert.match(panelCss, /\.music-pick-list\.is-check\.on /);
+  assert.match(panel, /opt\.className = `music-sheet-opt\$\{picked\.has\(one\.id\) \? " on" : ""\}`/);
+  assert.match(panel, /go\.className = "music-sheet-go"/);
+  assert.match(panelCss, /\.music-sheet-opt\.on \.music-sheet-tick \{/);
 });
 
 test("选歌单的浮层放在两个页都能看到的位置：搜索页点加入不能没反应", () => {
@@ -3087,7 +3103,7 @@ test("搜索结果里那颗播放键能暂停：再点不是重放", () => {
 });
 
 test("加歌时能选目标歌单：从搜索页点就能弹出来", () => {
-  assert.match(panel, /openListPickFor\(song\)/);
+  assert.match(panel, /openListPickFor\(song, \{ anchor: event\.currentTarget \}\)/);
   assert.match(panel, /await addTrackToLists\(targets, track, \{ copying: verb === "复制到" \}\)/);
 });
 
@@ -3100,7 +3116,7 @@ test("歌单改成下拉：窄框里再多几张也装得下（2026-12-03）", (
   assert.match(panel, /function closeListPicker\(\)/);
   // 点外面、按 Esc 都要收
   assert.match(panel, /if \(el\.musicPicker\?\.contains\(event\.target\)\) return;\s*\n\s*closeListPicker\(\);/);
-  assert.match(panel, /event\.key === "Escape" && !el\.musicTabs\.hidden/);
+  assert.match(panel, /if \(event\.key === "Escape"\) \{[\s\S]{0,200}closeListPicker\(\);/);
   // 新建放在下拉底部，行里不再挤 ＋
   assert.match(panel, /add\.className = "music-picker-row is-add"/);
   // 药丸那套样式彻底拆了
