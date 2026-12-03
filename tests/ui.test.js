@@ -2832,7 +2832,6 @@ test("自绘提示：原生 title 全部迁走，不再弹系统灰框", () => {
   assert.match(panelCss, /\.app-tip \{/);
   assert.match(panel, /^    setupTooltips\(\);$/m);
   // 音乐面板里的几处都要走 data-tip
-  assert.match(panel, /add\.dataset\.tip = "排进队列"/);
   assert.match(panel, /open\.dataset\.tip = "在 B 站打开这个视频"/);
 });
 
@@ -2862,7 +2861,8 @@ test("专注浏览：列表往下滚就收起上面那几块，滚回顶部再�
   assert.match(panelCss, /overflow-anchor: none/, "别让浏览器在高度变化时挪内容");
   assert.match(panel, /bindFocusScroll\(el\.musicTracks\)/);
   assert.match(panel, /bindFocusScroll\(el\.musicResultsRows\)/);
-  assert.match(panel, /bindFocusScroll\(el\.musicQueueList\)/);
+  // 队列那一页已经拆了（2026-12-03），第三个列表自然也跟着没了
+  assert.doesNotMatch(panel, /bindFocusScroll\(el\.musicQueueList\)/);
   // 换页要还原，不然收起状态被带到新那一页
   assert.match(panel, /el\.musicStage\.classList\.remove\("compact"\)/);
 
@@ -2979,7 +2979,7 @@ test("我邀 ta 听歌：落进消息流，不许只闪一句（2026-12-03）", 
   assert.match(panel, /ta 来了，一起听着呢/);
   assert.match(panel, /ta 这回没来/);
   // 邀完要当场出现在聊天里
-  assert.match(panel, /action: "invite", agentId: current \}\);[\s\S]{0,260}await reloadCurrentThread\(\)/);
+  assert.match(panel, /action: "invite",[\s\S]{0,700}await reloadCurrentThread\(\)/);
   assert.match(panelCss, /\.music-invite-card\.is-mine/);
   assert.match(panelCss, /\.music-invite-state/);
 });
@@ -3002,6 +3002,30 @@ test("邀请卡的两个毛病：心穿模、没封面一个白框（2026-12-03�
   assert.match(panelCss, /\.music-invite-cover\.is-empty \{ display: grid/);
   // 卡片底色用纸色，别跟系统条和自己的气泡撞脸
   assert.match(panelCss, /\.music-invite-card\.is-mine \{[\s\S]{0,120}background: var\(--paper\)/);
+});
+
+test("队列那一页拆了：听的直接就是歌单本身，没有临时排队", () => {
+  // 她拍的：不做临时歌单，直接在列表里循环/随机就行。
+  assert.doesNotMatch(panel, /data-pane="queue"/, "「接下来」那个页签不该还在");
+  assert.doesNotMatch(panel, /function enqueueTrack/, "「排进队列」那个动作也拆了");
+  assert.doesNotMatch(panel, /music-queue-list/, "队列那一页的容器也没了");
+});
+
+test("随机播放洗一轮：切到随机就重排，放完再洗", () => {
+  assert.match(panel, /shuffle: musicMode === "shuffle"/);
+  assert.match(panel, /if \(musicTrack && musicQueue\.source\.listId\) playFromList\(musicQueue\.source\.listId, musicTrack\)/);
+  const queueSrc = fs.readFileSync(new URL("../lib/music-queue.js", import.meta.url), "utf8");
+  assert.match(queueSrc, /if \(shuffle && tracks\.length > 1\)/);
+  assert.match(queueSrc, /reshuffled: true/, "一轮走完得重洗，不然随机只是个固定顺序在转");
+});
+
+test("邀 ta 听歌时能挑歌单：卡片上写得清是哪张", () => {
+  assert.match(panel, /function pickTogetherList\(\)/);
+  assert.match(panel, /listId: listId \|\| "",[\s\S]{0,80}shuffle: musicMode === "shuffle"/);
+  assert.match(panel, /musicTogetherPicker/);
+  // 后端：选了别的歌单就真把队列换过去，并把队列一并回给她
+  assert.match(app, /const wantedList = String\(body\?\.listId \?\? ""\)\.trim\(\)/);
+  assert.match(app, /return c\.json\(\{ ok: true, playback: next, queue, switched: Boolean\(picked\) \}\)/);
 });
 
 test("自己发出的邀请能撤回：不许一直卡在「邀请已发出」（2026-12-03）", () => {

@@ -156,3 +156,65 @@ test("空队列不报错，current 是 null", () => {
   assert.equal(queue.get().current, null);
   assert.equal(queue.step(1), null);
 });
+
+/* ── 随机洗一轮（2026-12-03）────────────────────────────────
+ *
+ * 她拍板：不要临时队列了，听的就是歌单本身；随机要洗一轮，放完再洗。
+ */
+
+const sixTracks = [1, 2, 3, 4, 5, 6].map((n) => track(n, `歌${n}`));
+
+function listOf(tracks) {
+  return { id: "lst_abcdefgh", name: "我喜欢的", tracks };
+}
+
+test("随机从当前这首先放，剩下打乱，不丢不多", () => {
+  const queue = createMusicQueue(tempDir());
+  const result = queue.fromList(listOf(sixTracks), "3", { shuffle: true });
+
+  assert.equal(result.current.id, "3", "点的这首先放");
+  assert.equal(result.shuffle, true);
+  assert.equal(result.tracks.length, 6);
+  assert.deepEqual(
+    [...result.tracks.map((one) => one.id)].sort(),
+    ["1", "2", "3", "4", "5", "6"],
+    "洗牌只换顺序，不丢歌也不重复",
+  );
+});
+
+test("列表循环时洗牌就是普通顺序，不打乱", () => {
+  const queue = createMusicQueue(tempDir());
+  const result = queue.fromList(listOf(sixTracks), "2");
+
+  assert.deepEqual(result.tracks.map((one) => one.id), ["2", "3", "4", "5", "6"]);
+  assert.equal(result.shuffle, false);
+});
+
+test("随机那一轮走完：重新洗一遍再开一轮，不是原顺序循环", () => {
+  const queue = createMusicQueue(tempDir());
+  queue.fromList(listOf(sixTracks), "1", { shuffle: true });
+  // 走到最后一首
+  for (let i = 0; i < 5; i += 1) queue.step(1);
+  assert.equal(queue.get().index, 5);
+
+  const wrapped = queue.step(1);
+
+  assert.equal(wrapped.reshuffled, true, "到尾了要重洗");
+  assert.equal(queue.get().index, 0);
+  assert.equal(queue.get().tracks.length, 6);
+  assert.deepEqual(
+    [...queue.get().tracks.map((one) => one.id)].sort(),
+    ["1", "2", "3", "4", "5", "6"],
+  );
+});
+
+test("列表循环到尾就是老老实实绕回第一首，不重排", () => {
+  const queue = createMusicQueue(tempDir());
+  queue.fromList(listOf(sixTracks), "1");
+  for (let i = 0; i < 5; i += 1) queue.step(1);
+
+  queue.step(1);
+
+  assert.equal(queue.get().index, 0);
+  assert.equal(queue.get().current.id, "1", "没洗过牌，顺序照旧");
+});

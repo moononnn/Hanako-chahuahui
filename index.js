@@ -12575,10 +12575,11 @@ export function apply(ctx) {
         const body = await c.req.json().catch(() => ({}));
         const list = musicLists.get(body?.listId);
         if (!list) return c.json({ ok: false, error: { message: "没找到这个歌单" } }, 404);
-        const queue = musicQueue.fromList(list, body?.trackId);
+        // 随机播放时洗一轮（2026-12-03）：当前这首放第一，剩下打乱，一轮里不重复。
+        const queue = musicQueue.fromList(list, body?.trackId, { shuffle: body?.shuffle === true });
         if (!queue) return c.json({ ok: false, error: { message: "这个歌单里没有能放的歌" } }, 400);
         noteCurrent(queue);
-        diagnostics({ event: "music.queue.play", listId: list.id, size: queue.tracks.length });
+        diagnostics({ event: "music.queue.play", listId: list.id, size: queue.tracks.length, shuffle: queue.shuffle === true });
         return c.json({ ok: true, queue, track: queue.current });
       });
 
@@ -12836,8 +12837,20 @@ export function apply(ctx) {
         if (!agentId) return c.json({ ok: false, error: { message: "先说跟谁一起听" } }, 400);
 
         if (action === "invite") {
-          const queue = musicQueue.get();
-          const track = queue?.current ?? null;
+          /*
+           * 邀请可以指定听哪张歌单（2026-12-03）。
+           * 以前只能邀「现在放的那首」，而她可能就想让 ta 听另一张。
+           * 选了歌单就从那张开：她正在听的那首属于它，就从那首开始，否则从第一首。
+           */
+          const wantedList = String(body?.listId ?? "").trim();
+          const queueNow = musicQueue.get();
+          const picked = wantedList ? musicLists.get(wantedList) : null;
+          if (wantedList && !picked) return c.json({ ok: false, error: { message: "没找到这张歌单" } }, 404);
+          const queue = picked
+            ? musicQueue.fromList(picked, queueNow?.current?.id, { shuffle: body?.shuffle === true })
+            : queueNow;
+          if (!queue?.current) return c.json({ ok: false, error: { message: "这张歌单里没有能放的歌" } }, 400);
+          const track = queue.current;
           const list = queue?.source?.listId ? musicLists.get(queue.source.listId) : null;
           const next = musicPlayback.set({
             together: {
@@ -12860,7 +12873,8 @@ export function apply(ctx) {
             listName: String(list?.name ?? ""),
             track,
           });
-          return c.json({ ok: true, playback: next });
+          // 把队列一并回给她：选的是另一张歌单时，她这边也得真的放那张（2026-12-03）。
+          return c.json({ ok: true, playback: next, queue, switched: Boolean(picked) });
         }
 
         if (action === "accept" || action === "join" || action === "decline" || action === "leave") {

@@ -107,6 +107,7 @@
           <button class="sticker-tool" id="music-decline" type="button" hidden>算了</button>
           <button class="sticker-tool" id="music-invite" type="button" hidden>邀请 ta 一起听</button>
         </div>
+        <div class="music-together-picker" id="music-together-picker" hidden></div>
         <div class="music-stage-player">
           <div class="music-stage-cover" id="music-stage-cover">
             <img id="music-stage-cover-img" alt="" hidden>
@@ -136,7 +137,6 @@
         <div class="music-seg" id="music-seg" role="tablist">
           <button type="button" data-pane="list" class="on">歌单</button>
           <button type="button" data-pane="search">搜索</button>
-          <button type="button" data-pane="queue">接下来</button>
         </div>
         <div class="music-stage-body">
           <div class="music-pane" id="music-pane-list">
@@ -153,9 +153,6 @@
               <button type="button" data-source="bilibili" role="tab">B站</button>
             </div>
             <div class="music-results-rows" id="music-results-rows"></div>
-          </div>
-          <div class="music-pane" id="music-pane-queue" hidden>
-            <div class="music-queue-list" id="music-queue-list"></div>
           </div>
         </div>
       </div>
@@ -415,11 +412,10 @@
       musicSeg: document.getElementById("music-seg"),
       musicPaneList: document.getElementById("music-pane-list"),
       musicPaneSearch: document.getElementById("music-pane-search"),
-      musicPaneQueue: document.getElementById("music-pane-queue"),
-      musicQueueList: document.getElementById("music-queue-list"),
       musicDrawerClose: document.getElementById("music-drawer-close"),
       musicInvite: document.getElementById("music-invite"),
       musicDecline: document.getElementById("music-decline"),
+      musicTogetherPicker: document.getElementById("music-together-picker"),
       musicStageEyebrow: document.getElementById("music-stage-eyebrow"),
       musicSearch: document.getElementById("music-search"),
       musicSearchGo: document.getElementById("music-search-go"),
@@ -1359,74 +1355,7 @@
       musicIndex = index;
       musicTotal = musicQueue.tracks.length;
       if (musicQueue.source.listId) musicListId = musicQueue.source.listId;
-      paintMusicQueue();
       paintMusicTracks();
-    }
-
-    /** 队列那一页 + 标签上的数目。队列是「现在这首之后还要放什么」。 */
-    function paintMusicQueue() {
-      const rest = Math.max(0, musicQueue.tracks.length - musicQueue.index - 1);
-      const queueBtn = el.musicSeg?.querySelector('button[data-pane="queue"]');
-      if (queueBtn) queueBtn.textContent = rest ? `接下来 ${rest}` : "接下来";
-      if (!el.musicQueueList) return;
-
-      el.musicQueueList.innerHTML = "";
-      const rows = musicQueue.tracks.slice(musicQueue.index + 1);
-      if (!rows.length) {
-        const tip = document.createElement("p");
-        tip.className = "music-empty";
-        tip.textContent = musicQueue.tracks.length
-          ? "就这一首，放完就停。想要接着听，去歌单里点 ＋ 排进来。"
-          : "队列是空的。先在歌单里点一首。";
-        el.musicQueueList.appendChild(tip);
-        return;
-      }
-
-      rows.forEach((track) => {
-        const row = document.createElement("div");
-        row.className = "music-row";
-
-        const main = document.createElement("div");
-        main.className = "music-row-main";
-        const title = document.createElement("div");
-        title.className = "music-row-title";
-        title.textContent = track.title;
-        const sub = document.createElement("div");
-        sub.className = "music-row-sub";
-        sub.textContent = track.artists || "";
-        main.append(title, sub);
-        main.onclick = () => {
-          const at = musicQueue.tracks.findIndex((one) => one.id === track.id);
-          if (at < 0) return;
-          applyMusicQueue({ ...musicQueue, index: at });
-          void startTrack(track);
-          void api("POST", "music/queue/step", { delta: at - musicQueue.index }).catch(() => {});
-        };
-
-        const act = document.createElement("div");
-        act.className = "music-row-act";
-        const del = document.createElement("button");
-        del.type = "button";
-        del.className = "music-act";
-        del.textContent = "×";
-        del.dataset.tip = "从队列里拿掉";
-        del.setAttribute("aria-label", `把《${track.title}》从队列里拿掉`);
-        del.onclick = (event) => {
-          event.stopPropagation();
-          applyMusicQueue({
-            ...musicQueue,
-            tracks: musicQueue.tracks.filter((one) => one.id !== track.id),
-          });
-          paintMusicQueue();
-          void api("POST", "music/queue/remove", { trackId: track.id })
-            .then((data) => { if (data?.queue) applyMusicQueue(data.queue); })
-            .catch(() => {});
-        };
-        act.append(del);
-
-        row.append(main, act);
-        el.musicQueueList.appendChild(row);
-      });
     }
 
     /**
@@ -1509,20 +1438,25 @@
       }
     }
 
-    /** 从歌单里点一首：这首排第一，它后面的跟着排。 */
+    /**
+     * 从歌单里点一首：这张歌单就从这首开始往下放（2026-12-03）。
+     *
+     * 已经没有「队列」这层了：听的就是这张歌单本身，这首歌只是当前那个位置。
+     * 随机模式下后端直接洗一轮，当前这首先放，剩下打乱，所以一轮里不会重复。
+     */
     function playFromList(listId, track) {
       if (!track) return;
       const list = musicLists.find((one) => one.id === listId) || null;
       const at = list ? list.tracks.findIndex((one) => one.id === track.id) : -1;
       const tail = list && at >= 0 ? list.tracks.slice(at) : [track];
       applyMusicQueue({ tracks: tail, index: 0, source: { listId: listId || "", name: list?.name || "" } });
-      void api("POST", "music/queue/play", { listId, trackId: track.id })
+      void api("POST", "music/queue/play", { listId, trackId: track.id, shuffle: musicMode === "shuffle" })
         .then((data) => { if (data?.queue) applyMusicQueue(data.queue); })
         .catch(() => {});
       void startTrack(track);
     }
 
-    /** 只放这一首（搜索结果「马上听」），队列被它顶掉。 */
+    /** 只放这一首（搜索里点「马上听」）：不进任何歌单，就听它。 */
     function playOneTrack(track) {
       if (!track) return;
       applyMusicQueue({ tracks: [track], index: 0, source: { listId: "", name: "" } });
@@ -1530,20 +1464,6 @@
         .then((data) => { if (data?.queue) applyMusicQueue(data.queue); })
         .catch(() => {});
       void startTrack(track);
-    }
-
-    /** 排进队尾：不动正在放的这首，也不改播放顺序。 */
-    function enqueueTrack(track) {
-      if (!track) return;
-      if (musicQueue.tracks.some((one) => one.id === track.id)) {
-        setStatus(`《${track.title}》已经在队列里了`);
-        return;
-      }
-      applyMusicQueue({ ...musicQueue, tracks: [...musicQueue.tracks, track] });
-      setStatus(`已排进队列：${track.title}`);
-      void api("POST", "music/queue/add", { track })
-        .then((data) => { if (data?.queue) applyMusicQueue(data.queue); })
-        .catch(() => {});
     }
 
     /**
@@ -1600,7 +1520,8 @@
       const mine = current && together && together.agentId === current ? together : null;
       if (mine?.state === "joined") return leaveListenTogether();
       if (mine?.by === "partner" && mine?.state === "invited") return acceptTogetherInvite();
-      return inviteToListenTogether();
+      // 发邀请前先选听哪张（2026-12-03）：她有不止一张歌单时，这就是唯一能选的地方。
+      return pickTogetherList();
     }
 
     /**
@@ -1688,18 +1609,59 @@
       }
     }
 
-    /** 点邀请：把这首推给当前这位伙伴，让 ta 下一轮看到。 */
-    async function inviteToListenTogether() {
+    /**
+     * 点邀请：先选听哪张歌单（2026-12-03）。
+     *
+     * 以前只能邀「现在放的那首」，想让她听另一张就没辙。
+     * 现在点下去先长出她那几张歌单，点哪张就邀哪张——
+     * 选到不是当前在放的那张，她这边也跟着换过去，不然两边听的不是同一张。
+     */
+    function pickTogetherList() {
       if (!current) return;
-      if (!musicTrack) { setStatus("先放一首歌，再邀 ta"); return; }
+      const box = el.musicTogetherPicker;
+      if (!box) return;
+      if (!box.hidden) { box.hidden = true; return; }
+      const mine = musicLists.filter((one) => !one.agentId);
+      if (!mine.length) { setStatus("还没建歌单，先建一张再邀"); return; }
+      box.innerHTML = "";
+      for (const list of mine) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "music-pick-list";
+        button.textContent = list.tracks?.length ? `${list.name}（${list.tracks.length}）` : list.name;
+        button.onclick = () => {
+          box.hidden = true;
+          void inviteToListenTogether(list.id);
+        };
+        box.appendChild(button);
+      }
+      box.hidden = false;
+    }
+
+    /** 真正发出邀请。listId 给了就先切到那张歌单。 */
+    async function inviteToListenTogether(listId = "") {
+      if (!current) return;
+      const goingToList = Boolean(listId && listId !== musicQueue.source.listId);
+      if (!musicTrack && !listId) { setStatus("先放一首歌，再邀 ta"); return; }
       try {
-        const data = await api("POST", "music/together", { action: "invite", agentId: current });
+        const data = await api("POST", "music/together", {
+          action: "invite",
+          agentId: current,
+          listId: listId || "",
+          shuffle: musicMode === "shuffle",
+        });
         if (data?.playback) musicPlayback = data.playback;
+        if (data?.queue) {
+          applyMusicQueue(data.queue);
+          // 选了另一张歌单：这边也真的放那张，不然她以为在听这张。
+          if (goingToList && data.queue.current) void startTrack(data.queue.current);
+        }
         paintMusicTogether();
         // 邀请现在会落进消息流（2026-12-03）：重新拉一遍，让那张卡当场出现在聊天里。
         // 以前只闪一句三秒的话，翻回聊天根本找不到这件事。
         await reloadCurrentThread();
-        setStatus(`已经把这首放给 ta 听了，等 ta 回一句`);
+        const which = data?.queue?.source?.name || musicTrack?.title || "这首";
+        setStatus(`邀 ta 听《${which}》，等 ta 回一句`);
       } catch (error) {
         setStatus(`没邀上：${error.message}`);
       }
@@ -1754,6 +1716,12 @@
       try { localStorage.setItem(MUSIC_MODE_KEY, musicMode); } catch (error) { /* 存不了就只活在这次 */ }
       paintMusicMode();
       setStatus(`播放模式：${MUSIC_MODE_LABEL[musicMode]}`);
+      /*
+       * 从列表循环切到随机时，要让后端重新洗一轮（2026-12-03），
+       * 不然它只是在已经排好的顺序上往前走，跟列表循环没区别。
+       * 换回列表循环也一样：重新从当前这首按歌单顺序排。
+       */
+      if (musicTrack && musicQueue.source.listId) playFromList(musicQueue.source.listId, musicTrack);
     }
 
     function applyMusicVolume(next) {
@@ -1921,7 +1889,6 @@
       el.musicStage.hidden = false;
       el.musicButton.classList.add("is-open");
       paintMusicBar();
-      paintMusicQueue();
       if (pane) setMusicPane(pane);
       void loadMusicLists();
       // 只把队列读回来看，**不自动开声**。
@@ -1987,20 +1954,18 @@
     function bindFocusScrollAll() {
       bindFocusScroll(el.musicTracks);
       bindFocusScroll(el.musicResultsRows);
-      bindFocusScroll(el.musicQueueList);
     }
 
     function setMusicPane(pane) {
-      const wanted = pane === "search" || pane === "queue" ? pane : "list";
-      // 先记住原来在哪页：同一个页里重新搜一次不该把专注态撤掉（2026-12-03）
-      const current = !el.musicPaneList.hidden ? "list" : !el.musicPaneSearch.hidden ? "search" : "queue";
+      const wanted = pane === "search" ? "search" : "list";
+      // 先记住原来在哪页：同一个页里重新搜一次不该把专注态撤掉（2026-12-03）。
+      // 「接下来」那页已经拆了（2026-12-03）：队列不是另一套歌单了，听的就是歌单本身。
+      const current = !el.musicPaneList.hidden ? "list" : "search";
       el.musicPaneList.hidden = wanted !== "list";
       el.musicPaneSearch.hidden = wanted !== "search";
-      el.musicPaneQueue.hidden = wanted !== "queue";
       for (const btn of el.musicSeg.querySelectorAll("button[data-pane]")) {
         btn.classList.toggle("on", btn.dataset.pane === wanted);
       }
-      if (wanted === "queue") paintMusicQueue();
       // 切回歌单就把滚动重新接一遍：那一页刚才是 display:none，量不出来（2026-12-02）
       if (wanted === "list") armMarquees(el.musicTracks);
       // 真的换了页才还原：新那一页还没滚，收起状态不该带过来。
@@ -2071,7 +2036,6 @@
         }
         paintMusicTabs();
         paintMusicTracks();
-        paintMusicQueue();
       } catch (error) {
         el.musicTracks.innerHTML = "";
         const tip = document.createElement("p");
@@ -2373,17 +2337,6 @@
           playFromList(list.id, track);
         };
 
-        const add = document.createElement("button");
-        add.type = "button";
-        add.className = "music-act is-add";
-        add.textContent = "＋";
-        add.dataset.tip = "排进队列";
-        add.setAttribute("aria-label", `把《${track.title}》排进队列`);
-        add.onclick = (event) => {
-          event.stopPropagation();
-          enqueueTrack(track);
-        };
-
         const del = document.createElement("button");
         del.type = "button";
         del.className = "music-row-btn";
@@ -2398,7 +2351,7 @@
           }
         };
 
-        act.append(play, add, del);
+        act.append(play, del);
         row.append(main, act);
         el.musicTracks.appendChild(row);
       });
