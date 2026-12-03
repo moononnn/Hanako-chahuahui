@@ -2786,7 +2786,7 @@ body.ob-open { overflow: hidden; }
 .music-stage-body { flex: 1 1 auto; min-height: 120px; display: flex; flex-direction: column; overflow: hidden; }
 .music-pane { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; padding: 0 14px 10px; }
 .music-pane[hidden] { display: none; }
-.music-queue-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: clip; }
+.music-queue-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: clip; overflow-anchor: none; }
 .music-results-rows { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
 
 .music-search { display: flex; gap: 8px; padding: 0 0 8px; }
@@ -2868,8 +2868,8 @@ body.ob-open { overflow: hidden; }
    这块列表其实一直是「可以横向滚」的（2026-12-03 查到的元凶）。
    标题那行里装着比容器宽的内容，触控板的横向惯性、shift+滚轮都能把整行推着走，
    看起来就是字自己莫名其妙地抖。clip 不是滚动容器，推不动，最彻底。 */
-.music-tracks { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; overflow-x: clip; }
-.music-results-rows { overflow-x: hidden; overflow-x: clip; }
+.music-tracks { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; overflow-x: clip; overflow-anchor: none; }
+.music-results-rows { overflow-x: hidden; overflow-x: clip; overflow-anchor: none; }
 .music-section-head {
   display: flex;
   align-items: center;

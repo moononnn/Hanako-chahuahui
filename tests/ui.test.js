@@ -2849,8 +2849,14 @@ test("搜索按钮用放大镜，不写字", () => {
 test("专注浏览：列表往下滚就收起上面那几块，滚回顶部再放回来（2026-12-02）", () => {
   // 她的原话：浏览搜索结果时只有下半部分能滚，很别扭；滚轮往下滑就自动缩放。
   assert.match(panel, /function bindFocusScroll\(box\)/);
-  assert.match(panel, /if \(!compact && box\.scrollTop > 48\) el\.musicStage\.classList\.add\("compact"\)/);
-  assert.match(panel, /else if \(compact && box\.scrollTop < 12\) el\.musicStage\.classList\.remove\("compact"\)/, "两个阀值要分开，不然在临界点上来回抽");
+  // 2026-12-03：改成滚轮驱动，不再听 scroll —— 收起会改容器高度，高度变就改 scrollTop，
+  // scrollTop 又触发下一轮判断，自己推自己，滚一下能抽半天。
+  assert.match(panel, /box\.addEventListener\("wheel"/, "用滚轮驱动");
+  assert.match(panel, /if \(!compact && dy > 0 && box\.scrollTop > 44\) \{[\s\S]{0,80}classList\.add\("compact"\)/);
+  assert.match(panel, /else if \(compact && dy < 0 && box\.scrollTop < 10\) \{[\s\S]{0,80}classList\.remove\("compact"\)/, "两个阀值要分开，还要看方向");
+  assert.match(panel, /lockedUntil = now \+ 420/, "切完锁一下，布局动画期间不再响应");
+  assert.doesNotMatch(panel, /box\.addEventListener\("scroll", \(\) => \{\s*const compact/, "不许再用 scroll 驱状态");
+  assert.match(panelCss, /overflow-anchor: none/, "别让浏览器在高度变化时挪内容");
   assert.match(panel, /bindFocusScroll\(el\.musicTracks\)/);
   assert.match(panel, /bindFocusScroll\(el\.musicResultsRows\)/);
   assert.match(panel, /bindFocusScroll\(el\.musicQueueList\)/);

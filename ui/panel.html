@@ -1909,16 +1909,33 @@
      * 专注浏览（2026-12-02）。
      *
      * 列表往下滚一截，上面那几块常驻的就把高度收起来，把空间让给列表；
-     * 滚回顶部再放回来。两个阀值分开（进 48、出 12），不然在临界点上会来回抽。
+     * 滚回顶部再放回来。两个阀值分开（进 44、出 10），不然在临界点上会来回抽。
      * 三个列表都要接：歌单、搜索结果、队列。
+     *
+     * 2026-12-03 改成用滚轮驱动，不再听 scroll：
+     * 收起本身会改容器高度，高度一变可滚范围就变，浏览器会跟着动 scrollTop，
+     * 而 scrollTop 又反过来触发下一次判断——自己推自己。滚轮就是那一下，
+     * 推完就锁 420 毫秒，布局怎么动都不再影响状态。
      */
     function bindFocusScroll(box) {
       if (!box || box.dataset.focusBound === "1") return;
       box.dataset.focusBound = "1";
-      box.addEventListener("scroll", () => {
+      let lockedUntil = 0;
+      box.addEventListener("wheel", (event) => {
+        // Ctrl + 滚轮是缩放，不掺和
+        if (event.ctrlKey) return;
+        const dy = Number(event.deltaY) || 0;
+        if (!dy) return;
+        const now = Date.now();
+        if (now < lockedUntil) return;
         const compact = el.musicStage.classList.contains("compact");
-        if (!compact && box.scrollTop > 48) el.musicStage.classList.add("compact");
-        else if (compact && box.scrollTop < 12) el.musicStage.classList.remove("compact");
+        if (!compact && dy > 0 && box.scrollTop > 44) {
+          el.musicStage.classList.add("compact");
+          lockedUntil = now + 420;
+        } else if (compact && dy < 0 && box.scrollTop < 10) {
+          el.musicStage.classList.remove("compact");
+          lockedUntil = now + 420;
+        }
       }, { passive: true });
     }
 
