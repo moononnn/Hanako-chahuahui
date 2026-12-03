@@ -249,15 +249,29 @@ textarea { min-height: 104px; resize: vertical; line-height: 1.6; }
 .voice-group[open] > summary::after { transform: rotate(90deg); }
 @media (hover: hover) and (pointer: fine) { .voice-group > summary:hover { color: var(--mint-deep); } }
 .voice-grid { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 12px 12px; }
-.voice-chip { border: 1px solid transparent; background: var(--mint-soft); color: var(--mint-deep); font-size: 12px; padding: 4px 10px; border-radius: 8px; cursor: pointer; transition: background 160ms ease, border-color 160ms ease; }
+.voice-chip { border: 0; background: var(--mint-soft); color: var(--mint-deep); font-size: 12px; padding: 4px 10px; border-radius: 8px; cursor: pointer; transition: background 160ms ease, color 160ms ease; }
 .voice-chip.on { background: var(--mint); color: #fff; font-weight: 600; }
 @media (hover: hover) and (pointer: fine) { .voice-chip:not(.on):hover { background: #d8ebe2; } }
 /* 音色格子里的小喇叭：只试听、不改设置；名字归名字，声音归声音，两件事分开才敢慢慢挑 */
+/* 2026-12-03：名字和试听当成一整块。
+   以前 chip 自带 1px 透明边框、play 又用 border 描边，两块一拼就露出一条底色，
+   选中之后是「深绿｜白缝｜浅绿」，看着像按钮被切开。
+   现在两头都不要 border，底色和分隔线交给外框管，怎么选都不会露缝。
+   只作用于音色选择器；提示音那页的 .voice-cell 装的是下拉框，不跟着变。 */
 .voice-cell { display: inline-flex; align-items: stretch; }
-.voice-cell .voice-chip { border-top-right-radius: 0; border-bottom-right-radius: 0; }
-.voice-play { width: 28px; flex: none; border: 1px solid var(--line-soft); border-left: 0; background: var(--mint-soft); color: var(--mint-deep); font-size: 10px; line-height: 1; border-radius: 0 8px 8px 0; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; transition: background 160ms ease, color 160ms ease; }
-@media (hover: hover) and (pointer: fine) { .voice-play:hover { background: #d8ebe2; } }
-.voice-play.playing { background: var(--mint); color: #fff; }
+.voice-picker .voice-cell { border-radius: 8px; overflow: hidden; background: var(--mint-soft); box-shadow: inset 0 0 0 1px var(--line-soft); transition: background 160ms ease, box-shadow 160ms ease; }
+.voice-picker .voice-cell .voice-chip,
+.voice-picker .voice-cell .voice-play { border: 0; border-radius: 0; background: transparent; }
+.voice-picker .voice-cell .voice-play { width: 28px; flex: none; color: var(--mint-deep); font-size: 10px; line-height: 1; box-shadow: inset 1px 0 0 var(--line-soft); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; transition: background 160ms ease, color 160ms ease; }
+.voice-picker .voice-cell.on { background: var(--mint); box-shadow: inset 0 0 0 1px var(--mint); }
+.voice-picker .voice-cell.on .voice-chip,
+.voice-picker .voice-cell.on .voice-play { color: #fff; }
+.voice-picker .voice-cell.on .voice-play { box-shadow: inset 1px 0 0 rgba(255, 255, 255, .3); }
+@media (hover: hover) and (pointer: fine) {
+  .voice-picker .voice-cell:not(.on):hover { background: #d8ebe2; }
+  .voice-picker .voice-cell .voice-play:hover { background: rgba(255, 255, 255, .22); }
+}
+.voice-picker .voice-play.playing { background: rgba(255, 255, 255, .26); color: #fff; }
 .voice-custom { display: flex; gap: 8px; align-items: center; }
 .voice-custom input { flex: 1 1 auto; min-width: 0; }
 /* 缺必填项时的那句话：不能只靠她自己试出来 */

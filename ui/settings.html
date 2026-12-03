@@ -4717,7 +4717,11 @@
           // 这里以前调 openPartner，每选一次音色整页就重建，
           // 页面被拽回最上面，还得重新往下翻。语音开关、出现频率也是同一条路，
           // 那几处改不了（确实要刷新状态），由 openPartner 的滚动恢复兜着。
-          for (const chip of picker.querySelectorAll(".voice-chip")) chip.classList.toggle("on", chip.title === next);
+          for (const chip of picker.querySelectorAll(".voice-chip")) {
+            const isOn = chip.title === next;
+            chip.classList.toggle("on", isOn);
+            chip.parentElement?.classList.toggle("on", isOn);
+          }
         };
         for (const group of groups) {
           const details = document.createElement("details");
@@ -4729,7 +4733,8 @@
           grid.className = "voice-grid";
           for (const item of group.voices) {
             const cell = document.createElement("div");
-            cell.className = "voice-cell";
+            // 选中状态挂在 cell 上：名字和试听是一整块，不能只亮一半（2026-12-03）
+            cell.className = `voice-cell${item.id === voiceId ? " on" : ""}`;
             const chip = document.createElement("button");
             chip.type = "button";
             chip.className = `voice-chip${item.id === voiceId ? " on" : ""}`;

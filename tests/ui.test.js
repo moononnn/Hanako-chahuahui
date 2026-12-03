@@ -1088,7 +1088,7 @@ test("设置页：保存后重开同一页不许把页面抽回最上面（2026-
   // 音色能局部改就局部改，根本不用重开这一页
   assert.match(
     settings,
-    /for \(const chip of picker\.querySelectorAll\("\.voice-chip"\)\) chip\.classList\.toggle\("on", chip\.title === next\);/,
+    /for \(const chip of picker\.querySelectorAll\("\.voice-chip"\)\) \{[\s\S]{0,200}chip\.parentElement\?\.classList\.toggle\("on", isOn\)/,
     "换音色只挪高亮，不重开整页",
   );
   assert.doesNotMatch(
@@ -2903,4 +2903,18 @@ test("自制表情就是正常表情包：进池、带标签、同场景优先�
   // 我上一版自作主张加的库存复用和 12 小时时效，全撤
   assert.ok(!app.includes("stockStickerBubble"), "库存复用那层撤掉");
   assert.ok(!app.includes("SELF_STICKER_STOCK_FRESH_MS"), "不许给表情包加保质期");
+});
+
+test("音色选择：名字和试听是一整块，选中时不许露出中间那道白缝（2026-12-03）", () => {
+  // 实机截图：选中「温暖少女」再点试听，深绿块右边露出一条白缝加一个白块，像按钮被切开。
+  // 根因是 chip 自带 1px 透明边框、play 又用 border 描边，两块一拼就露底色。
+  assert.match(settingsCss, /\.voice-picker \.voice-cell \{[^}]*overflow: hidden/, "外框要裁圆角，不留缝");
+  assert.match(settingsCss, /\.voice-picker \.voice-cell \.voice-chip,\s*\n\.voice-picker \.voice-cell \.voice-play \{ border: 0;/, "两半都不要自己的边框");
+  assert.match(settingsCss, /\.voice-picker \.voice-cell\.on \{ background: var\(--mint\)/, "选中时整块变深绿");
+  assert.match(settingsCss, /\.voice-picker \.voice-cell\.on \.voice-play \{ box-shadow: inset 1px 0 0 rgba\(255, 255, 255, \.3\)/, "分隔线用内阴影，不靠边框");
+  // 提示音那页的 .voice-cell 装的是下拉框，不能被这套样式波及
+  assert.match(settingsCss, /\.voice-cell \{ display: inline-flex; align-items: stretch; \}/);
+  assert.match(settingsCss, /#panel-sound \.voice-play/);
+  // 选中态要挂在整块上，不能只亮名字那一半
+  assert.match(settings, /cell\.className = `voice-cell\$\{item\.id === voiceId \? " on" : ""\}`/);
 });
