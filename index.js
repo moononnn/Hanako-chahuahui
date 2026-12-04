@@ -744,9 +744,11 @@ function describeError(error) {
 // 默认不启用精简；本地试点赋值在发布时剥离，不扫描伙伴清单扩范围。
 let compactReplyPilotId = "";
 
-// 本机生图测试档位是否挂上（空串就是没挂；公开构建里永远是空串）。
+// 本机生图测试档位是否挂上（空串就是没挂；公开构建里这一块整个剥掉）。
 // 单独留一个变量而不写档位名，是为了公开源码扫描时不出现那个字面量。
+// __CHAHUAHUI_DEV_ONLY__
 let devImageTierActive = "";
+// __CHAHUAHUI_DEV_ONLY_END__
 // 调试入口总开关对外的一个只读影子：公开构建里恒为 false，页面据此隐藏那几个入口。
 // 开关本身只在下面成对的构建标记里赋值，公开构建剥完就只剩这个恒假的影子。
 let devToolsFlag = false;
@@ -798,8 +800,10 @@ export function apply(ctx) {
   // 电脑那边手上有没有活（2026-11-28）：宿主每一轮开工与收尾的事件配对推断。
   // 只存在内存里：重启后回到“手上没事”，比带着一个过期的“忙”强。
   let workBusy = createWorkBusy();
-  // 本机测试档位真的挂上了才记一条：发布构建里这个变量是空串，不会落这条。
+  // __CHAHUAHUI_DEV_ONLY__
+  // 本机测试档位真的挂上了才记一条：发布构建里这一块整个剥掉。
   if (devImageTierActive) diagnostics({ event: "image.dev-tier.active", tier: devImageTierActive, global: GLOBAL_IMAGE_LIMITS[devImageTierActive] });
+  // __CHAHUAHUI_DEV_ONLY_END__
   // 宿主账本只记到「茶话会」这一层，伙伴这一维由我们自己补：
   // 每次发模型请求都会报一个 requestId 过来，落到 usage-calls.json。
   setUsageObserver((entry) => {
