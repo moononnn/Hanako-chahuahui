@@ -10353,7 +10353,16 @@ export function apply(ctx) {
     // 口吻守卫（2026-11-30）：每轮算一次，偏了就这一次给多两句样本并点名。
     // 无状态：不存「修过几次」，所以没有撤销时机和并发写的麻烦。
     // 只记指标名，不记私聊原文。
-    const voiceDrift = detectVoiceDrift(threadMessages);
+    // 性格改过之后旧发言不算尺子（2026-12-04）：拿自画像档案的更新时间当分界，
+    // 只认那之后的发言。刚改完没攒够新样本就先安静，不拿旧性格卡新性格。
+    const paletteTouchedAt = Date.parse(String(store.getKnowing(agentId)?.palette?.updatedAt ?? "")) || 0;
+    const voiceSource = paletteTouchedAt > 0
+      ? threadMessages.filter((row) => {
+        const at = Date.parse(String(row?.at ?? ""));
+        return Number.isFinite(at) && at > paletteTouchedAt;
+      })
+      : threadMessages;
+    const voiceDrift = detectVoiceDrift(voiceSource);
     if (voiceDrift.drifted) {
       diagnostics({ event: "voice.drift", agentId, inject: voiceDrift.inject, signals: voiceDrift.signals });
     }
@@ -10407,7 +10416,7 @@ export function apply(ctx) {
       // 守卫（同日第二层）：检测到漂移时，样本从「漂移开始之前」那段挑、多给两句，
       // 并多一句「这几条不太像你」。无状态：每轮重算，不存「修过几次」，所以不用撤销。
       voiceSampleText: voiceSamplesBlock(
-        pickVoiceSamples(threadMessages, {
+        pickVoiceSamples(voiceSource, {
           skipRecent: voiceDrift.drifted
             ? Math.max(24, voiceDrift.assistantCount - voiceDrift.startIndex)
             : 24,

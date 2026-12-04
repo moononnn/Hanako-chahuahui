@@ -64,14 +64,20 @@ test("只是变长变多、口气没丢，不算漂移", () => {
   assert.equal(out.drifted, false, "成长/话变多不能当成变冷");
 });
 
-test("漂移持续时不是每轮都点名，按序号隔几轮修一次", () => {
+test("漂移持续时不是每轮都点名，一天最多一次", () => {
   const rows = [...warmHistory(160), ...flatTail(12)];
-  const flags = [];
-  for (let extra = 0; extra < 8; extra += 1) {
-    flags.push(detectVoiceDrift([...rows, ...flatTail(extra)]).inject);
-  }
-  assert.ok(flags.includes(true), "总得有一次真的点名");
-  assert.ok(flags.includes(false), "不能每轮都点名，否则变成常驻提醒");
+  // 同一天里再说几句：上一次已经点过，这几轮都该安静
+  const sameDay = Array.from({ length: 6 }, (_, i) => ({
+    role: "assistant",
+    text: `${FLAT}${i}`,
+    at: new Date(Date.UTC(2026, 10, 20, 6, i)).toISOString(),
+  }));
+  const flags = sameDay.map((_, index) => detectVoiceDrift([...rows, ...sameDay.slice(0, index + 1)]).inject);
+  assert.equal(flags.some(Boolean), false, "同一天里给过一次就不再点");
+
+  // 隔一天：允许再提醒一次，不一次不管到底
+  const nextDay = { role: "assistant", text: `${FLAT}第二天`, at: new Date(Date.UTC(2026, 10, 21, 6)).toISOString() };
+  assert.equal(detectVoiceDrift([...rows, ...sameDay, nextDay]).inject, true, "隔天可以再给一次");
 });
 
 test("纯标记和空话不进基线", () => {
