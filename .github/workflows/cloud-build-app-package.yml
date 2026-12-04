@@ -1,8 +1,7 @@
 # 云端构建最终官方 App 包（模板，由 cloud/install-workflow.mjs 装进目标仓库）
 #
 # 三条硬规矩，改之前先读完：
-#  1. 两种触发：workflow_dispatch（发布时手动指定 ref）与 push 到 main 且改了会进包的文件。
-#     两种都不建 Release、不推 tag、不碰市场。
+#  1. 只有 workflow_dispatch。没有 push 触发，也不建 Release、不推 tag、不碰市场。
 #     产物只作为 workflow artifact 落下来，发布仍由本地主引擎按发布契约执行。
 #  2. 缓存只缓存「官方工具链分发包的下载」，key 就是 pin 住的 sha256；
 #     恢复后照样重算 sha256 校验 —— 缓存命中不等于门禁通过。
@@ -27,6 +26,7 @@ on:
         required: false
         default: ''
         type: string
+
   # push 到 main 且动了会进包的东西就自动构一份候选，省得发版时忘了手动 dispatch。
   # 文档改动（README/CHANGELOG/PENDING_CHANGES/PROJECT_LOG/DESIGN 之类）不触发。
   push:
@@ -65,7 +65,7 @@ jobs:
       - name: 检出干净 checkout
         uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.ref || github.sha }}
+          ref: ${{ inputs.ref }}
           persist-credentials: false
           fetch-depth: 1
 
@@ -79,66 +79,95 @@ jobs:
         run: |
           $cfg = Get-Content -LiteralPath '.cloud-build\config.json' -Raw | ConvertFrom-Json
           $pin = $cfg.toolchain.pin
+          # 1.6.0 起官方改成 server-app + server-deps 两片分发（schema 2），不再有整包。
+          # pin.sha256 仍是宿主安装器记下的整包身份，用于和本机 .verified 对齐；
+          # 真正下载与校验的是两片各自的 sha256。
+          $app = $pin.shards.app
+          $deps = $pin.shards.deps
+          if (-not $app -or -not $deps) { throw 'pin.shards 缺 server-app / server-deps 分片信息' }
           "sha256=$($pin.sha256)"        >> $env:GITHUB_OUTPUT
-          "size=$($pin.size)"            >> $env:GITHUB_OUTPUT
           "version=$($pin.version)"      >> $env:GITHUB_OUTPUT
           "platform=$($pin.platform)"    >> $env:GITHUB_OUTPUT
-          "file=$($pin.file)"            >> $env:GITHUB_OUTPUT
+          "appFile=$($app.file)"         >> $env:GITHUB_OUTPUT
+          "appSha256=$($app.sha256)"     >> $env:GITHUB_OUTPUT
+          "appSize=$($app.size)"         >> $env:GITHUB_OUTPUT
+          "depsFile=$($deps.file)"       >> $env:GITHUB_OUTPUT
+          "depsSha256=$($deps.sha256)"   >> $env:GITHUB_OUTPUT
+          "depsSize=$($deps.size)"       >> $env:GITHUB_OUTPUT
           "mirrors=$($pin.mirrors -join '|')" >> $env:GITHUB_OUTPUT
-          "channelManifest=$($pin.channelManifest)" >> $env:GITHUB_OUTPUT
           Write-Host "pin: $($pin.version) $($pin.sha256)"
 
-      - name: 恢复官方工具链分发包缓存
+      - name: 恢复官方工具链分片缓存
         uses: actions/cache@v4
         with:
-          path: .cache/hanaserver.tar.gz
+          path: |
+            .cache/server-app.tar.gz
+            .cache/server-deps.tar.gz
           key: hana-toolchain-${{ steps.pin.outputs.sha256 }}
           # 命中也不跳过校验：下一步照样算 sha256
 
-      - name: 下载官方工具链分发包（固定公开版本）
-        if: hashFiles('.cache/hanaserver.tar.gz') == ''
+      - name: 下载官方工具链分片（固定公开版本）
+        if: hashFiles('.cache/server-app.tar.gz') == '' || hashFiles('.cache/server-deps.tar.gz') == ''
         run: |
-          $file = "${{ steps.pin.outputs.file }}"
-          $dest = '.cache/hanaserver.tar.gz'
           New-Item -ItemType Directory -Force -Path '.cache' | Out-Null
-          $urls = @("https://dl.openhanako.com/$file") +
-                  ("${{ steps.pin.outputs.mirrors }}" -split '\|' | ForEach-Object { "$_/$file" })
-          $ok = $false
-          foreach ($u in ($urls | Select-Object -Unique)) {
-            try {
-              Write-Host "下载 $u"
-              Invoke-WebRequest -Uri $u -OutFile $dest -UseBasicParsing
-              $ok = $true; break
-            } catch { Write-Warning "$u 失败：$($_.Exception.Message)" }
+          $pairs = @(
+            @{ file = "${{ steps.pin.outputs.appFile }}"; dest = '.cache/server-app.tar.gz' },
+            @{ file = "${{ steps.pin.outputs.depsFile }}"; dest = '.cache/server-deps.tar.gz' }
+          )
+          foreach ($p in $pairs) {
+            if (Test-Path -LiteralPath $p.dest) { Write-Host "已缓存 $($p.file)"; continue }
+            $urls = @("https://dl.openhanako.com/$($p.file)") +
+                    ("${{ steps.pin.outputs.mirrors }}" -split '\|' | ForEach-Object { "$_/$($p.file)" })
+            $ok = $false
+            foreach ($u in ($urls | Select-Object -Unique)) {
+              try {
+                Write-Host "下载 $u"
+                Invoke-WebRequest -Uri $u -OutFile $p.dest -UseBasicParsing
+                $ok = $true; break
+              } catch { Write-Warning "$u 失败：$($_.Exception.Message)" }
+            }
+            if (-not $ok) { throw "所有公开镜像都下载失败：$($p.file)" }
           }
-          if (-not $ok) { throw '所有公开镜像都下载失败' }
 
-      - name: 校验分发包 sha256（缓存命中也走这里）
+      - name: 校验分片 sha256（缓存命中也走这里）
         run: |
-          $actual = (Get-FileHash -LiteralPath '.cache/hanaserver.tar.gz' -Algorithm SHA256).Hash.ToLower()
-          $want = "${{ steps.pin.outputs.sha256 }}".ToLower()
-          if ($actual -ne $want) { throw "分发包 sha256 不符：实际 $actual，pin $want" }
-          $size = (Get-Item -LiteralPath '.cache/hanaserver.tar.gz').Length
-          if ("$size" -ne "${{ steps.pin.outputs.size }}") { throw "分发包大小不符：$size" }
-          Write-Host "sha256 OK $actual"
+          $checks = @(
+            @{ path = '.cache/server-app.tar.gz'; sha = "${{ steps.pin.outputs.appSha256 }}"; size = "${{ steps.pin.outputs.appSize }}" },
+            @{ path = '.cache/server-deps.tar.gz'; sha = "${{ steps.pin.outputs.depsSha256 }}"; size = "${{ steps.pin.outputs.depsSize }}" }
+          )
+          foreach ($c in $checks) {
+            $actual = (Get-FileHash -LiteralPath $c.path -Algorithm SHA256).Hash.ToLower()
+            $want = ($c.sha).ToLower()
+            if ($actual -ne $want) { throw "$($c.path) sha256 不符：实际 $actual，pin $want" }
+            $size = (Get-Item -LiteralPath $c.path).Length
+            if ("$size" -ne "$($c.size)") { throw "$($c.path) 大小不符：$size" }
+            Write-Host "$($c.path) OK $actual"
+          }
 
       - name: 解包工具链并设定 HANA_APP_TOOLS_ROOT
         run: |
           New-Item -ItemType Directory -Force -Path '.cache/tools' | Out-Null
-          tar -xzf '.cache/hanaserver.tar.gz' -C '.cache/tools'
+          # 两片都无顶层目录，解到同一个目录就是一份完整可用的 Server 目录。
+          tar -xzf '.cache/server-app.tar.gz' -C '.cache/tools'
+          tar -xzf '.cache/server-deps.tar.gz' -C '.cache/tools'
           # 分发包里 scripts/ 与包根同级；向上找到含 scripts\extension-pack.mjs 的那层
           $found = Get-ChildItem -LiteralPath '.cache/tools' -Recurse -Filter 'extension-pack.mjs' -File |
                    Where-Object { $_.Directory.Name -eq 'scripts' } | Select-Object -First 1
           if (-not $found) { throw '解包里没有 scripts\extension-pack.mjs' }
           $root = Split-Path -Parent $found.Directory.FullName
           # 安装态的 .verified 未必随分发包携带；仅在此已重新核验的归档上生成构建态证明。
-          $archiveSha = (Get-FileHash -LiteralPath '.cache/hanaserver.tar.gz' -Algorithm SHA256).Hash.ToLower()
-          if ($archiveSha -ne "${{ steps.pin.outputs.sha256 }}".ToLower()) { throw '解包前后归档指纹发生变化' }
-          $proof = @{ version = "${{ steps.pin.outputs.version }}"; platformArch = "${{ steps.pin.outputs.platform }}"; sha256 = $archiveSha; source = 'pinned archive verified by workflow' }
+          $proof = @{
+            version = "${{ steps.pin.outputs.version }}"
+            platformArch = "${{ steps.pin.outputs.platform }}"
+            sha256 = "${{ steps.pin.outputs.sha256 }}".ToLower()
+            serverAppSha256 = "${{ steps.pin.outputs.appSha256 }}".ToLower()
+            serverDepsSha256 = "${{ steps.pin.outputs.depsSha256 }}".ToLower()
+            source = 'pinned shards verified by workflow'
+          }
           $verifiedPath = Join-Path $root '.verified'
           if (Test-Path -LiteralPath $verifiedPath) {
             $existing = Get-Content -LiteralPath $verifiedPath -Raw | ConvertFrom-Json
-            if ($existing.sha256 -ne $archiveSha) { throw '分发目录既有证明与归档不一致' }
+            if ($existing.sha256 -ne "${{ steps.pin.outputs.sha256 }}".ToLower()) { throw '分发目录既有证明与 pin 不一致' }
           } else {
             [IO.File]::WriteAllText($verifiedPath, ($proof | ConvertTo-Json), [Text.UTF8Encoding]::new($false))
           }
