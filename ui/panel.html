@@ -1252,8 +1252,7 @@
      * 网易云只给 `preview` 那种情况，要么会员专享，要么版权限制，跟登没登录没关系。
      * 后端 prepare 会把“这次带没带账号”一并告诉这边，按它选话说。
      */
-    const MUSIC_PREVIEW_NOTICE = "茶话会暂时只能播放试听，可到网易云查看完整版";
-    const MUSIC_PREVIEW_NOTICE_SIGNED_IN = "这首网易云只给试听片段（会员专享或版权限制），你这边已经登着了，换一首或者去网易云听";
+    const MUSIC_PREVIEW_NOTICE_SIGNED_IN = "这首网易云只给试听片段（会员专享或版权限制），换一首或者去网易云听";
 
     function musicMediaUrl(playbackId) {
       const url = new URL(hana.api.url(`music/stream?playbackId=${encodeURIComponent(playbackId)}`));
@@ -1515,13 +1514,20 @@
         const source = await prep;
         if (request !== musicPlayRequest) return;
         if (!source.playbackId) throw new Error("没有拿到播放地址");
-        musicIsPreview = source.full === false;
+        /*
+         * 只说真知道的（2026-12-04）。
+         *
+         * 走公共节点时 state 一律标 preview，可实测拿到的是完整文件（11.8MB），
+         * 以前按 preview 就喊“只能试听”，冤枉了一首能完整放的歌。
+         * 现在只有官方接口明说 `freeTrialInfo` 才算试听；节点那条不下这个断言。
+         */
+        musicIsPreview = source.full === false && source.reason === "official-trial";
         audio.src = musicMediaUrl(source.playbackId);
         musicReady = true;
         musicPreparing = false;
         paintMusicBar();
         const notice = musicIsPreview
-          ? (source.account ? MUSIC_PREVIEW_NOTICE_SIGNED_IN : MUSIC_PREVIEW_NOTICE)
+          ? MUSIC_PREVIEW_NOTICE_SIGNED_IN
           : "";
         setStatus(notice);
         try {

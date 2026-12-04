@@ -12398,7 +12398,14 @@ export function apply(ctx) {
         const config = normalizeMusicConfig(store.getGlobalSettings().music);
         if (!config.cookie) return "";
         try {
-          return cleanCookie(await unprotectKey(config.cookie));
+          const plain = cleanCookie(await unprotectKey(config.cookie));
+          /*
+           * 解不开也要留个痕（2026-12-04）：她配了 cookie、账号也是会员，
+           * 播歌却只能走公共节点拿试听。以前解不出来就静默返回空串，
+           * 从外面看就是“填了 cookie 也白填”。
+           */
+          if (!plain) diagnostics({ event: "music.cookie.decrypt.empty", storedChars: String(config.cookie).length });
+          return plain;
         } catch (error) {
           diagnostics({ event: "music.cookie.decrypt.failed", error: describeError(error) });
           return "";
