@@ -516,6 +516,54 @@ body.slot-embedded .slot-band-title {
 }
 .chat-head .title { font-size: 14.5px; font-weight: 600; color: var(--primary-ink); letter-spacing: .04em; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chat-state-badge { max-width: 160px; line-height: 22px; font-size: 11px; }
+/*
+ * 「ta 在听」（2026-12-04）。
+ * 分开放的小胶囊：左边歌名，右边一颗小按钮。
+ * 窄窗口下文字自己截，按钮不缩。
+ */
+.chat-music {
+  flex: 0 1 auto;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 46%;
+  padding: 2px 4px 2px 9px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  border: 1px solid rgba(93, 174, 142, .22);
+  color: var(--primary-deep);
+}
+.chat-music[hidden] { display: none; }
+.chat-music-text {
+  min-width: 0;
+  font-size: 11px;
+  line-height: 18px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chat-music-go {
+  flex: none;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  padding: 2px 8px;
+  font: inherit;
+  font-size: 10.5px;
+  line-height: 16px;
+  background: var(--primary);
+  color: #fff;
+  cursor: pointer;
+  transition: background .15s ease, color .15s ease, border-color .15s ease;
+}
+.chat-music-go:hover { background: var(--primary-deep); }
+/* 已经在听这首了，右边那颗就变成「加进歌单」 */
+.chat-music-go[data-mode="add"] {
+  background: transparent;
+  border-color: rgba(93, 174, 142, .34);
+  color: var(--primary-deep);
+}
+.chat-music-go[data-mode="add"]:hover { background: rgba(93, 174, 142, .12); }
 .chat-head .spacer { flex: 1 1 auto; }
 .head-tool {
   flex: none; width: 30px; height: 30px; padding: 6px; border: 0; border-radius: var(--r-sm);

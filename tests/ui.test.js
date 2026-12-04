@@ -2790,6 +2790,39 @@ test("一起听：入口单独立一条，散场不分谁发起（2026-12-04）"
   assert.ok(clearAt - bootAt < 1200, "就在建完那一行后面清，别埋到别处去");
 });
 
+test("歌词只给一起听的那一场；分别听、路过搭话各走各的（2026-12-04）", () => {
+  /*
+   * 她定的三件事：
+   * ① 没在一起听时，最多知道她在听哪首，不给歌词——不然说着说着就像坐在旁边；
+   * ② 她在听歌时 ta 可以路过搭一句（歌在自己歌单里的能说一起听，不在的就问好不好听），不用太勤；
+   * ③ ta 自己也在听，她能看到、能点「我也要听」——那是分别听，不是一起听。
+   */
+  assert.match(app, /const base = state === "joined"[\s\S]{0,120}\? playbackLine/, "只有 joined 才给完整坐标");
+  assert.match(app, /:\s*`\$\{USER_NAME\}正在听《/, "没在一起听只报歌名");
+
+  // 标题旁那条：ta 在听 + 我也要听 / 加进歌单
+  assert.match(panel, /id="chat-music"/);
+  assert.match(panel, /id="chat-music-go"/);
+  assert.match(panel, /function paintChatMusic\(\)/);
+  assert.match(panel, /playOneTrack\(track\);\s*\n\s*setStatus\(`你也在听/, "我也要听只换自己那台播放器");
+  assert.match(panel, /openListPickFor\(track, \{ anchor: el\.chatMusicGo \}\)/, "不默认进歌单，但要有入口");
+  const goAt = panel.indexOf("function onChatMusicGo");
+  assert.ok(goAt > 0);
+  assert.doesNotMatch(
+    panel.slice(goAt, goAt + 420), // 不能一拍就变成一起听
+    /acceptTogetherInvite|music\/together/,
+    "分别听不许写成一起听",
+  );
+  assert.match(panelCss, /\.chat-music \{/);
+  assert.match(app, /playing: partnerPlayingFor\(row\.id\)/, "ta 在听什么要随 /partners 下发");
+
+  // 路过搭话：换歌就记一笔，巡检时再决定说不上
+  assert.match(app, /if \(queueNow\?\.current\?\.id\) musicDropby\.saw\(queueNow\.current\)/);
+  assert.match(app, /kind: "music"/, "搭话得有自己的由头，别拿兴趣话题凑");
+  assert.match(app, /\.then\(\(\) => runMusicDropbyTick\(\)\)/, "摆进主动巡检链");
+  assert.match(app, /async function runMusicDropbyTickInternal\(\)/);
+});
+
 test("一行装不下的长标题：鼠标停上去才滚，正在放的那条一直滚（2026-12-02）", () => {
   // 她选的方案 A。三件事必须同时成立，少一件就变成「满屏字在抽搐」：
   // 只有真溢出的才滚、鼠标停在那一条才走、正在播放的那一首不用停。

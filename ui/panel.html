@@ -61,6 +61,13 @@
         </span>
         <span class="title" id="chat-title">挑个人说话</span>
         <span class="chat-state-badge" id="chat-state-badge" hidden></span>
+        <!-- ta 这会儿在听什么（2026-12-04）。
+             这是「分别听」：点「我也要听」只把她自己的播放器切过去，不变成一起听。
+             真想一起听，她得先发消息问，ta 愿不愿意发邀请是 ta 自己的事。 -->
+        <span class="chat-music" id="chat-music" hidden>
+          <span class="chat-music-text" id="chat-music-text"></span>
+          <button class="chat-music-go" id="chat-music-go" type="button">我也要听</button>
+        </span>
         <span class="spacer"></span>
         <button class="head-tool" id="btn-appearance" type="button" title="聊天背景" aria-label="打开聊天背景" disabled>
           <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 15.5 13.8 5.7a2.1 2.1 0 0 1 3 3L7 18.5H4v-3Z"/><path d="m11.8 7.7 2.5 2.5M5.5 4.5v3M4 6h3M15.5 13.5v3M14 15h3"/></svg>
@@ -398,6 +405,9 @@
       chatAvatarStatePin: document.querySelector("#chat-avatar .state-pin"),
       title: document.getElementById("chat-title"),
       chatStateBadge: document.getElementById("chat-state-badge"),
+      chatMusic: document.getElementById("chat-music"),
+      chatMusicText: document.getElementById("chat-music-text"),
+      chatMusicGo: document.getElementById("chat-music-go"),
       settingsButton: document.getElementById("btn-settings"),
       favoritesButton: document.getElementById("btn-favorites"),
       favoritesView: document.getElementById("favorites-view"),
@@ -1194,6 +1204,8 @@
     let musicSource = "netease";
     let musicLyricRows = [];
     let musicTrack = null;
+    /** 标题旁那条「ta 在听」当前挂的那首（2026-12-04）。 */
+    let chatMusicTrack = null;
     let musicQueue = { tracks: [], index: 0, source: { listId: "", name: "" } };
     let musicIndex = 0;
     let musicTotal = 0;
@@ -1274,6 +1286,7 @@
       paintMusicStagePlayer();
       paintMusicRowStates();
       paintSearchPlayMarks();
+      paintChatMusic();
       syncMusicChrome();
     }
 
@@ -1614,6 +1627,55 @@
         decline.hidden = !theirs && !mineSent;
         decline.textContent = mineSent ? "撤回" : "算了";
       }
+      // 一起听开了或散了，标题旁那条也跟着换（2026-12-04）。
+      paintChatMusic();
+    }
+
+    /**
+     * 标题旁那条「ta 在听」（2026-12-04）。
+     *
+     * 她定的：这是分别听。点「我也要听」只把她自己那台播放器切到这首，
+     * 不进歌单、不变一起听；真想一起听得她自己发消息问，ta 愿不愿意发邀请是 ta 的事。
+     * 已经在放这首了，右边那颗就变成「加进歌单」——不默认进，但要给入口。
+     */
+    function paintChatMusic() {
+      const box = el.chatMusic;
+      if (!box) return;
+      const partner = partners.find((one) => one.id === current);
+      const playing = partner?.playing ?? null;
+      const together = musicPlayback?.together;
+      const joined = Boolean(current && together && together.agentId === current && together.state === "joined");
+      // 已经在一起听时这条就不占地方：那一场说的是同一件事，多一条只会打架。
+      const show = Boolean(current && playing?.id && !joined);
+      box.hidden = !show;
+      if (!show) { chatMusicTrack = null; return; }
+      chatMusicTrack = {
+        id: String(playing.id),
+        title: String(playing.title ?? ""),
+        artists: String(playing.artists ?? ""),
+        cover: String(playing.cover ?? ""),
+        durationMs: Number(playing.durationMs) || 0,
+      };
+      const mineNow = Boolean(musicTrack && musicTrack.id === chatMusicTrack.id && musicReady);
+      el.chatMusicText.textContent = `♪ ${chatMusicTrack.title}`;
+      el.chatMusicText.title = `${partner?.name || "ta"}在听《${chatMusicTrack.title}》`;
+      el.chatMusicGo.textContent = mineNow ? "加进歌单" : "我也要听";
+      el.chatMusicGo.dataset.mode = mineNow ? "add" : "play";
+    }
+
+    function onChatMusicGo() {
+      const track = chatMusicTrack;
+      if (!track) return;
+      if (el.chatMusicGo?.dataset.mode === "add") {
+        openListPickFor(track, { anchor: el.chatMusicGo });
+        return;
+      }
+      // 分别听：只换自己这台播放器，不碰 together。
+      // 她说「点击就进入播放页面」（2026-12-04）：所以要真把面板打开，不只是默默出声。
+      openMusicStage("", { skipQueueLoad: true });
+      playOneTrack(track);
+      setStatus(`你也在听《${track.title}》了`);
+      paintChatMusic();
     }
 
     /** 主按钮按当下状态分三路：退、接、还是发邀请。 */
@@ -1982,7 +2044,7 @@
      * 下面分「歌单 / 搜索 / 接下来」三页。右上角那个圆钮把它收回去只剩窄条。
      * 打开它不会自动开声——要听就自己点一首。
      */
-    function openMusicStage(pane = "") {
+    function openMusicStage(pane = "", { skipQueueLoad = false } = {}) {
       if (!current) return;
       closeEmojiDrawer();
       hideMusicVolumePop();
@@ -2001,6 +2063,12 @@
       paintMusicBar();
       if (pane) setMusicPane(pane);
       void loadMusicLists();
+      if (skipQueueLoad) {
+        // 「我也要听」那条路自己会把队列摆好（2026-12-04）：
+        // 这里再去读一次，旧队列可能后到把它盖掉。
+        paintMusicBar();
+        return;
+      }
       // 只把队列读回来看，**不自动开声**。
       // 没在放歌但有上一首：把它摆到面板上，收起时窄条才也有东西可显示。
       void api("GET", "music/queue")
@@ -3178,6 +3246,7 @@
     el.musicDrawerClose.addEventListener("click", collapseStageToBar);
     el.musicInvite.addEventListener("click", () => void onMusicInviteClick());
     el.musicDecline?.addEventListener("click", () => onMusicDeclineClick());
+    el.chatMusicGo?.addEventListener("click", () => onChatMusicGo());
 
     // 面板宽窄变了，「放得下 / 放不下」的结论会不一样，重新量一遍（2026-12-02）。
     let marqueeResizeTimer = 0;
@@ -7020,6 +7089,8 @@
         const activePartner = partners.find((p) => p.id === current);
         paintStateBadge(el.chatStateBadge, activePartner?.badge);
         paintStatePin(el.chatAvatarStatePin, activePartner?.badge);
+        // ta 这会儿在听什么（2026-12-04）：跟轮询一起刷新，最迟一轮就对上。
+        paintChatMusic();
       }
       showMessageAvatars = Boolean(data.messageAvatars);
       // 外观开关跟着轮询走：她在设置里改完，最迟一轮就生效
@@ -7756,6 +7827,7 @@
       el.title.textContent = partner?.name || agentId;
       paintStateBadge(el.chatStateBadge, partner?.badge);
       paintStatePin(el.chatAvatarStatePin, partner?.badge);
+      paintChatMusic();
       el.chatAvatar.hidden = false;
       void paintAvatar(el.chatAvatar, agentId, partner?.name || agentId);
       // 自己的脸先轻轻备好，第一条消息不用等到点击发送才开始取。

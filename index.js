@@ -199,7 +199,7 @@ import {
   pickDomainForNews,
   rejectNewsItem,
 } from "./lib/news-feed.js";
-import { cleanVoice, farewellSpec, hasOpenHook, inspectVoice, isAbstractOnlyProactive, isLowSignalProactive, isNighttimeSleepQuestion, isNoReply, isStickerOnlyReply, isUsableVoice, nightSpec, proactiveSpec, stirredSpec } from "./lib/compose.js";
+import { cleanVoice, farewellSpec, hasOpenHook, inspectVoice, isAbstractOnlyProactive, isLowSignalProactive, isNighttimeSleepQuestion, isNoReply, isStickerOnlyReply, isUsableVoice, musicDropbySpec, nightSpec, proactiveSpec, stirredSpec } from "./lib/compose.js";
 import { cityIllustrationPrompt, pickCityIllustration } from "./lib/city-illustration.js";
 import { formatSearchContext, isSafeSearchQuery } from "./lib/topic-search.js";
 import { searchVideos, fetchPopularVideos, collectVideoMaterials, readVideoCredential, writeVideoCredential, clearVideoCredential } from "./lib/video-source.js";
@@ -230,6 +230,8 @@ import {
   TASTE_RETRY_MS,
 } from "./lib/music-taste.js";
 import { createMusicPlayback, DEFAULT_PLAYBACK, playbackLine } from "./lib/music-playback.js";
+import { createPartnerPlaying } from "./lib/partner-playing.js";
+import { createMusicDropby } from "./lib/music-dropby.js";
 import { createMusicQueue } from "./lib/music-queue.js";
 import { createMusicCache } from "./lib/music-cache.js";
 import {
@@ -475,7 +477,7 @@ import {
   renderActionLine,
   renderMyActionLine,
 } from "./lib/actions.js";
-import { SLEEP_SHAPE, baseHoursFor, dozingNow, hoursToday, isSleepSet, parseSleep, sleepSpec, sleepWindows } from "./lib/sleep.js";
+import { SLEEP_SHAPE, baseHoursFor, dozingNow, formatSleep, hoursToday, isSleepSet, parseSleep, sleepSpec, sleepWindows } from "./lib/sleep.js";
 import { moodBrief } from "./lib/mood-daily.js";
 import { DOZE_SLOWDOWN, mergeDueAt, planReply } from "./lib/reply.js";
 import { advancePhone } from "./lib/phone.js";
@@ -816,6 +818,10 @@ export function apply(ctx) {
   });
   // 歌单（她的 + 每位伙伴的）与播放状态。都落在 app-data 里，跟设置分开。
   const musicLists = createMusicLists(ctx.dataDir);
+  /** 伙伴自己在听什么（2026-12-04）：分别听，不是一起听。 */
+  const partnerPlaying = createPartnerPlaying(ctx.dataDir);
+  /** 她放歌时 ta 路过搭一句的账（2026-12-04）：该不该开口由 lib/music-dropby.js 定。 */
+  const musicDropby = createMusicDropby(ctx.dataDir);
   const musicPlayback = createMusicPlayback(ctx.dataDir);
   /*
    * 开机把上一场一起听收掉（2026-12-04）。
@@ -897,7 +903,15 @@ export function apply(ctx) {
     }
 
     // 「一起听」那半句自己拼，不让 playbackLine 代劳：它只知道有个 joined，不知道是谁邀的。
-    const base = playbackLine({ ...playback, together: null }, track, {});
+    /*
+     * 歌词和进度只给在一起听的那一场（2026-12-04 她定的）。
+     *
+     * 没在一起听时，ta 最多知道她在听哪一首、谁唱的——那是「隔墙听见」，
+     * 不该精确到第几句。不然它说得像坐在旁边，她一看状态还是「等 ta 回话」，就对不上了。
+     */
+    const base = state === "joined"
+      ? playbackLine({ ...playback, together: null }, track, {})
+      : `${USER_NAME}正在听《${String(track.title ?? "")}》${track.artists ? `（${track.artists}）` : ""}`;
     if (!base) return "";
     /*
      * 别名也算一条线索（2026-12-03）：官方不给单曲曲风标签，本地实测过，
@@ -943,6 +957,27 @@ export function apply(ctx) {
     }
     return `${USER_NAME}${line}。`;
   }
+  /**
+   * 这位伙伴这会儿在听什么（2026-12-04）。
+   *
+   * 惰性刷新：她开着 App 才有意义，所以不另起定时器，/partners 每轮顺手看一眼。
+   * 睡了就不在听，歌单空了也不在听。
+   * 讲清是「分别听」：她点「我也要听」只动她自己的播放器，不碰 together。
+   */
+  function partnerPlayingFor(agentId) {
+    try {
+      const settings = store.getPartnerSettings(agentId);
+      const awake = !dozingNow(new Date(), settings.sleep).dozing;
+      const lists = musicLists.of(agentId);
+      const tracks = (Array.isArray(lists) ? lists : [])
+        .flatMap((one) => (Array.isArray(one.tracks) ? one.tracks : []));
+      const one = partnerPlaying.refresh(agentId, tracks, { awake });
+      return one ? { ...one.track, since: one.since } : null;
+    } catch {
+      return null;
+    }
+  }
+
   const imageReferences = createImageReferences(ctx.dataDir);
   let imageQuota = null;
   let imageQuotaError = null;
@@ -5369,7 +5404,7 @@ export function apply(ctx) {
     ].join("\n");
   }
 
-  async function deliverProactive(agentId, { partnerName, topic, hobby, discovery, seed, video = null, news = null, videoLoginNotice = null, photoShare = null, photoContext = null, reason = null, reasonCandidates = [], exception, followup, wakeEcho, sceneEcho, kind = "proactive", activity = null, sleepStart = "", greetingOnly = false, morningFirst = false, todoNudge = "", publicEvent = null }) {
+  async function deliverProactive(agentId, { partnerName, topic, hobby, discovery, seed, video = null, news = null, videoLoginNotice = null, photoShare = null, photoContext = null, reason = null, reasonCandidates = [], exception, followup, wakeEcho, sceneEcho, kind = "proactive", activity = null, sleepStart = "", greetingOnly = false, morningFirst = false, todoNudge = "", publicEvent = null, musicDropby = null }) {
     const photoStamp = threadStamp(agentId);
     const videoStamp = video || videoLoginNotice ? photoStamp : null;
     await loadUserName();
@@ -5598,7 +5633,19 @@ export function apply(ctx) {
               sleepStart,
               stickerText,
             })
-          : proactiveSpec({ partnerName, userName: USER_NAME, personaText, hobby: shareableHobby, discovery: shareableDiscovery, seed: shareableSeed, interestHistory, video: shareableVideo, news: shareableNews, videoLoginNotice, memoryText, relationNote, adaptationText, searchContext, currentTimeText, followup, wakeEcho, sceneEcho, contextText, todoNudge, stickerText, userRhythmText: userRhythm, workfeedText, greetingOnly, morningFirst: morningFirstScene, askBudgetSpent: askSpent, reason: sendReason, introducedText, moodText: moodLineFor(agentId), bubbleText });
+          : kind === "music"
+            ? musicDropbySpec({
+                partnerName,
+                userName: USER_NAME,
+                personaText,
+                memoryText,
+                relationNote,
+                adaptationText,
+                currentTimeText,
+                track: musicDropby?.track ?? null,
+                mode: musicDropby?.mode === "invite" ? "invite" : "chat",
+              })
+            : proactiveSpec({ partnerName, userName: USER_NAME, personaText, hobby: shareableHobby, discovery: shareableDiscovery, seed: shareableSeed, interestHistory, video: shareableVideo, news: shareableNews, videoLoginNotice, memoryText, relationNote, adaptationText, searchContext, currentTimeText, followup, wakeEcho, sceneEcho, contextText, todoNudge, stickerText, userRhythmText: userRhythm, workfeedText, greetingOnly, morningFirst: morningFirstScene, askBudgetSpent: askSpent, reason: sendReason, introducedText, moodText: moodLineFor(agentId), bubbleText });
 
     // 照片沿用普通聊天的动作与额度；提醒、告别和新闻/视频分享不混入付费生图。
     const ordinaryProactive = kind === "proactive" && !exception && !followup && !wakeEcho && !greetingOnly
@@ -6296,6 +6343,86 @@ export function apply(ctx) {
       store.setGlobalRuntime(noted.globalState);
       return { ok: true, sentAt };
     }));
+  }
+
+  /**
+   * 她放歌，你路过搭一句（2026-12-04）。
+   *
+   * 跟主动话题共用同一道出站门（专注模式、在回话、自主车道、配额），
+   * 只是由头不一样：就是“听见她在听这首”这一件事。
+   * 真发不发还看 lib/music-dropby.js 那本账：刚点开不说、一首只说一次、隔三小时、一天两条。
+   */
+  async function deliverMusicDropby(agentId, { partnerName, track, mode, sleepStart = "" }) {
+    const stamp = threadStamp(agentId);
+    return withAutonomousLane(agentId, () => withGlobalAutonomousLane(async () => {
+      if (hasReplyInFlight(agentId) || threadStamp(agentId) !== stamp) return { ok: false, reason: "reply-in-flight" };
+      const finalGate = autonomousGateNow(agentId, "proactive", { ignoreSleep: true });
+      if (!finalGate.ok) return { ok: false, reason: finalGate.reason, gateBlocked: true };
+      const delivered = await deliverProactive(agentId, {
+        partnerName,
+        kind: "music",
+        musicDropby: { track, mode },
+        sleepStart,
+      });
+      if (!delivered.ok) return delivered;
+      // 真发出去了才记这一笔：没发成的那次不该吃掉额度。
+      musicDropby.markSent(track?.trackId ?? track?.id ?? "");
+      return { ok: true, sentAt: new Date() };
+    }));
+  }
+
+  /** 巡检一波：她正在听的这首，值不值得让 ta 搭一句。 */
+  let dropbyTickPromise = null;
+  async function runMusicDropbyTick() {
+    if (dropbyTickPromise) return dropbyTickPromise;
+    dropbyTickPromise = runMusicDropbyTickInternal();
+    try {
+      return await dropbyTickPromise;
+    } finally {
+      dropbyTickPromise = null;
+    }
+  }
+
+  async function runMusicDropbyTickInternal() {
+    if (focusCompanion.active()) return { ok: true, reason: "focus" };
+    const seen = musicDropby.current();
+    if (!seen?.trackId) return { ok: true, reason: "not-listening" };
+    let rows = [];
+    try {
+      rows = (await listPartners()).filter((one) => isSettled(one.id));
+    } catch {
+      return { ok: false, reason: "no-partners" };
+    }
+    if (!rows.length) return { ok: true, reason: "no-partner" };
+
+    /*
+     * 谁来说：歌在谁歌单里就谁来说（“我也喜欢”才站得住）；
+     * 谁都没有，就让排第一的那位问一句好不好听。
+     */
+    const owners = [];
+    for (const one of rows) {
+      const lists = musicLists.of(one.id);
+      const ids = (Array.isArray(lists) ? lists : [])
+        .flatMap((list) => (Array.isArray(list.tracks) ? list.tracks : []).map((track) => String(track.id)));
+      if (ids.includes(seen.trackId)) owners.push(one.id);
+    }
+    const agentId = owners[0] ?? rows[0].id;
+    const partner = rows.find((one) => one.id === agentId) ?? rows[0];
+    const lists = musicLists.of(agentId);
+    const ownIds = (Array.isArray(lists) ? lists : [])
+      .flatMap((list) => (Array.isArray(list.tracks) ? list.tracks : []).map((track) => String(track.id)));
+    const together = musicPlayback.get()?.together ?? null;
+    const decision = musicDropby.decide({ ownIds, together });
+    if (!decision.ok) return { ok: true, reason: decision.reason };
+
+    const settings = store.getPartnerSettings(agentId);
+    const sent = await deliverMusicDropby(agentId, {
+      partnerName: partner.name || agentId,
+      track: { trackId: seen.trackId, title: seen.title, artists: seen.artists },
+      mode: decision.mode,
+      sleepStart: formatSleep(settings.sleep),
+    });
+    return sent.ok ? { ok: true, sentAt: sent.sentAt, agentId, mode: decision.mode } : sent;
   }
 
   /**
@@ -12840,6 +12967,12 @@ export function apply(ctx) {
           return c.json({ ok: true, stale: true, playback: musicPlayback.get(), queue: queueNow });
         }
         const next = musicPlayback.set(body && typeof body === "object" ? body : {});
+        /*
+         * 换了一首新歌就记一笔（2026-12-04）。
+         * 同一首反复上报不刷新时间（外面那个 saw 自己会判），
+         * 不然它永远停在前 20 秒，那句“我也喜欢”就永远说不出口。
+         */
+        if (queueNow?.current?.id) musicDropby.saw(queueNow.current);
         return c.json({ ok: true, playback: next });
       });
 
@@ -13011,6 +13144,8 @@ export function apply(ctx) {
               badgeText: badgeText(badge),
               // 背景元数据跟着轮询下发：她在设置页换完图，聊天窗最迟一轮就自己跟上
               background: settings.background,
+              // ta 这会儿在听什么（2026-12-04）：聊天标题旁那一块靠它。分别听，不是一起听。
+              playing: partnerPlayingFor(row.id),
               imageCapability: {
                 // 两条路都算数：自己的聊天模型能看图，或者配好的识图模型测过了。
                 allowed: Boolean((vision.model && vision.status === "verified") || nativeVisionIds.has(row.id)),
@@ -16672,6 +16807,8 @@ export function apply(ctx) {
     void runProactiveTick()
       .then(() => runAwaitingTick())
       .then(() => runFeedTick())
+      // 她放歌时 ta 路过搭一句（2026-12-04）：摆在最后，前面那几件先说话。
+      .then(() => runMusicDropbyTick())
       .catch((error) =>
         ctx.logger.error(`[${name}] 巡检出错: ${error?.message || error}`),
       );
