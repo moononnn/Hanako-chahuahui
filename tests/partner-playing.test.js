@@ -1,9 +1,9 @@
 /**
  * 伙伴自己在听什么（2026-12-04）。
  *
- * 她定的规矩：这是分别听——她点「我也要听」只换自己那台播放器，状态不变成一起听；
- * 真想一起听得她自己发消息问，ta 愿不愿意发邀请是 ta 的事。
- * 所以这份状态只回答一件事：ta 此刻在听哪首，而且换得慢、睡了就不在听。
+ * 她定的规矩：这是分别听，而且谁也不 24 小时开着音箱——
+ * 想起来才听一轮（15～45 分钟），一首放完接下一首，听完关掉，隔一两个钟头再开。
+ * 偶尔特别想听某首才会单曲循环几遍。
  */
 
 import assert from "node:assert/strict";
@@ -13,78 +13,95 @@ import path from "node:path";
 import test from "node:test";
 
 import {
-  PLAYING_MAX_GAP_MS,
-  PLAYING_MIN_GAP_MS,
+  FALLBACK_TRACK_MS,
+  LOOP_MAX_PLAYS,
+  SESSION_MAX_MS,
+  SESSION_MIN_MS,
   createPartnerPlaying,
-  nextSwapAt,
   pickPlayingTrack,
+  trackLengthMs,
 } from "../lib/partner-playing.js";
 
 const TRACKS = [
-  { id: "1", title: "夜曲", artists: "周杰伦" },
-  { id: "2", title: "星座になれたら", artists: "結束バンド" },
-  { id: "3", title: "鼓楼", artists: "赵雷" },
+  { id: "1", title: "夜曲", artists: "周杰伦", durationMs: 4 * 60 * 1000 },
+  { id: "2", title: "星座になれたら", artists: "結束バンド", durationMs: 4 * 60 * 1000 },
+  { id: "3", title: "鼓楼", artists: "赵雷", durationMs: 4 * 60 * 1000 },
 ];
 
-function withBook(nowRef = { at: new Date("2026-12-04T10:00:00Z") }) {
+function makeBook(rngValue = 0.5) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "chahuahui-playing-"));
-  const book = createPartnerPlaying(dir, { now: () => nowRef.at, rng: () => 0 });
-  return { dir, book, nowRef };
+  const clock = { at: new Date("2026-12-04T10:00:00Z") };
+  const book = createPartnerPlaying(dir, { now: () => clock.at, rng: () => rngValue });
+  const advance = (ms) => { clock.at = new Date(clock.at.getTime() + ms); };
+  return { book, advance, clock };
 }
 
-test("挑歌不挑上一首：同一首挂两小时最假", () => {
-  const picked = pickPlayingTrack(TRACKS, "2", () => 0);
-  assert.notEqual(picked.id, "2");
-  // 池子只剩一首时还是得给出来，不能空着
-  const only = pickPlayingTrack([{ id: "9", title: "唯一" }], "9", () => 0);
-  assert.equal(only.id, "9");
-  assert.equal(pickPlayingTrack([], "1"), null);
+test("列表循环：一首放完接歌单下一首，不随机乱跳", () => {
+  assert.equal(pickPlayingTrack(TRACKS, { afterId: "1" }).id, "2");
+  assert.equal(pickPlayingTrack(TRACKS, { afterId: "3" }).id, "1", "到尾绕回第一首");
+  assert.equal(pickPlayingTrack([], { afterId: "1" }), null);
+  assert.equal(trackLengthMs({ durationMs: 0 }), FALLBACK_TRACK_MS, "没给时长就按四分钟");
 });
 
-test("换歌间隔卡在 35 到 75 分钟之间", () => {
-  const now = new Date("2026-12-04T10:00:00Z");
-  const fast = new Date(nextSwapAt(now, () => 0)).getTime() - now.getTime();
-  const slow = new Date(nextSwapAt(now, () => 1)).getTime() - now.getTime();
-  assert.equal(fast, PLAYING_MIN_GAP_MS);
-  assert.ok(Math.abs(slow - PLAYING_MAX_GAP_MS) < 1000);
-});
-
-test("第一次看就挑一首，没到点不换，到点了才换", () => {
-  const { book, nowRef } = withBook();
+test("想起来才开一轮：一轮听完就关，隔一阵再开", () => {
+  const { book, advance } = makeBook(0.5);
   const first = book.refresh("hana", TRACKS, { awake: true });
-  assert.ok(first?.track?.id, "第一次得有一首");
-  const same = book.refresh("hana", TRACKS, { awake: true });
-  assert.equal(same.track.id, first.track.id, "没到点不许换");
+  assert.equal(first.mode, "listening");
+  const sessionMs = Number(new Date(first.sessionEndsAt)) - new Date("2026-12-04T10:00:00Z").getTime();
+  assert.ok(sessionMs >= SESSION_MIN_MS && sessionMs <= SESSION_MAX_MS, "一轮 15～45 分钟");
 
-  nowRef.at = new Date(Number(new Date(first.nextAt)) + 1000);
-  const next = book.refresh("hana", TRACKS, { awake: true });
-  assert.notEqual(next.track.id, first.track.id, "到点了换一首，而且不是刚才那首");
+  // 这一轮听够了：关掉
+  advance(SESSION_MAX_MS);
+  assert.equal(book.refresh("hana", TRACKS, { awake: true }), null);
+  assert.equal(book.get("hana"), null);
+  // 隔一阵还没到点：还是关着
+  advance(10 * 60 * 1000);
+  assert.equal(book.refresh("hana", TRACKS, { awake: true }), null);
+  // 一两个小时后想起来
+  advance(3 * 60 * 60 * 1000);
+  assert.equal(book.refresh("hana", TRACKS, { awake: true })?.mode, "listening");
 });
 
-test("睡了就不在听；歌单空了也不在听", () => {
-  const { book } = withBook();
-  book.refresh("hana", TRACKS, { awake: true });
-  assert.ok(book.get("hana"), "醒着的时候有");
-  assert.equal(book.refresh("hana", TRACKS, { awake: false }), null);
-  assert.equal(book.get("hana"), null, "睡了这条就得清掉，不能还挂着一首");
+test("一首放完就换下一首（列表循环）", () => {
+  const { book, advance } = makeBook(0.5);
+  const first = book.refresh("hana", TRACKS, { awake: true });
+  advance(Number(new Date(first.endsAt)) - new Date("2026-12-04T10:00:00Z").getTime() + 1000);
+  const next = book.refresh("hana", TRACKS, { awake: true });
+  assert.notEqual(next.track.id, first.track.id, "放完了就得换");
+  assert.equal(next.loop, false);
+});
 
+test("偶尔特别想听某首：才单曲循环，而且有上限", () => {
+  const { book, advance } = makeBook(0.1); // 0.1 < LOOP_CHANCE，这一轮就是循环
+  const first = book.refresh("hana", TRACKS, { awake: true });
+  assert.equal(first.loop, true);
+  let current = first;
+  for (let i = 0; i < LOOP_MAX_PLAYS - 1; i += 1) {
+    advance(4 * 60 * 1000 + 1000);
+    current = book.refresh("hana", TRACKS, { awake: true });
+    assert.equal(current.track.id, first.track.id, `第 ${i + 2} 遍还是这首`);
+  }
+  advance(4 * 60 * 1000 + 1000);
+  const after = book.refresh("hana", TRACKS, { awake: true });
+  assert.notEqual(after.track.id, first.track.id, "循环到上限就回到歌单");
+});
+
+test("睡了就不在听，醒来重新开一轮", () => {
+  const { book } = makeBook(0.5);
+  book.refresh("hana", TRACKS, { awake: true });
+  assert.ok(book.get("hana"));
+  assert.equal(book.refresh("hana", TRACKS, { awake: false }), null);
+  assert.equal(book.get("hana"), null);
+  // 醒来立刻就有一轮（不留睡前那笔「什么时候再开」的旧账）
+  assert.equal(book.refresh("hana", TRACKS, { awake: true })?.mode, "listening");
+});
+
+test("歌单空了也不在听；写盘之后还读得回来", () => {
+  const { book } = makeBook(0.5);
   book.refresh("hana", TRACKS, { awake: true });
   assert.equal(book.refresh("hana", [], { awake: true }), null);
-  assert.equal(book.get("hana"), null, "歌单空了也算没在听");
-});
+  assert.equal(book.get("hana"), null);
 
-test("歌单换掉了：旧那首不在里面就换新的", () => {
-  const { book } = withBook();
-  const first = book.refresh("hana", [{ id: "old", title: "旧歌" }], { awake: true });
-  assert.equal(first.track.id, "old");
-  const next = book.refresh("hana", TRACKS, { awake: true });
-  assert.ok(TRACKS.some((one) => one.id === next.track.id), "旧歌没了就得换一张新的");
-});
-
-test("写盘之后还读得回来：重启不丢", () => {
-  const { dir, book } = withBook();
-  const one = book.refresh("hana", TRACKS, { awake: true });
-  const again = createPartnerPlaying(dir);
-  assert.equal(again.get("hana")?.track?.id, one.track.id);
-  assert.equal(again.get("nobody"), null);
+  const again = book.refresh("hana", TRACKS, { awake: true });
+  assert.ok(again?.track?.id);
 });

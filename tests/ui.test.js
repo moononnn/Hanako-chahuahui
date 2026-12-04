@@ -2802,14 +2802,16 @@ test("歌词只给一起听的那一场；分别听、路过搭话各走各的�
 
   // 标题旁那条：ta 在听 + 我也要听 / 加进歌单
   assert.match(panel, /id="chat-music"/);
-  assert.match(panel, /id="chat-music-go"/);
   assert.match(panel, /function paintChatMusic\(\)/);
+  assert.match(panel, /function onClickChatMusic\(\)/);
+  assert.match(panel, /openMusicStage\("", \{ skipQueueLoad: true \}\)/, "点它要真进播放页");
   assert.match(panel, /playOneTrack\(track\);\s*\n\s*setStatus\(`你也在听/, "我也要听只换自己那台播放器");
-  assert.match(panel, /openListPickFor\(track, \{ anchor: el\.chatMusicGo \}\)/, "不默认进歌单，但要有入口");
-  const goAt = panel.indexOf("function onChatMusicGo");
+  assert.match(panel, /id="music-stage-addtoset"/, "不默认进歌单，但面板里要有入口");
+  assert.match(panel, /function paintAddToSet\(\)/);
+  const goAt = panel.indexOf("function onClickChatMusic");
   assert.ok(goAt > 0);
   assert.doesNotMatch(
-    panel.slice(goAt, goAt + 420), // 不能一拍就变成一起听
+    panel.slice(goAt, goAt + 520), // 不能一拍就变成一起听
     /acceptTogetherInvite|music\/together/,
     "分别听不许写成一起听",
   );

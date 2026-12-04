@@ -518,52 +518,51 @@ body.slot-embedded .slot-band-title {
 .chat-state-badge { max-width: 160px; line-height: 22px; font-size: 11px; }
 /*
  * 「ta 在听」（2026-12-04）。
- * 分开放的小胶囊：左边歌名，右边一颗小按钮。
- * 窄窗口下文字自己截，按钮不缩。
+ * 一整颗小胶囊，进得去就点：歌名越短越好，不多占标题那一行。
+ * 第一版是胶囊 + 实心按钮两颗，挤得歌名没地方，她说丑（已改）。
  */
 .chat-music {
   flex: 0 1 auto;
   min-width: 0;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  max-width: 46%;
-  padding: 2px 4px 2px 9px;
+  gap: 5px;
+  max-width: 34%;
+  padding: 1px 9px 1px 7px;
   border-radius: 999px;
   background: var(--accent-soft);
   border: 1px solid rgba(93, 174, 142, .22);
   color: var(--primary-deep);
-}
-.chat-music[hidden] { display: none; }
-.chat-music-text {
-  min-width: 0;
+  font: inherit;
   font-size: 11px;
   line-height: 18px;
+  text-align: left;
+  cursor: pointer;
+  transition: background .15s ease, border-color .15s ease;
+}
+.chat-music:hover { background: rgba(93, 174, 142, .14); border-color: rgba(93, 174, 142, .34); }
+.chat-music[hidden] { display: none; }
+.chat-music-icon {
+  width: 12px;
+  height: 12px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.chat-music-text {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.chat-music-go {
-  flex: none;
-  border: 1px solid transparent;
-  border-radius: 999px;
-  padding: 2px 8px;
-  font: inherit;
-  font-size: 10.5px;
-  line-height: 16px;
-  background: var(--primary);
-  color: #fff;
-  cursor: pointer;
-  transition: background .15s ease, color .15s ease, border-color .15s ease;
+/* 窗口再窄一点就只留那颗音符，标题那一行要留给她和功能键 */
+@media (max-width: 560px) {
+  .chat-music-text { display: none; }
+  .chat-music { padding: 1px 7px; }
 }
-.chat-music-go:hover { background: var(--primary-deep); }
-/* 已经在听这首了，右边那颗就变成「加进歌单」 */
-.chat-music-go[data-mode="add"] {
-  background: transparent;
-  border-color: rgba(93, 174, 142, .34);
-  color: var(--primary-deep);
-}
-.chat-music-go[data-mode="add"]:hover { background: rgba(93, 174, 142, .12); }
 .chat-head .spacer { flex: 1 1 auto; }
 .head-tool {
   flex: none; width: 30px; height: 30px; padding: 6px; border: 0; border-radius: var(--r-sm);
