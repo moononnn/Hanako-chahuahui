@@ -12,6 +12,8 @@ import {
   biliVideoToTracks,
   resolveBiliAudioUrl,
   durationToMs,
+  isMusicAreaVideo,
+  searchBiliMusic,
 } from "../lib/bilibili-music.js";
 import { createMusicLists, normalizeTrack } from "../lib/music-lists.js";
 
@@ -224,4 +226,91 @@ test("videoToTracks 对残缺的 meta 不给半截结果", () => {
   assert.deepEqual(videoToTracks({ bvid: "坏号", cid: 1 }), []);
   // 有 pages 但每条的 cid 都坏了：不猜，返回空
   assert.deepEqual(videoToTracks({ bvid: BVID, cid: 0, allPages: [{ page: 1, cid: 0 }] }), []);
+});
+
+/**
+ * 歌单里混进「不是歌」的东西（2026-12-04）。
+ *
+ * 实案：她点开花生活动歌单，里面有一条「［×］世上真存在这么好听的念白嘛？」。
+ * 那条是 typeid=183 影视剪辑区的投稿，B 站搜索里 tname 一直是空串，
+ * 原来那条路根本不看分区，关键词沾边就当成歌收了。
+ */
+test("是不是音乐区：看分区，不看标题", () => {
+  // 那条念白：影视剪辑
+  assert.equal(isMusicAreaVideo({ typeid: 183, typename: "影视剪辑" }), false);
+  // 敏捷梯教学：健身
+  assert.equal(isMusicAreaVideo({ typeid: 164, typename: "健身" }), false);
+  // 公路旅行：出行
+  assert.equal(isMusicAreaVideo({ typeid: 250, typename: "出行" }), false);
+  // 真正的歌：音乐综合 / MV / 音乐现场 / 翻唱
+  assert.equal(isMusicAreaVideo({ typeid: 130, typename: "音乐综合" }), true);
+  assert.equal(isMusicAreaVideo({ typeid: 193, typename: "MV" }), true);
+  assert.equal(isMusicAreaVideo({ typeid: 29, typename: "音乐现场" }), true);
+  assert.equal(isMusicAreaVideo({ typeid: 31, typename: "翻唱" }), true);
+  // typeid 缺失时拿 typename 兜底；两边都没值就当不是
+  assert.equal(isMusicAreaVideo({ typename: "音乐综合" }), true);
+  assert.equal(isMusicAreaVideo({ tname: "翻唱" }), true);
+  assert.equal(isMusicAreaVideo({}), false);
+  assert.equal(isMusicAreaVideo(null), false);
+});
+
+/** wbi 那两个请求的桩：nav 给签名密钥，search 给预置条目。 */
+function searchFetcher(rows) {
+  return async (url) => {
+    if (url.includes("/x/web-interface/nav")) {
+      return {
+        ok: true,
+        status: 200,
+        url,
+        async json() {
+          return {
+            code: 0,
+            data: {
+              wbi_img: {
+                img_url: "https://i0.hdslb.com/bfs/wbi/7cd084941338484aae1ad9425b84077c.png",
+                sub_url: "https://i0.hdslb.com/bfs/wbi/4932caff0ff746eab6f01bf08b70ac45.png",
+              },
+            },
+          };
+        },
+      };
+    }
+    if (url.includes("/wbi/search/type")) {
+      return { ok: true, status: 200, url, async json() { return { code: 0, data: { result: rows } }; } };
+    }
+    return { ok: false, status: 404 };
+  };
+}
+
+test("B 站搜索只留音乐区：非音乐投稿不进候选", async () => {
+  const rows = [
+    { bvid: BVID, title: "<em class=\"keyword\">慢速公路</em>游戏（网页版）", author: "UP", duration: "42:15", typeid: 21, typename: "日常" },
+    { bvid: "BV1xx411c7mD", title: "15个快速脚步训练", author: "UP", duration: "11:28", typeid: 164, typename: "健身" },
+    { bvid: "BV1yy411c7mE", title: "世上真存在这么好听的念白嘛？", author: "UP", duration: "3:43", typeid: 183, typename: "影视剪辑" },
+    { bvid: "BV1zz411c7mF", title: "【Hi-Res】某首歌", author: "UP", duration: "4:30", typeid: 130, typename: "音乐综合" },
+  ];
+  const found = await searchBiliMusic(searchFetcher(rows), "慢速公路");
+
+  assert.equal(found.ok, true);
+  assert.equal(found.scanned, 4);
+  assert.equal(found.filtered, 3);
+  assert.equal(found.results.length, 1);
+  assert.equal(found.results[0].bvid, "BV1zz411c7mF");
+  // 标题里的 <em> 标签得洗掉，不然界面上会露出高亮标记
+  assert.equal(found.results[0].title, "【Hi-Res】某首歌");
+  assert.equal(found.results[0].typeid, 130);
+  assert.equal(found.results[0].typename, "音乐综合");
+});
+
+test("B 站搜索：给了时长上限就滤掉超长的循环合集，取不到时长的放行", async () => {
+  const rows = [
+    { bvid: BVID, title: "循环歌曲《晴天》", author: "UP", duration: "40:22", typeid: 193, typename: "MV" },
+    { bvid: "BV1xx411c7mD", title: "晴天 MV", author: "UP", duration: "4:30", typeid: 193, typename: "MV" },
+    { bvid: "BV1yy411c7mE", title: "时长没解析出来", author: "UP", duration: "", typeid: 130, typename: "音乐综合" },
+  ];
+  const found = await searchBiliMusic(searchFetcher(rows), "晴天", { maxDurationMs: 12 * 60 * 1000 });
+
+  assert.equal(found.results.length, 2);
+  assert.equal(found.filtered, 1);
+  assert.deepEqual(found.results.map((r) => r.bvid), ["BV1xx411c7mD", "BV1yy411c7mE"]);
 });

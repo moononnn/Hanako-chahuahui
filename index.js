@@ -8663,9 +8663,20 @@ export function apply(ctx) {
         fallback: async (want) => {
           const keyword = [want.title, firstArtist(want.artists)].filter(Boolean).join(" ").trim();
           if (!keyword) return null;
-          const found = await searchBiliMusic(biliFetcher(ctx.network), keyword, { cookie: "" });
+          const found = await searchBiliMusic(biliFetcher(ctx.network), keyword, {
+            cookie: "",
+            // 补歌要的是「一首」，B 站音乐区里还混着四十分钟的循环合集，
+            // 那是整张歌单，不是一首（2026-12-04）。
+            maxDurationMs: 12 * 60 * 1000,
+          });
           if (!found.ok || !found.results.length) {
-            diagnostics({ event: "music.taste.bili.miss", agentId, keyword, reason: found.reason || "empty" });
+            diagnostics({
+              event: "music.taste.bili.miss",
+              agentId,
+              keyword,
+              reason: found.reason || (found.filtered ? "no-music-area-hit" : "empty"),
+              filtered: Number(found.filtered) || 0,
+            });
             return null;
           }
           const wantKey = normalizeForMatch(want.title);
@@ -12438,7 +12449,12 @@ export function apply(ctx) {
             if (!result.ok) {
               return c.json({ ok: false, error: { message: result.reason || "B 站暂时搜不了" } }, 502);
             }
-            return c.json({ ok: true, source, songs: result.results, total: result.results.length, offset, limit });
+            // filtered / scanned 一并给出去：被分区拦下的条数不该只存在于日志里，
+            // 以后界面上想提示「滤掉了 N 条非音乐视频」就有现成的数。
+            return c.json({
+              ok: true, source, songs: result.results, total: result.results.length, offset, limit,
+              filtered: Number(result.filtered) || 0, scanned: Number(result.scanned) || 0,
+            });
           } catch (error) {
             diagnostics({ event: "music.bili.search.failed", keyword, error: describeError(error) });
             return c.json({ ok: false, error: { message: "B 站搜不了，过一会儿再试" } }, 502);
