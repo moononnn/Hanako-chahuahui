@@ -146,7 +146,7 @@ test("缺少试听字段只算未知；明确拒绝不采用返回的地址", as
 test("官方没给地址：记一句原因，剩下的只是试听兜底", async () => {
   const network = async () => jsonReply({ data: [{ url: null, fee: 4 }] });
   const audio = await resolveAudioUrl(network, { id: SONG_ID, cookie: "MUSIC_U=test-token" });
-  assert.equal(audio.candidates.length, 4);
+  assert.equal(audio.candidates.length, 3, "公共节点现在只留实测还活的三家");
   assert.equal(audio.candidates.every((one) => one.state === AUDIO_STATE.PREVIEW), true);
   assert.equal(audio.candidates.every((one) => one.full === false), true);
   assert.equal(audio.state, AUDIO_STATE.PREVIEW);
@@ -315,6 +315,42 @@ test("官方两次都不给：只多问一次，然后老实放片段", async (t
   assert.equal(prepared.status, 200);
   assert.equal(prepared.body.full, false);
   assert.equal(asked, 2, "只在第一次轮到片段时多问一次，不循环重试");
+});
+
+test("节点先给片段、后面有节点给整首：不拿片段凑数", async (t) => {
+  const app = await bootWithCookie();
+  const whole = fakeMp3(CHUNK + 512);
+  const clip = fakeMp3(300);
+  t.after(serve(app, [
+    { match: "enhance/player/url", reply: () => jsonReply({ data: [{ url: null, code: -110, size: 0, freeTrialInfo: null }] }) },
+    { match: "qijieya", reply: () => audioReply(clip) },
+    { match: "liiiu", reply: (entry) => rangedMp3(whole, entry) },
+  ]));
+
+  const prepared = await app.request("GET", `/music/prepare?id=${SONG_ID}`);
+  assert.equal(prepared.status, 200);
+  // 后面的节点给的是整首，就不该把前面那三十秒片段拿来充数。
+  assert.equal(prepared.body.short, undefined);
+  const ready = diagnosticsOf(app).filter((entry) => entry.event === "music.range.ready").at(-1);
+  assert.equal(ready.via, "met.liiiu.cn");
+  assert.equal(ready.total, whole.length);
+});
+
+test("所有节点都只有片段：放第一个能用的，并如实标成片段", async (t) => {
+  const app = await bootWithCookie();
+  const clip = fakeMp3(300);
+  t.after(serve(app, [
+    { match: "enhance/player/url", reply: () => jsonReply({ data: [{ url: null, code: -110, size: 0, freeTrialInfo: null }] }) },
+    { match: "meting", reply: () => audioReply(clip) },
+  ]));
+
+  const prepared = await app.request("GET", `/music/prepare?id=${SONG_ID}`);
+  assert.equal(prepared.status, 200);
+  assert.equal(prepared.body.full, false);
+  assert.equal(prepared.body.short, true, "短片段要如实标出来，不能让前端以为它能放完");
+  const ready = diagnosticsOf(app).filter((entry) => entry.event === "music.range.ready").at(-1);
+  assert.equal(ready.short, true);
+  assert.equal(app.net.calls.filter((entry) => entry.url.includes("/meting") || entry.url.includes("meting/")).length, 3, "三家都试过才回来用第一个");
 });
 
 test("首段拒绝后只尝试一次网易云重新发的地址", async (t) => {

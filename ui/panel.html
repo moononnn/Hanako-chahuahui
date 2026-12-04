@@ -1253,6 +1253,12 @@
      * 后端 prepare 会把“这次带没带账号”一并告诉这边，按它选话说。
      */
     const MUSIC_PREVIEW_NOTICE_SIGNED_IN = "这首网易云只给试听片段（会员专享或版权限制），换一首或者去网易云听";
+    /*
+     * 公共节点只给三十秒（2026-12-04）。
+     * 实测三个节点里两家只给 481115 字节的片段，一家给整首；后端按实测长度
+     * 标 short，这边就不把它说成“会员专享”——那跟会员一点关系也没有。
+     */
+    const MUSIC_SHORT_NOTICE = "这个音源只给了三十秒片段，重新点一次也许会换到完整音源";
 
     function musicMediaUrl(playbackId) {
       const url = new URL(hana.api.url(`music/stream?playbackId=${encodeURIComponent(playbackId)}`));
@@ -1522,13 +1528,19 @@
          * 现在只有官方接口明说 `freeTrialInfo` 才算试听；节点那条不下这个断言。
          */
         musicIsPreview = source.full === false && source.reason === "official-trial";
+        /*
+         * 节点兜底那一家可能只给三十秒。以前只看“官方有没有说试听”，
+         * 节点给片段就一声不吹，听到三十秒突然断了像播放器坏了。
+         * 后端现在会把实测出来的短片段标成 short，这里分两种话说。
+         */
+        const shortClip = source.short === true;
         audio.src = musicMediaUrl(source.playbackId);
         musicReady = true;
         musicPreparing = false;
         paintMusicBar();
         const notice = musicIsPreview
           ? MUSIC_PREVIEW_NOTICE_SIGNED_IN
-          : "";
+          : shortClip ? MUSIC_SHORT_NOTICE : "";
         setStatus(notice);
         try {
           await audio.play();
