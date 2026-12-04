@@ -3100,6 +3100,28 @@
           return;
         }
 
+        /*
+         * 有翻唱就在顶上解释一句（2026-12-04）。
+         *
+         * 来处：她搜「晴天 周杰伦」，出来一屏不认识的号，界面一声不吹，
+         * 看着像搜索坏了。
+         *
+         * 这里**不替网易云断言「有没有版权」**：实测同一页里既有 JustForFun、空匪
+         * 各自叫《晴天》的原创歌，也有「周杰伦♚」这种加料号和真实合唱，
+         * 一断言就冤枉人。只说清标记的含义，再给她一条能走的路。
+         */
+        const coverRows = rows.filter((one) => one.coverType === 2);
+        if (coverRows.length >= 3) {
+          const coverNames = [...new Set(coverRows.map((one) => one.coverOf).filter(Boolean))];
+          const originName = coverNames.length === 1 ? coverNames[0] : "";
+          const note = document.createElement("p");
+          note.className = "music-note";
+          note.textContent = originName
+            ? `标着「翻唱」的不是本人唱的（原唱 ${originName}）。要原版可以切到 B 站搜。`
+            : "标着「翻唱」的不是本人唱的。要原版可以切到 B 站搜。";
+          box.appendChild(note);
+        }
+
         for (const song of rows) {
           const row = document.createElement("div");
           row.className = "music-row";
@@ -3108,7 +3130,9 @@
           const title = marqueeLine("music-row-title", song.title);
           const sub = document.createElement("div");
           sub.className = "music-row-sub";
-          sub.textContent = [song.artists, song.album].filter(Boolean).join(" · ");
+          // 翻唱就直说：这一行是她判断「是不是本人」的唯一线索（2026-12-04）。
+          const coverNote = song.coverType === 2 ? "翻唱" : "";
+          sub.textContent = [coverNote, song.artists, song.album].filter(Boolean).join(" · ");
           main.append(title, sub);
           // 搜到一首想听的：点整行就直接放，不必先进歌单再绕一圈。
           main.onclick = () => {

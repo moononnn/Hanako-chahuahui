@@ -3270,6 +3270,11 @@ body.ob-open { overflow: hidden; }
   cursor: pointer;
 }
 .music-empty { padding: 22px 4px; font-size: 12.5px; color: var(--ink-soft); text-align: center; }
+/*
+ * 搜索页顶上那句实话（2026-12-04）：这一页只有翻唱时提醒一句。
+ * 淡绿底、左对齐、字号比正文小一号：它是个说明，不该抢过歌名。
+ */
+.music-note { margin: 2px 4px 8px; padding: 7px 9px; font-size: 11.5px; line-height: 1.5; color: var(--ink-soft); background: rgba(127, 168, 106, .08); border-radius: 7px; }
 .music-row { display: flex; align-items: center; gap: 10px; padding: 7px 4px; cursor: grab; border-bottom: 1px solid var(--line-soft); }
 .music-row:last-child { border-bottom: 0; }
 /* 拖动排序（2026-12-03）：拽着的那条变淡，目标位置压一道绿线。 */
