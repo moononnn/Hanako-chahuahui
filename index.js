@@ -10610,17 +10610,17 @@ export function apply(ctx) {
      * 这里才是真入口：伙伴说话走的是 App 自己的模型调用，只看得见 chatTools。
      * 以前这件事只注册在宿主那边，它压根拿不到，于是只能嘴上应一句「我跟着听」。
      *
-     * 什么时候给：她那边有一道待回的邀请（该 accept/decline），
-     * 或者两人已经在一起听（可能想退）。其余时候不给，免得它天天掏这个工具去邀人。
+     * 「什么时候给」当初是按她那句话里有没有「听 / 歌 / 音乐」判的。这一条是错的：
+     * 她说「你邀请我嘛」，五个字里一个关键词都没有，工具就不在手上，
+     * ta 只能嘴上说「来跟我一起听这首」——话说了，面板上什么都没发生。
+     * 现在改成常备：邀请本来就是这个伙伴自己的动作，不该看她这一轮用了哪几个字。
+     * 唯一不摆出来的时机，是 ta 已经邀过、她还端着没点：这时候再给只会重复发。
+     * 什么时候该用、什么时候别乱邀，交给工具描述里的纪律去管。
      */
     const togetherNow = musicPlayback.get()?.together ?? null;
     const togetherMine = togetherNow && togetherNow.agentId === agentId ? togetherNow : null;
-    const togetherPending = Boolean(togetherMine && togetherMine.by === "user" && togetherMine.state === "invited");
-    const togetherJoined = Boolean(togetherMine && togetherMine.state === "joined");
-    // 平白无故不给：只有她这轮真在聊歌的时候才把 invite 摆出来，不然它每句都想邀人去听歌。
-    const wantsListening = /听|歌|音乐|耳机|耳机|歌单|单曲|唱片/u.test(String(latestUser?.text ?? ""));
-    const offerTogetherTool = togetherPending || togetherJoined || (wantsListening && !togetherMine);
-    if (offerTogetherTool) chatTools.push(TOGETHER_TOOL);
+    const togetherWaiting = Boolean(togetherMine && togetherMine.by === "partner" && togetherMine.state === "invited");
+    if (!togetherWaiting) chatTools.push(TOGETHER_TOOL);
     const runChatTool = chatTools.length
       ? async (payload) => {
         if (payload?.name === HISTORY_LOOKUP_TOOL_NAME && historyLookup) {
