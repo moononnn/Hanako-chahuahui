@@ -8807,6 +8807,23 @@ export function apply(ctx) {
     if (musicTasteInFlight.has(agentId)) return { ok: false, reason: "busy" };
     if (!force && !growDue(agentId)) return { ok: false, reason: "not-due" };
 
+    /*
+     * 没地方放就早点收手（2026-12-04）。
+     *
+     * 每个伙伴的容量是硬顶的：一张最多 25 首、最多养 6 张，开新张至少隔五天。
+     * 全都满了之后再往下走，只会白花一次模型调用加几次搜索核对，
+     * 然后什么也添不进去。所以先看一眼有没有位置，没有就把下一次排到一周后。
+     */
+    const book = musicTasteBook.get(agentId) ?? {};
+    const lastNew = Date.parse(book.lastNewListAt ?? "") || 0;
+    const hasRoom = owned.some((list) => list.tracks.length < GROW_LIST_FULL);
+    const canOpen = owned.length < GROW_MAX_LISTS && (!lastNew || Date.now() - lastNew >= NEW_LIST_GAP_MS);
+    if (!force && !hasRoom && !canOpen) {
+      musicTasteBook.save(agentId, { nextGrowAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString() });
+      diagnostics({ event: "music.grow.nowhere", agentId, lists: owned.length, tracks: owned.reduce((sum, list) => sum + list.tracks.length, 0) });
+      return { ok: false, reason: "nowhere" };
+    }
+
     musicTasteInFlight.add(agentId);
     // 立刻排下一次：这辈子真跑不放完也先占位，避免巡检每五分钟来敲一次门。
     musicTasteBook.save(agentId, { nextGrowAt: randomGrowAt() });
@@ -8824,7 +8841,6 @@ export function apply(ctx) {
       if (!partner) return { ok: false, reason: "no-partner" };
 
       const knowing = store.getKnowing(agentId);
-      const book = musicTasteBook.get(agentId) ?? {};
       const spec = musicGrowSpec({
         partnerName: partner.name ?? agentId,
         personalityText: nativeInterestSeed(knowing.personality),
@@ -8879,8 +8895,6 @@ export function apply(ctx) {
       }
 
       // 添到哪张：模型点名的那张 → 否则能开新的就开新的 → 否则添到最近动过、且没满的那张。
-      const lastNew = Date.parse(book.lastNewListAt ?? "") || 0;
-      const canOpenNew = owned.length < GROW_MAX_LISTS && (!lastNew || Date.now() - lastNew >= NEW_LIST_GAP_MS);
       const target = owned.find((list) => list.id === wanted.listId && list.tracks.length < GROW_LIST_FULL) ?? null;
 
       let list = null;
@@ -8888,7 +8902,7 @@ export function apply(ctx) {
       if (target) {
         for (const track of fresh) musicLists.addTrack(target.id, track);
         list = musicLists.get(target.id);
-      } else if (canOpenNew && wanted.newListName && !wanted.listId) {
+      } else if (canOpen && wanted.newListName && !wanted.listId) {
         list = musicLists.createWithTracks({ agentId, name: wanted.newListName, tracks: fresh });
         opened = true;
       } else {
