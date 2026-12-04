@@ -1245,7 +1245,15 @@
       ? localStorage.getItem(MUSIC_MODE_KEY) : "list";
     let musicVolume = Number(localStorage.getItem(MUSIC_VOLUME_KEY));
     if (!Number.isFinite(musicVolume) || musicVolume < 0 || musicVolume > 1) musicVolume = 0.8;
+    /*
+     * 试听提示分两种（2026-12-04）。
+     *
+     * 她配了网易云 cookie、账号也验证过，却看到“登录网易云听完整”，这活是推错了人。
+     * 网易云只给 `preview` 那种情况，要么会员专享，要么版权限制，跟登没登录没关系。
+     * 后端 prepare 会把“这次带没带账号”一并告诉这边，按它选话说。
+     */
     const MUSIC_PREVIEW_NOTICE = "茶话会暂时只能播放试听，可到网易云查看完整版";
+    const MUSIC_PREVIEW_NOTICE_SIGNED_IN = "这首网易云只给试听片段（会员专享或版权限制），你这边已经登着了，换一首或者去网易云听";
 
     function musicMediaUrl(playbackId) {
       const url = new URL(hana.api.url(`music/stream?playbackId=${encodeURIComponent(playbackId)}`));
@@ -1512,7 +1520,9 @@
         musicReady = true;
         musicPreparing = false;
         paintMusicBar();
-        const notice = musicIsPreview ? MUSIC_PREVIEW_NOTICE : "";
+        const notice = musicIsPreview
+          ? (source.account ? MUSIC_PREVIEW_NOTICE_SIGNED_IN : MUSIC_PREVIEW_NOTICE)
+          : "";
         setStatus(notice);
         try {
           await audio.play();
