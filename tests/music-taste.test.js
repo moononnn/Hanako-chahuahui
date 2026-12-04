@@ -309,6 +309,25 @@ test("生长解析：要开新歌单时把名字带出来；什么都没有就�
   assert.equal(chatty.tracks.length, 1);
 });
 
+test("生长之前先告诉它上次报了哪些没搜到，别反复报同一批", () => {
+  const spec = musicGrowSpec({
+    partnerName: "小花",
+    lists: [{ id: "lst_a", name: "刚好被屋檐接住的那点干处", tracks: [{ title: "大裂缝", artists: "陈粒" }] }],
+    missed: [
+      { title: "小奖励", artists: "李友廷", reason: "not-found" },
+      { title: "追问", artists: "Hello Nico", reason: "not-found" },
+    ],
+  });
+
+  assert.match(spec.userText, /不要再报/u);
+  assert.match(spec.userText, /小奖励 - 李友廷/u);
+  assert.match(spec.userText, /追问 - Hello Nico/u);
+
+  // 没有 missed 时不能出现这段，否则模型会以为「上次全错了」
+  const clean = musicGrowSpec({ partnerName: "小花", lists: [], missed: [] });
+  assert.doesNotMatch(clean.userText, /不要再报/u);
+});
+
 test("生长的节拍：不是整点、不是每五分钟，单张也有上限", () => {
   assert.ok(GROW_INTERVAL_MS.min >= 12 * 60 * 60 * 1000, "一天最多长两次");
   assert.ok(GROW_INTERVAL_MS.max > GROW_INTERVAL_MS.min, "给区间才不会像定时任务");

@@ -8824,6 +8824,7 @@ export function apply(ctx) {
       if (!partner) return { ok: false, reason: "no-partner" };
 
       const knowing = store.getKnowing(agentId);
+      const book = musicTasteBook.get(agentId) ?? {};
       const spec = musicGrowSpec({
         partnerName: partner.name ?? agentId,
         personalityText: nativeInterestSeed(knowing.personality),
@@ -8831,6 +8832,8 @@ export function apply(ctx) {
         worldInterests: knowing.worldInterests,
         // 摆给模型看的只要「有哪些歌」，不要 why，也不要她的事
         lists: owned.map((list) => ({ id: list.id, name: list.name, tracks: list.tracks })),
+        // 上次报了但核不过的：直接点名让它换，不让人家反复报同一批（2026-12-04）
+        missed: book.missed ?? [],
       });
 
       let wanted = { listId: "", newListName: "", why: "", tracks: [] };
@@ -8865,14 +8868,17 @@ export function apply(ctx) {
           // 不用去翻模型那条回包（2026-12-04 第一次 grow 就撞上全 miss）。
           titles: wanted.tracks.slice(0, 4).map((one) => one.title).join("|").slice(0, 120),
         });
+        // missed 是累积的：把这次没搜到的接在旧的后面，去重后留最近 12 条。
+        // 只留一轮的话，上一轮被避开的歌名下一轮又会被忘掉，反复重叠（2026-12-04）。
         musicTasteBook.save(agentId, {
-          missed: wanted.tracks.map((one) => ({ title: one.title, artists: one.artists, reason: "not-found" })),
+          missed: [...wanted.tracks.map((one) => ({ title: one.title, artists: one.artists, reason: "not-found" })), ...(book.missed ?? [])]
+            .filter((one, index, all) => all.findIndex((other) => other.title === one.title && other.artists === one.artists) === index)
+            .slice(0, 12),
         });
         return { ok: false, reason: "thin" };
       }
 
       // 添到哪张：模型点名的那张 → 否则能开新的就开新的 → 否则添到最近动过、且没满的那张。
-      const book = musicTasteBook.get(agentId) ?? {};
       const lastNew = Date.parse(book.lastNewListAt ?? "") || 0;
       const canOpenNew = owned.length < GROW_MAX_LISTS && (!lastNew || Date.now() - lastNew >= NEW_LIST_GAP_MS);
       const target = owned.find((list) => list.id === wanted.listId && list.tracks.length < GROW_LIST_FULL) ?? null;
