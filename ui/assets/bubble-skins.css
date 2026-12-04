@@ -539,13 +539,20 @@
    全部纯 CSS，不贴图也不挖口，所以不会出现“心一闪就露底”的缺口。
    ============================================================ */
 [data-me-skin="px-heart"] {
-  --skin-me-bg: var(--bubble-me-bg, #eaf4e4);
+  /* 4px 的极浅网格：像素画的底子就在格子，纯色底看着只是一张色纸 */
+  --skin-me-bg:
+    repeating-linear-gradient(0deg, rgba(58, 74, 51, .05) 0 1px, transparent 1px 4px),
+    repeating-linear-gradient(90deg, rgba(58, 74, 51, .05) 0 1px, transparent 1px 4px),
+    var(--bubble-me-bg, #eaf4e4);
   --skin-me-border-color: #3a4a33;
   --skin-me-fg: #3a4a33;
   --skin-me-shadow: none;
 }
 [data-ta-skin="px-heart"] {
-  --skin-ta-bg: var(--bubble-ta-bg, #fffdf2);
+  --skin-ta-bg:
+    repeating-linear-gradient(0deg, rgba(58, 74, 51, .04) 0 1px, transparent 1px 4px),
+    repeating-linear-gradient(90deg, rgba(58, 74, 51, .04) 0 1px, transparent 1px 4px),
+    var(--bubble-ta-bg, #fffdf2);
   --skin-ta-border-color: #3a4a33;
   --skin-ta-fg: #3a4a33;
   --skin-ta-shadow: none;
@@ -555,35 +562,51 @@
   position: relative;
   border: 3px solid #3a4a33;
   border-radius: 0;
-  box-shadow: 4px 4px 0 0 #3a4a33;
+  /* 两层硬影：主影 4px，外面再错一层淡的，像老游戏对话框那种阶梯投影；
+     内侧一明一暗，像素画的体积就是这两道线给的，不靠模糊。 */
+  box-shadow:
+    4px 4px 0 0 #3a4a33,
+    7px 7px 0 0 rgba(58, 74, 51, .16),
+    inset 3px 3px 0 rgba(255, 255, 255, .55),
+    inset -3px -3px 0 rgba(58, 74, 51, .1);
   /* Zpix 画在 12px 上，字号跟着它走；行高留厚一点，方块字才不会棘成一团 */
   font-family: "Zpix", ui-monospace, monospace;
   font-size: 12px;
   line-height: 1.95;
   padding: 9px 13px 11px;
   letter-spacing: .02em;
+  image-rendering: pixelated;
 }
 
-/* 像素心：3px 一格拼出来的，只闪不位移，不会牵动气泡 */
+/*
+ * 像素心（2026-12-04 重画）。
+ *
+ * 来处：她截了一张说“心形很大、也看不出来像心形”。
+ * 旧那个是 7×6 的**空心**轮廓，白底上就看成一圈散开的粉格子。
+ * 现在画成实心：7 格宽、5 格高，每格 3px，一眼就是颗心。
+ * base 自身设透明，只用 box-shadow 铺格子，免得左上多一个不成形的点。
+ */
 :is([data-me-skin="px-heart"] .row.me .bubble, [data-ta-skin="px-heart"] .row.ta .bubble):not(.voice-transcript, .is-recalled, :has(.sticker, video, audio))::after {
   content: "";
   position: absolute;
-  left: 10px;
-  bottom: -13px;
+  left: 11px;
+  bottom: -16px;
   width: 3px;
   height: 3px;
   border: 0;
   border-radius: 0;
-  background: #d98a8a;
+  background: transparent;
   transform: none;
   box-shadow:
-    3px 0 0 #d98a8a, 6px 0 0 #d98a8a,
-    12px 0 0 #d98a8a, 15px 0 0 #d98a8a, 18px 0 0 #d98a8a,
-    0 3px 0 #d98a8a, 18px 3px 0 #d98a8a,
-    0 6px 0 #d98a8a, 18px 6px 0 #d98a8a,
-    3px 9px 0 #d98a8a, 15px 9px 0 #d98a8a,
-    6px 12px 0 #d98a8a, 12px 12px 0 #d98a8a,
-    9px 15px 0 #d98a8a;
+    /* 第 1 行：两个瓣的顶 */
+    3px 0 0 #de8f8d, 6px 0 0 #de8f8d, 12px 0 0 #de8f8d, 15px 0 0 #de8f8d,
+    /* 第 2、3 行：整条铺满 */
+    0 3px 0 #de8f8d, 3px 3px 0 #de8f8d, 6px 3px 0 #de8f8d, 9px 3px 0 #de8f8d, 12px 3px 0 #de8f8d, 15px 3px 0 #de8f8d, 18px 3px 0 #de8f8d,
+    0 6px 0 #de8f8d, 3px 6px 0 #de8f8d, 6px 6px 0 #de8f8d, 9px 6px 0 #de8f8d, 12px 6px 0 #de8f8d, 15px 6px 0 #de8f8d, 18px 6px 0 #de8f8d,
+    /* 第 4 行：收窄 */
+    3px 9px 0 #de8f8d, 6px 9px 0 #de8f8d, 9px 9px 0 #de8f8d, 12px 9px 0 #de8f8d, 15px 9px 0 #de8f8d,
+    /* 第 5 行：尖 */
+    6px 12px 0 #de8f8d, 9px 12px 0 #de8f8d, 12px 12px 0 #de8f8d;
   animation: px-heart-beat 2.8s ease-in-out infinite;
   pointer-events: none;
 }
