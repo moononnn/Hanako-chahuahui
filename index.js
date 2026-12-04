@@ -5933,8 +5933,12 @@ export function apply(ctx) {
       if (ordinaryProactive || shareableVideo || videoLoginNotice) {
         // 普通主动消息与视频分享都由伙伴聊天模型出声，留足照片标记的输出空间。
         const catalog = await ctx.models.list();
-        const choice = resolveModelChoice(catalog, { partnerRef: store.getPartnerSettings(agentId).model,
+        // 主动这一路也走降级链（2026-12-04）：以前这里只取链上第一档，那一档调不动整轮就哑了。
+        // 实机是给伙伴指定的 DeepSeek 429，主动那轮连「要不要发图」都没走到，照片机会白扣。
+        // 顺序跟主聊天同一套：伙伴指定 > 全局指定 > 伙伴自己的默认 > 宿主焦点，前一档不通换下一档。
+        const modelChain = resolveModelChain(catalog, { partnerRef: store.getPartnerSettings(agentId).model,
           globalRef: store.getGlobalSettings().model, agentRef: await agentDefaultModel(agentId) });
+        const choice = modelChain[0] ?? null;
         if ((shareableVideo || videoLoginNotice) && (!videoPartnerEnabled(agentId) || threadStamp(agentId) !== videoStamp || focusCompanion.active()
           || (shareableVideo && !videoQuota()))) return { ok: false, reason: "video-stale" };
         // 照片机会抽中了：把“这轮就是发图”放到提示词最前。
@@ -5965,13 +5969,36 @@ export function apply(ctx) {
         ].join("\n"))
       : "";
     const systemPrompt = withNamePlate([photoLead, stockLead, spec.systemPrompt, places, badgeHint, imagePromptText, photoShareTextFull, oldImageText, pendingShareText, pendingStockText].filter(Boolean).join("\n\n"), partnerName);
-        const generate = async (prompt, userText, maxTokens, options = {}) => (await generateReply(ctx, {
-          systemPrompt: prompt,
-          messages: options.messages ?? [...proactiveMessages, { role: "user", content: userText }], diagnostics, maxTokens,
-          modelRef: choice ? { provider: choice.provider, model: choice.model } : null, catalog,
-          allowUtilityFallback: false,
-          usageTag: { agentId, kind: "proactive" },
-        })).text;
+        const generate = async (prompt, userText, maxTokens, options = {}) => {
+          const turnMessages = options.messages ?? [...proactiveMessages, { role: "user", content: userText }];
+          const attempts = modelChain.length ? modelChain : [null];
+          let failure = null;
+          for (let index = 0; index < attempts.length; index += 1) {
+            const candidate = attempts[index];
+            try {
+              const out = await generateReply(ctx, {
+                systemPrompt: prompt,
+                messages: turnMessages, diagnostics, maxTokens,
+                modelRef: candidate ? { provider: candidate.provider, model: candidate.model } : null, catalog,
+                // 第一档给一次快重试，再不行就换档：主动消息拖太久就没意义了。
+                retryDelaysMs: index === 0 ? [1500] : [],
+                allowUtilityFallback: false,
+                usageTag: { agentId, kind: "proactive" },
+              });
+              if (index > 0) {
+                diagnostics({ event: "proactive.model.degrade", agentId,
+                  from: modelKey(attempts[index - 1]), to: modelKey(candidate) });
+              }
+              return out.text;
+            } catch (error) {
+              if (error?.code !== "MODEL_UNAVAILABLE") throw error;
+              failure = error;
+              diagnostics({ event: "proactive.model.unavailable", agentId, kind: error.kind ?? "provider",
+                model: error.model ?? (candidate ? modelKey(candidate) : null), attempt: index + 1, of: attempts.length });
+            }
+          }
+          throw failure ?? new Error("模型这会儿用不了");
+        };
         raw = shareableVideo || videoLoginNotice ? await generate(systemPrompt, spec.userText, 1800)
           : await askVoice(systemPrompt, spec.userText, 1800, agentId, "proactive", {
             generate, messages: [...proactiveMessages, { role: "user", content: spec.userText }],
@@ -7639,6 +7666,12 @@ export function apply(ctx) {
       const photoSceneUsed = thread.messages.some(row => !row.recalled && row.photoScene?.key === photoContext?.at
         && ["scene", "city-illustration", "street"].includes(row.photoScene?.source));
       const photoEnabled = chatImageServiceReady && imageQuota?.available(agentId) === true;
+      // 机会记账得能退（2026-12-04）：抽中了照片，最后这一轮却没发出去（模型挂了、门禁拦下、
+      // 退成戳一下、没有由头跳过），那这次机会不该算用掉。实机：一次 provider 429 吃掉一张。
+      const photoChanceBefore = {
+        photoOpportunity: store.getProactiveState(agentId).photoOpportunity ?? null,
+        photoMoment: store.getProactiveState(agentId).photoMoment ?? null,
+      };
       const photoOpportunity = Boolean(video) && !news && pickPhotoOpportunity({
         enabled: photoEnabled,
         tier: settings.imageTier,
@@ -7657,7 +7690,7 @@ export function apply(ctx) {
       }
 
       // 照片主动（2026-12-02）：她要的是「伙伴时不时自己带着图来找我」，不靠她那句话碰上哪个关键词。
-      // 所以这一路不看聊天内容、不靠视频/新闻让位，只给它自己的节奏（一天两次、间隔六小时）。
+      // 所以这一路不看聊天内容、不靠视频/新闻让位，只给它自己的节奏（一天四次、间隔三小时）。
       // 抢的是「这一轮拿什么开口」，不是联系频率；到点待办、睡前收尾、醒来回声、已读未回这些一概不碰。
       // 视频让位那条（photoOpportunity）先跑：它只顺带把这一轮换成照片，没抽中才轮到这一路专程来。
       const photoMoment = !photoOpportunity && pickPhotoMoment({
@@ -7678,6 +7711,17 @@ export function apply(ctx) {
         if (discovery) discovery = null;
         diagnostics({ event: "proactive.photo.moment", agentId, tier: settings.imageTier, used: photoMoment.used });
       }
+
+      /** 这一轮没把照片带出去：抽中的记账退回原样，下一轮还能轮到。 */
+      const rollbackPhotoChance = () => {
+        const patch = {};
+        if (photoOpportunity) patch.photoOpportunity = photoChanceBefore.photoOpportunity;
+        if (photoMoment) patch.photoMoment = photoChanceBefore.photoMoment;
+        if (!Object.keys(patch).length) return;
+        store.setProactiveState(agentId, patch);
+        diagnostics({ event: "proactive.photo.rollback", agentId,
+          opportunity: Boolean(photoOpportunity), moment: Boolean(photoMoment) });
+      };
 
       // 关系式由头（2026-10-12）：长期兴趣之外，再给「没事也想找她」留几条路。
       // 只在这一轮已经过了门、且没有更高优先级的由头时才挑：
@@ -7946,6 +7990,7 @@ export function apply(ctx) {
         if (!sent.ok) {
           if (sent.gateBlocked && pending.intent) store.setProactiveState(agentId, { staged: [pending.intent, ...pending.rest] });
           report.push({ agentId, action: "blocked", reason: sent.reason });
+          rollbackPhotoChance();
           continue;
         }
         store.setProactiveState(agentId, {
@@ -7953,6 +7998,7 @@ export function apply(ctx) {
           nextDueAt: nextDueFor(agentId, settings, sent.sentAt, globalSettings),
         });
         report.push({ agentId, action: "poked" });
+        rollbackPhotoChance();
         continue;
       }
 
@@ -7965,6 +8011,7 @@ export function apply(ctx) {
         });
         diagnostics({ event: "proactive.skip", agentId, reason: skipReason });
         report.push({ agentId, action: "skip", reason: "no-topic" });
+        rollbackPhotoChance();
         continue;
       }
 
@@ -8051,6 +8098,7 @@ export function apply(ctx) {
           });
         }
         report.push({ agentId, action: sent.gateBlocked ? "blocked" : "failed", reason: sent.reason });
+        rollbackPhotoChance();
         continue;
       }
 
