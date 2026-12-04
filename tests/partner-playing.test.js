@@ -41,6 +41,7 @@ test("列表循环：一首放完接歌单下一首，不随机乱跳", () => {
   assert.equal(pickPlayingTrack(TRACKS, { afterId: "3" }).id, "1", "到尾绕回第一首");
   assert.equal(pickPlayingTrack([], { afterId: "1" }), null);
   assert.equal(trackLengthMs({ durationMs: 0 }), FALLBACK_TRACK_MS, "没给时长就按四分钟");
+  assert.equal(trackLengthMs({ durationMs: 44 * 1000 }), FALLBACK_TRACK_MS, "几十秒的片段不算一首歌");
 });
 
 test("想起来才开一轮：一轮听完就关，隔一阵再开", () => {
