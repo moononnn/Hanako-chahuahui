@@ -61,14 +61,6 @@
         </span>
         <span class="title" id="chat-title">挑个人说话</span>
         <span class="chat-state-badge" id="chat-state-badge" hidden></span>
-        <!-- ta 这会儿在听什么（2026-12-04）。
-             这是「分别听」：点一下只把她自己的播放器切过去，不变成一起听。
-             真想一起听，她得先发消息问，ta 愿不愿意发邀请是 ta 自己的事。
-             ta 不在听的时候整条不出。 -->
-        <button class="chat-music" id="chat-music" type="button" hidden>
-          <svg class="chat-music-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M7.6 14.4V5.3l7-1.4v9.1"></path><circle cx="6" cy="14.6" r="1.7"></circle><circle cx="13" cy="13.1" r="1.7"></circle></svg>
-          <span class="chat-music-text" id="chat-music-text"></span>
-        </button>
         <span class="spacer"></span>
         <button class="head-tool" id="btn-appearance" type="button" title="聊天背景" aria-label="打开聊天背景" disabled>
           <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 15.5 13.8 5.7a2.1 2.1 0 0 1 3 3L7 18.5H4v-3Z"/><path d="m11.8 7.7 2.5 2.5M5.5 4.5v3M4 6h3M15.5 13.5v3M14 15h3"/></svg>
@@ -83,6 +75,14 @@
           <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5.2 3.4h9.6v13.2L10 13.5l-4.8 3.1V3.4Z"/></svg>
         </button>
       </div>
+      <!-- ta 这会儿在听什么（2026-12-04）。
+           单开一行摆在标题下面：标题那行本来就挤，再塞一颗胶囊会把右边那几个按钮顶没（她实机截的图）。
+           只留一句滚动的字，整行可点：点一下就是“我也要听”，只换她自己的播放器，不变成一起听。
+           真想一起听，她得先发消息问，ta 愿不愿意发邀请是 ta 自己的事。 -->
+      <button class="chat-music-bar" id="chat-music" type="button" hidden>
+        <svg class="chat-music-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M7.6 14.4V5.3l7-1.4v9.1"></path><circle cx="6" cy="14.6" r="1.7"></circle><circle cx="13" cy="13.1" r="1.7"></circle></svg>
+        <span class="chat-music-text" id="chat-music-text"></span>
+      </button>
       <div class="appearance-popover" id="appearance-popover" hidden>
         <div class="appearance-head"><strong>聊天背景</strong><button class="appearance-close" id="appearance-close" type="button" aria-label="关闭">×</button></div>
         <div class="appearance-preview" id="appearance-preview"><span>选一张背景，看看聊天里的效果</span></div>
@@ -1663,11 +1663,13 @@
       };
       const mineNow = Boolean(musicTrack && musicTrack.id === chatMusicTrack.id && musicReady);
       const who = partner?.name || "ta";
-      el.chatMusicText.textContent = chatMusicTrack.title;
+      // 一行滚动的字（2026-12-04）：放不下就自己走，不用鼠标停。
+      setMarqueeText(el.chatMusicText, `在听《${chatMusicTrack.title}》`, { always: true });
+      // 刚显出来那一帧还量不到宽（hidden 时 clientWidth 是 0），显出来后再量一次。
+      armMarquees(box);
       box.title = mineNow
         ? `${who}也在听《${chatMusicTrack.title}》，点一下看看`
         : `${who}在听《${chatMusicTrack.title}》，点一下你也听`;
-      box.classList.toggle("is-mine", mineNow);
     }
 
     function onClickChatMusic() {
@@ -2715,10 +2717,10 @@
       const boxes = [];
       // 传进来的可能就是这个盒子本身（播放器那两行），querySelectorAll 只找后代，会漏掉它
       if (typeof root.matches === "function"
-        && root.matches(".music-row-title, .music-stage-title, .music-stage-sub")) {
+        && root.matches(".music-row-title, .music-stage-title, .music-stage-sub, .chat-music-text")) {
         boxes.push(root);
       }
-      boxes.push(...root.querySelectorAll(".music-row-title, .music-stage-title, .music-stage-sub"));
+      boxes.push(...root.querySelectorAll(".music-row-title, .music-stage-title, .music-stage-sub, .chat-music-text"));
       for (const box of boxes) {
         const run = box.querySelector(".music-run");
         const first = run?.firstElementChild;

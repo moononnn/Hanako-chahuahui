@@ -517,31 +517,32 @@ body.slot-embedded .slot-band-title {
 .chat-head .title { font-size: 14.5px; font-weight: 600; color: var(--primary-ink); letter-spacing: .04em; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chat-state-badge { max-width: 160px; line-height: 22px; font-size: 11px; }
 /*
- * 「ta 在听」（2026-12-04）。
- * 一整颗小胶囊，进得去就点：歌名越短越好，不多占标题那一行。
- * 第一版是胶囊 + 实心按钮两颗，挤得歌名没地方，她说丑（已改）。
+ * 「ta 在听」那条（2026-12-04 第三版）。
+ *
+ * 前一版挂在标题行里，窄窗口把她右边那几个功能键直接顶没了（她实机截图）。
+ * 现在单开一行，贴在标题下面：一颗音符 + 一句滚动的字，整行可点。
+ * 不在听的时候整条不出现。
  */
-.chat-music {
-  flex: 0 1 auto;
-  min-width: 0;
-  display: inline-flex;
+.chat-music-bar {
+  flex: none;
+  display: flex;
   align-items: center;
-  gap: 5px;
-  max-width: 34%;
-  padding: 1px 9px 1px 7px;
-  border-radius: 999px;
-  background: var(--accent-soft);
-  border: 1px solid rgba(93, 174, 142, .22);
+  gap: 7px;
+  width: 100%;
+  padding: 5px 16px;
+  border: 0;
+  border-bottom: 1px solid var(--line-soft);
+  background: linear-gradient(180deg, rgba(238, 247, 242, .85), rgba(238, 247, 242, .45));
   color: var(--primary-deep);
   font: inherit;
-  font-size: 11px;
-  line-height: 18px;
+  font-size: 11.5px;
+  line-height: 16px;
   text-align: left;
   cursor: pointer;
-  transition: background .15s ease, border-color .15s ease;
+  transition: background .15s ease;
 }
-.chat-music:hover { background: rgba(93, 174, 142, .14); border-color: rgba(93, 174, 142, .34); }
-.chat-music[hidden] { display: none; }
+.chat-music-bar:hover { background: rgba(93, 174, 142, .14); }
+.chat-music-bar[hidden] { display: none; }
 .chat-music-icon {
   width: 12px;
   height: 12px;
@@ -553,15 +554,11 @@ body.slot-embedded .slot-band-title {
   stroke-linejoin: round;
 }
 .chat-music-text {
+  flex: 1 1 auto;
   min-width: 0;
+  display: block;
   overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
-}
-/* 窗口再窄一点就只留那颗音符，标题那一行要留给她和功能键 */
-@media (max-width: 560px) {
-  .chat-music-text { display: none; }
-  .chat-music { padding: 1px 7px; }
 }
 .chat-head .spacer { flex: 1 1 auto; }
 .head-tool {
@@ -3292,7 +3289,8 @@ body.ob-open { overflow: hidden; }
 .music-run > span { display: inline-block; padding-right: 40px; }
 .music-row-title.is-marquee,
 .music-stage-title.is-marquee,
-.music-stage-sub.is-marquee {
+.music-stage-sub.is-marquee,
+.chat-music-text.is-marquee {
   text-overflow: clip;
   position: relative;
   /* 同上：overflow: hidden 是滚动容器，里面装着超宽的那行字，能被横向推走。
@@ -3305,7 +3303,8 @@ body.ob-open { overflow: hidden; }
    mask 会让容器每帧重新栅格化，动画一跑就有细微抖动（2026-12-03）。 */
 .music-row-title.is-marquee::after,
 .music-stage-title.is-marquee::after,
-.music-stage-sub.is-marquee::after {
+.music-stage-sub.is-marquee::after,
+.chat-music-text.is-marquee::after {
   content: "";
   position: absolute;
   top: 0;
@@ -3318,7 +3317,8 @@ body.ob-open { overflow: hidden; }
 .music-row:hover .is-marquee .music-run,
 .music-title-line .is-now-playing .music-run,
 .music-stage-title.is-now-playing .music-run,
-.music-stage-sub.is-now-playing .music-run { animation-play-state: running; }
+.music-stage-sub.is-now-playing .music-run,
+.chat-music-text.is-now-playing .music-run { animation-play-state: running; }
 
 /* 「去 B 站看」那两个入口（2026-12-02）。
    她嫌箭头丑，换成一只小电视机：圆角矩形加两个小眼。

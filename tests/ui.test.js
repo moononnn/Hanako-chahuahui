@@ -2815,7 +2815,13 @@ test("歌词只给一起听的那一场；分别听、路过搭话各走各的�
     /acceptTogetherInvite|music\/together/,
     "分别听不许写成一起听",
   );
-  assert.match(panelCss, /\.chat-music \{/);
+  assert.match(panelCss, /\.chat-music-bar \{/);
+  // 单开一行，别再挤回标题行（2026-12-04 她第三次截图的结论）
+  const headEnd = panel.indexOf('id="chat-state-badge"');
+  const barAt = panel.indexOf('id="chat-music"');
+  assert.ok(barAt > headEnd, "那条不在标题行里");
+  assert.match(panelCss, /\.chat-music-text\.is-marquee/, "文字放不下得能滚");
+  assert.match(panel, /setMarqueeText\(el\.chatMusicText/, "滚起来用现成那一套");
   assert.match(app, /playing: partnerPlayingFor\(row\.id\)/, "ta 在听什么要随 /partners 下发");
 
   // 路过搭话：换歌就记一笔，巡检时再决定说不上
@@ -2841,7 +2847,7 @@ test("一行装不下的长标题：鼠标停上去才滚，正在放的那条�
   assert.doesNotMatch(panel, /run\.style\.animation = `music-marquee/, "别用简写，会冲掉暂停状态");
   assert.match(panelCss, /\.music-run \{ display: inline-flex; animation-play-state: paused; \}/);
   assert.match(panelCss, /\.music-row:hover \.is-marquee \.music-run[\s\S]{0,220}animation-play-state: running/, "鼠标停那一条才走");
-  assert.match(panelCss, /\.music-stage-sub\.is-now-playing \.music-run \{ animation-play-state: running; \}/, "正在放的那首一直滚");
+  assert.match(panelCss, /\.music-stage-sub\.is-now-playing \.music-run,[\s\S]{0,80}animation-play-state: running; \}/, "正在放的那首一直滚");
   assert.match(panelCss, /@keyframes music-marquee/);
   // 同一句话不重建节点，否则播放条每几秒重画一次就把滚动拉回开头
   assert.match(panel, /if \(first && first\.textContent === value\) \{/);
