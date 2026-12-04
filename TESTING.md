@@ -1,3 +1,12 @@
+## 没在听歌却被说成在听（2026-12-04）
+
+- 来处：她下午把《大裂缝》加进队列听过一段就停了，晚上 20:13 伙伴回她一句「话说你这会儿在听陈粒的《大裂缝》？」。她说自己根本没在听，这不是模型胡编。
+- 查到的现场：`music-playback.json` 里 `playing:false`、`updatedAt` 停在 14:57，队列里那首一直在。`index.js` 的 `musicContextText()` 非「一起听」时只按 `musicQueue.get().current` 拼 `「正在听《x》（歌手）」`，`playing`、`trackId`、最后更新时间一概没看，所以一首午后的旧歌能挂到半夜。
+- 改：新增 `nowPlayingTrack()`（按 `playback.trackId` 对回队列那首）与 `herListeningLine()`；只有 `playing:true` 且 `trackId` 对得上、且 20 分钟内有上报，才说「正在听」；刚停下 20 分钟内的说「停在播放器里，这会儿没在放」；更久整段不给。顺带修掉提示词里名字被拼两遍的主语重复，以及 ta 邀歌那支拿她的播放状态套自己邀的那首。
+- 同源的另三处一并收：`herListeningNow()` 成为唯一判口。ta 自己听的那首不再因为队列里也有就写「她那边也在放同一首」；要不要邀她一起听不再拿 dropby 旧账当在听（会变成该邀不邀）；「路过搭一句」不再把停了的歌当在放。
+- 验证：`node --test tests/ui.test.js tests/listen-together.test.js tests/together-invite.test.js tests/music-dropby.test.js tests/music-queue.test.js tests/music-stream.test.js tests/prompt.test.js` → 345/345；全量 `node --test --test-concurrency=1 --test-timeout=60000 "tests/**/*.test.js"` → 3869 项（3865 通过、4 跳过、0 失败）。另用真 `apply(ctx)` + 真 `/turns`（模型桩）跑四种状态：停三小时→不提；正在放→「正在听」；刚暂停一分钟→「停在播放器里」；`playing:true` 但 25 分钟没上报（App 已关）→不提，4/4 符合预期。
+- 未验：没跑真实模型；`20 分钟` 是我定的阈值（播放器每五秒上报一次，据此判残留），如果她习惯暂停很久再接着听，可能会觉得那段提示消失得太快。
+
 # TESTING · 茶话会
 
 ## 说腻的句式：认账垫子（2026-12-03）

@@ -2798,8 +2798,27 @@ test("歌词只给一起听的那一场；分别听、路过搭话各走各的�
    * ② 她在听歌时 ta 可以路过搭一句（歌在自己歌单里的能说一起听，不在的就问好不好听），不用太勤；
    * ③ ta 自己也在听，她能看到、能点「我也要听」——那是分别听，不是一起听。
    */
-  assert.match(app, /const base = state === "joined"[\s\S]{0,120}\? playbackLine/, "只有 joined 才给完整坐标");
-  assert.match(app, /:\s*`\$\{USER_NAME\}正在听《/, "没在一起听只报歌名");
+  assert.match(app, /const base = state === "joined"[\s\S]{0,160}\? playbackLine/, "只有 joined 才给完整坐标");
+  assert.match(app, /function herListeningLine\(track, playback, playingNow\)/, "没在一起听只报歌名");
+
+  /*
+   * 停着的不叫在听（2026-12-04 实机）：
+   * 她下午听过《大裂缝》就停了，队列里还留着这首，晚上 ta 忽然问「你这会儿在听陈粒的《大裂缝》？」。
+   * 病根是只要队列有 current 就写成「正在听」。现在以播放器上报的 playing、trackId、更新时间三样为准。
+   */
+  assert.match(app, /const playingNow = fresh[\s\S]{0,80}playback\.playing === true/, "在听要以播放器上报为准");
+  assert.match(app, /String\(playback\.trackId \|\| ""\) === String\(reported\?\.id \?\? ""\)/, "歌对不上也不算在听");
+  assert.match(app, /if \(!playingNow && !invited && state !== "invited" && !fresh\) return "";/, "停久了整段不给");
+  assert.match(app, /停在播放器里，这会儿没在放/, "刚停下的要明说没在放");
+  /*
+   * 同一个病根的旁边两处（2026-12-04 一并收）：
+   * 伙伴对照自己听的那首时误以为「她那边也在放同一首」；路过搭话把停了的歌当在放。
+   * 三处统一走 herListeningNow()，不再各自拿队列、拿 dropby 的旧账当当前状态。
+   */
+  assert.match(app, /function herListeningNow\(\)/, "在不在听只能有一个口");
+  assert.match(app, /const hers = herListeningNow\(\);/, "对照要认真正在放的那首");
+  assert.match(app, /const herPlaying = herListeningNow\(\)\.playing;/, "要不要邀她也得辨真假");
+  assert.match(app, /if \(!seen\?\.trackId \|\| !now\.playing \|\| now\.trackId !== String\(seen\.trackId\)\)/, "停了就不该再凑上来搭话");
 
   // 标题旁那条：ta 在听 + 我也要听 / 加进歌单
   assert.match(panel, /id="chat-music"/);

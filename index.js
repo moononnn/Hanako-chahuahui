@@ -908,13 +908,71 @@ export function apply(ctx) {
     return `名字里有点可疑的味道（${what}），真听了不对再说。`;
   }
 
+  /*
+   * 队列里留着的那首旧歌，不等于她此刻在听（2026-12-04）。
+   *
+   * 来处：她下午把《大裂缝》加进队列听了一段就停了，晚上 ta 忽然问「你这会儿在听陈粒的《大裂缝》？」。
+   * 病根是下面那行只要队列有 current 就写成「她正在听」——playing、trackId、最后更新时间一概没看，
+   * 那首就一直在注入里挂着，挂到半夜还在「正在听」。
+   *
+   * 现在以播放器上报的那份为准：真在放才说在听；刚停下的说「停在播放器里」；
+   * 停久了的整段不给——她根本没在听，ta 不该凭空找个话题。
+   */
+  const LISTENING_STALE_MS = 20 * 60 * 1000;
+
+  /**
+   * 她这会儿真在放的那一首（2026-12-04）。
+   *
+   * 队列和 dropby 那几本账都只记「排过哪首」「换过哪首」，不记「还开着没」，
+   * 拿去判她在不在听，就能把下午那首当现在的事。
+   * 所以三处（注入、伙伴自己的对照、要不要邀她一起听）统一走这一个口。
+   */
+  function herListeningNow() {
+    const playback = musicPlayback.get();
+    const at = Date.parse(playback.updatedAt ?? "");
+    const fresh = Number.isFinite(at) && Date.now() - at <= LISTENING_STALE_MS;
+    const playing = fresh && playback.playing === true && Boolean(playback.trackId);
+    return { playing, fresh, playback, trackId: playing ? String(playback.trackId) : "" };
+  }
+
+  /** 队列里真正对上播放器那一首；对不上就退回队列当前那首。 */
+  function nowPlayingTrack(queue, playback) {
+    const rows = Array.isArray(queue?.tracks) ? queue.tracks : [];
+    const id = String(playback?.trackId || "");
+    if (id) {
+      const hit = rows.find((one) => String(one.id ?? "") === id);
+      if (hit) return hit;
+    }
+    return queue?.current ?? null;
+  }
+
+  function herListeningLine(track, playback, playingNow) {
+    const title = String(track.title ?? "");
+    const who = track.artists ? `（${track.artists}）` : "";
+    // 不带主语：外面统一拼 `${USER_NAME}`，否则名字会被拼两遍（2026-12-04 实测）
+    return playingNow
+      ? `正在听《${title}》${who}`
+      : `把《${title}》${who}停在播放器里，这会儿没在放`;
+  }
+
   function musicContextText(agentId, partnerName = "") {
     const playback = musicPlayback.get();
     const together = playback.together && playback.together.agentId === agentId ? playback.together : null;
     const invited = togetherTrack(together);
-    const track = invited ?? musicQueue.get().current;
+    const queue = musicQueue.get();
+    const reported = nowPlayingTrack(queue, playback);
+    const track = invited ?? reported;
     const state = together?.state ?? "";
 
+    /*
+     * 播放器每五秒上报一次进度，所以「最后更新时间」本身也是一条证据：
+     * 二十分钟没动静，要么她早停了，要么 App 已经关了、上次那条 playing:true 是残留。
+     */
+    const reportedAt = Date.parse(playback.updatedAt ?? "");
+    const fresh = Number.isFinite(reportedAt) && Date.now() - reportedAt <= LISTENING_STALE_MS;
+    const playingNow = fresh
+      && playback.playing === true
+      && String(playback.trackId || "") === String(reported?.id ?? "");
     if (!track) {
       // 一首都没在放。ta 至少该知道自己手上有没有能邀她的东西。
       if (state === "invited" && together?.by === "partner") {
@@ -925,6 +983,13 @@ export function apply(ctx) {
 
     // 「一起听」那半句自己拼，不让 playbackLine 代劳：它只知道有个 joined，不知道是谁邀的。
     /*
+     * 既没在一起听、也不在等她回邀请，那就只剩「她自己在听」这件事可说：
+     * 真在放、或者刚刚才停下（二十分钟内）才提；停了很久的整段不给，
+     * 否则一首下午听过的歌能在注入里挂到半夜，ta 就会拿它当开场白（2026-12-04 实机）。
+     */
+    if (!playingNow && !invited && state !== "invited" && !fresh) return "";
+
+    /*
      * 歌词和进度只给在一起听的那一场（2026-12-04 她定的）。
      *
      * 没在一起听时，ta 最多知道她在听哪一首、谁唱的——那是「隔墙听见」，
@@ -932,7 +997,7 @@ export function apply(ctx) {
      */
     const base = state === "joined"
       ? playbackLine({ ...playback, together: null }, track, {})
-      : `${USER_NAME}正在听《${String(track.title ?? "")}》${track.artists ? `（${track.artists}）` : ""}`;
+      : herListeningLine(track, playback, playingNow);
     if (!base) return "";
     /*
      * 别名也算一条线索（2026-12-03）：官方不给单曲曲风标签，本地实测过，
@@ -946,10 +1011,16 @@ export function apply(ctx) {
     ].join("");
 
     if (state === "invited" && together.by === "partner") {
+      /*
+       * 这一支讲的是 ta 自己邀的那首，不是她播放器里的状态。
+       * 以前拿同一句「她在听《x》」去套，套到 ta 邀的那首上就是自己打自己。
+       * 现在分开：她真在放才提一句，没在放就不提。
+       */
+      const live = playingNow ? `${USER_NAME}${herListeningLine(reported, playback, true)}。` : "";
       return [
         `你刚把《${track.title}》${track.artists ? `（${track.artists}）` : ""} 发给她听了（这是你自己歌单里的），还等她回一句。`,
-        `${USER_NAME}${line}，但那首是你邀的，不是她现在在放的。`,
-        "别重复邀同一首；她没回就当没看见，不要催。",
+        live,
+        "那首是你邀的，不是她现在在放的；别重复邀同一首，她没回就当没看见，不要催。",
       ].join("");
     }
     if (state === "invited") {
@@ -1010,8 +1081,8 @@ export function apply(ctx) {
     const title = String(one?.title ?? "").trim();
     if (!title) return "";
     const parts = [`你桌边这会儿放着《${title}》${one.artists ? `（${one.artists}）` : ""}`];
-    const hers = musicQueue.get()?.current;
-    if (hers?.id && String(hers.id) === String(one.id)) parts.push("她那边也在放同一首");
+    const hers = herListeningNow();
+    if (hers.playing && String(hers.trackId) === String(one.id)) parts.push("她那边也在放同一首");
     parts.push("这是你自己在听的东西，不用主动报幕；她问起或者聊到歌的时候接一句就行");
     return `${parts.join("，")}。`;
   }
@@ -1211,7 +1282,8 @@ export function apply(ctx) {
     if (focusCompanion.active()) return { ok: true, reason: "focus" };
     const current = expireStaleTogether();
     const together = current.together ?? null;
-    const herPlaying = Boolean(musicDropby.current()?.trackId);
+    // 她真在放才叫「在听」；队列里留着旧歌不算（2026-12-04）。
+    const herPlaying = herListeningNow().playing;
 
     let partners = [];
     try {
@@ -6584,7 +6656,11 @@ export function apply(ctx) {
   async function runMusicDropbyTickInternal() {
     if (focusCompanion.active()) return { ok: true, reason: "focus" };
     const seen = musicDropby.current();
-    if (!seen?.trackId) return { ok: true, reason: "not-listening" };
+    // 「换过这首歌」不等于「还在放」（2026-12-04）：她停了或已经切去别的歌，就不该再凑上来搭话。
+    const now = herListeningNow();
+    if (!seen?.trackId || !now.playing || now.trackId !== String(seen.trackId)) {
+      return { ok: true, reason: "not-listening" };
+    }
     let rows = [];
     try {
       rows = (await listPartners()).filter((one) => isSettled(one.id));
