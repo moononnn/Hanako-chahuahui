@@ -5958,10 +5958,10 @@ export function apply(ctx) {
           "照片在后台拍，别假装已经到了。这一轮最多一张图，旧图和现拍别一起发；真没什么可给的，说一句也就够了。",
         ].join("\n")
         : [
-          "【这一轮你决定给她看点什么】照片机会已经抽中，这一轮可以发一张照片，不是必须。",
+          "【这一轮你带着一张图来找她】照片机会已经抽中，这一轮就要给她看一张，不是可选项。",
           "照片在后台拍，拍好了会作为另一条消息发到她那儿：你这一轮就开口说话，别假装照片已经到了。",
-          "话里给这张图留个位置：说清你为什么现在想给她看（刚看到什么、正在做什么、忽然想到谁），让图和话是一件事。留不出这个位置，就别发图，只说文字。",
-          "要发图就把标记写出来（挑上面一个编号就写 [生图:{\"pick\":编号}]，或者自己写画面）；定不出来才退回普通文字。",
+          "话里给这张图留个位置：说清你为什么现在想给她看（刚看到什么、正在做什么、忽然想到谁），让图和话是一件事。",
+          "要发图就把标记写出来（挑上面一个编号就写 [生图:{\"pick\":编号}]，或者自己写画面）；这一轮不许空手退回纯文字。",
         ].join("\n"))
       : "";
     const systemPrompt = withNamePlate([photoLead, stockLead, spec.systemPrompt, places, badgeHint, imagePromptText, photoShareTextFull, oldImageText, pendingShareText, pendingStockText].filter(Boolean).join("\n\n"), partnerName);

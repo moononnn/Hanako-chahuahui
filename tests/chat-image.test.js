@@ -61,7 +61,9 @@ test("生活照片候选按伙伴档位增加机会，关门、无依据或刚�
   for (const tier of ["less", "normal", "more"]) assert.equal(pickPhotoShare({ ...base, tier, random: () => 0.99 }), false);
   assert.match(photoSharePrompt(), /这一轮专门考虑/);
   assert.match(photoSharePrompt(), /最近真实聊天和已有角色状态/);
-  assert.match(photoSharePrompt(), /只输出\[不回\]/);
+  // 2026-12-04 她要求收紧：抽中了就真发一张，不许退回「不必硬凑图」。
+  assert.doesNotMatch(photoSharePrompt(), /不必硬凑图|不是硬指标/);
+  assert.match(photoSharePrompt(), /必须实际写出一个生图标记/);
 });
 test("抽中生活照但这轮生图不可用时退回文字，不把整条主动消息丢掉", () => {
   assert.equal(shouldDegradePhotoShare({ photoShare: true, imageEnabled: false }), true);
@@ -73,8 +75,9 @@ test("抽中生活照但这轮生图不可用时退回文字，不把整条主�
 
 test("专门照片候选的提示不再要求回退文字，出镜邀请取决于参考照", () => {
   const prompt = chatImagePrompt({ enabled: true, tier: "less", shareOnly: true });
-  assert.match(prompt, /只输出\[不回\]/);
-  assert.doesNotMatch(prompt, /只聊文字|没有合适画面就继续聊天|普通闲聊优先文字/);
+  assert.match(prompt, /输出\[不回\]/);
+  assert.doesNotMatch(prompt, /只聊文字|没有合适画面就继续聊天|普通闲聊优先文字|也别硬凑/);
+  assert.match(prompt, /这一轮不许空手/);
   assert.match(prompt, /\[生图:/);
   assert.match(photoSharePrompt({ hasReference: true }), /可以自己出镜/);
   assert.doesNotMatch(photoSharePrompt({ hasReference: false }), /可以自己出镜/);
