@@ -31,7 +31,7 @@ import {
 import { hasPalette, isPaletteDone, normalizePalette, paletteToText } from "./lib/palette.js";
 import { createAvatarReader, looksLikeImage, toBytes } from "./lib/avatar.js";
 import { registerTavernImportService, renderImportedPersona } from "./lib/character-import.js";
-import { buildSystemPrompt, buildTeaseText, identityBlock, PAGE_TOOL_TEXT, pickVoiceSamples, replyChoiceBlock, searchToolText, shouldQuietClose, threadToMessages, voiceSamplesBlock, RELATION_RESET_TEXT, VOICE_REQUEST_TEXT } from "./lib/prompt.js";
+import { buildSystemPrompt, buildTeaseText, identityBlock, PAGE_TOOL_TEXT, SUBMIT_TEST_TOOL_TEXT, pickVoiceSamples, replyChoiceBlock, searchToolText, shouldQuietClose, threadToMessages, voiceSamplesBlock, RELATION_RESET_TEXT, VOICE_REQUEST_TEXT } from "./lib/prompt.js";
 import { selectMemesForAgent, markMemeUsed, formatMemePrompt } from "./lib/meme-pool.js";
 // 口吻漂移守卫（2026-11-30）：每轮生成前算一次，只读本地文本，不调模型。
 import { detectRelationDefense, detectVoiceDrift } from "./lib/voice-drift.js";
@@ -271,15 +271,12 @@ import { normalizeVideoBook, makeVideoCandidate, addVideoCandidate, nextVideoCan
   selectVideoShares, videoRecallText, videoCognitions, applyVideoFeedback, videoShareLimit, videoQuotaAvailable, noteVideoSent, matchVideoStop,
   hasVideoShareLink, selectVideoResults } from "./lib/video-sharing.js";
 import { findPreviousSearchContext, filterRelevantSearchResults, isChatSearchCandidate, isFreshEnough, searchForChat } from "./lib/chat-search.js";
-import { createHistoryLookup, HISTORY_LOOKUP_TOOL_NAME, shouldOfferHistoryLookup } from "./lib/history-lookup.js";
+import { createHistoryLookup, shouldOfferHistoryLookup } from "./lib/history-lookup.js";
 import { SEARCH_TOOL, SEARCH_TOOL_NAME, TOOL_EMPTY_TEXT, TOOL_UNSAFE_TEXT, formatToolResults, sanitizeToolQuery } from "./lib/search-tool.js";
 import {
   OPEN_PAGE_TOOL,
-  OPEN_PAGE_TOOL_NAME,
   SUBMIT_TEST_TOOL,
-  SUBMIT_TEST_TOOL_NAME,
   createPageTools,
-  firstUrlIn,
   hasPendingTest,
   takePendingShot,
   urlsInText,
@@ -10264,22 +10261,27 @@ export function apply(ctx) {
     const webSearchTool = offerSearchTool
       ? createWebSearchTool({ agentId, partnerName: partner?.name ?? agentId })
       : null;
-    // 她贴了链接：给一个「打开看看」的工具（2026-11-28）。
-    // 没有链接时不给，跟搜索工具同一个道理：手里没东西可点，挂个空工具只会招它乱调。
-    // 设置里关掉这一项就一律不给：这是给别人留的尾巴，不是我自己说了算。
-    const linkOpenEnabled = store.getGlobalSettings().linkOpenEnabled !== false;
-    const pageTools = linkOpenEnabled && (firstUrlIn(String(latestUser?.text ?? "")) || hasPendingTest(agentId))
+    // 用同一份链接清单决定要不要给工具、真能打开哪些地址。
+    // 「看看嘛」可以接上一条链接；不靠这句有没有网址来猜她的意思。
+    const linkOpenEnabled = () => store.getGlobalSettings().linkOpenEnabled !== false;
+    const pageContextAt = Date.now();
+    const allowedPageUrls = [...new Set(windowed
+      .filter((row) => row?.role === "user" && !row.recalled)
+      .slice(-8)
+      .filter((row) => {
+        const age = pageContextAt - Date.parse(row.at);
+        return row.id === latestUser?.id || (age >= 0 && age <= 10 * 60_000);
+      })
+      .flatMap((row) => urlsInText(row.text)))];
+    const canOpenPage = () => linkOpenEnabled() && allowedPageUrls.length > 0;
+    const canSubmitTest = () => linkOpenEnabled() && hasPendingTest(agentId);
+    const pageTools = canOpenPage() || canSubmitTest()
       ? createPageTools({
         agentId,
         fetcher: typeof ctx.network?.fetch === "function" ? ctx.network.fetch.bind(ctx.network) : null,
-        // 临时档要落在 App 自己能写的目录：App 进程的写权限只到自己那份 app-data。
         profileRoot: path.join(ctx.dataDir, "page-profile"),
         onEvent: (row) => diagnostics(row),
-        // 只能开她真发过的链接。窗口里往前数几条，把她贴过的地址集齐。
-        allowedUrls: windowed
-          .filter((row) => row?.role === "user" && !row.recalled)
-          .slice(-8)
-          .flatMap((row) => urlsInText(row.text)),
+        allowedUrls: allowedPageUrls,
       })
       : null;
     // 手里有还没讲过的发现时，普通聊天也允许 ta 自然带出来。
@@ -10511,7 +10513,8 @@ export function apply(ctx) {
       // 后台已经拿到材料的那一轮不给：一份材料够了，别两边各搜一次。
       searchToolText: offerSearchTool ? searchToolText(agentId === compactReplyPilotId ? "compact-v1" : "legacy") : "",
       // 链接工具真给了才讲纪律：没给却说“你会开链接”也是骗人。
-      pageToolText: pageTools ? PAGE_TOOL_TEXT : "",
+      // 交答案那段只在真有一份在做的测试时才讲：没打开过就让它交，是教它编。
+      pageToolText: [canOpenPage() ? PAGE_TOOL_TEXT : "", canSubmitTest() ? SUBMIT_TEST_TOOL_TEXT : ""].filter(Boolean).join("\n\n"),
       discoveryText: heldDiscovery ? heldDiscoveryText(heldDiscovery) : "",
       userRhythmText: rhythmText,
       // 徽章那段每轮重算：它得告诉 ta「你现在戴着什么」，静态块做不到。
@@ -10582,20 +10585,17 @@ export function apply(ctx) {
     const choice = modelChain[0] ?? null;
 
     let generated = null;
-    // 这一轮给哪些工具：搜索和读视频各自独立，有几个给几个。
-    // 读视频的工具只在「她手边真有视频」时才给：没有可点开的东西时不拿工具吊者 ta。
+    // 读视频的工具只在「她手边真有视频」时才给：没有可点开的东西时不拿工具吊着 ta。
     const readVideoTool = createReadVideoTool({ agentId, signal });
-    const chatTools = [];
+    // 聊天侧的工具不再手写 if 链：一件工具一行，schema、这一轮给不给、真调时怎么做都在一起。
+    // 给不给每回合重算（open_page 真开了测试页，下一回合 submit_test 才出现）；
+    // 真调时再查一次状态，过期或没给过的一律不执行。
     const historyLookup = historyIntent.offer ? createHistoryLookup({
       getMessages: () => targetStillLive() ? store.getThread(agentId).messages : [],
       userName: USER_NAME,
       partnerName: partner?.name ?? "伙伴",
     }) : null;
     const historyWindowIds = historyLookup ? windowed.map((row) => row.id) : [];
-    if (historyLookup) chatTools.push(historyLookup.tool);
-    if (offerSearchTool) chatTools.push(SEARCH_TOOL);
-    if (pageTools) chatTools.push(OPEN_PAGE_TOOL, SUBMIT_TEST_TOOL);
-    if (videoShelf.length) chatTools.push(READ_VIDEO_TOOL);
     // 翻旧图的工具只在「她真的发过图」或「这位伙伴手边还收着图」时才给：
     // 一张都没发过时挂个空工具，只会招 ta 乱调。消息滚出聊天记录后只剩收藏，
     // 工具照样要在——那张图还在盘上，也还收着。
@@ -10603,7 +10603,6 @@ export function apply(ctx) {
     const imageShelf = threadForTools.filter((row) => row?.attachment?.id);
     const collectedShelf = partnerAttachmentMetas(agentId).filter((meta) => isCollectedSticker(meta));
     const findImageTool = (imageShelf.length || collectedShelf.length) ? createFindImageTool({ messages: threadForTools, agentId }) : null;
-    if (findImageTool) chatTools.push(IMAGE_TOOL);
     /**
      * 一起听（2026-12-03）。
      *
@@ -10617,17 +10616,48 @@ export function apply(ctx) {
      * 唯一不摆出来的时机，是 ta 已经邀过、她还端着没点：这时候再给只会重复发。
      * 什么时候该用、什么时候别乱邀，交给工具描述里的纪律去管。
      */
-    const togetherNow = musicPlayback.get()?.together ?? null;
-    const togetherMine = togetherNow && togetherNow.agentId === agentId ? togetherNow : null;
-    const togetherWaiting = Boolean(togetherMine && togetherMine.by === "partner" && togetherMine.state === "invited");
-    if (!togetherWaiting) chatTools.push(TOGETHER_TOOL);
-    const runChatTool = chatTools.length
-      ? async (payload) => {
-        if (payload?.name === HISTORY_LOOKUP_TOOL_NAME && historyLookup) {
+    const togetherWaiting = () => {
+      const together = musicPlayback.get()?.together;
+      return together?.agentId === agentId && together.by === "partner" && together.state === "invited";
+    };
+    const chatToolTable = [
+      {
+        schema: historyLookup?.tool ?? null,
+        available: () => Boolean(historyLookup),
+        execute: async (payload) => {
           const result = await historyLookup.lookup(payload.arguments?.query, { excludeIds: historyWindowIds, before: latestUser?.at });
           return { text: result.text, isError: false };
-        }
-        if (payload?.name === TOGETHER_TOOL_NAME) {
+        },
+      },
+      {
+        schema: SEARCH_TOOL,
+        available: () => Boolean(webSearchTool),
+        execute: (payload) => webSearchTool(payload),
+      },
+      {
+        schema: OPEN_PAGE_TOOL,
+        available: () => Boolean(pageTools) && canOpenPage(),
+        execute: (payload) => pageTools.openPage(payload),
+      },
+      {
+        schema: SUBMIT_TEST_TOOL,
+        available: () => Boolean(pageTools) && canSubmitTest(),
+        execute: (payload) => pageTools.submitTest(payload),
+      },
+      {
+        schema: READ_VIDEO_TOOL,
+        available: () => videoShelf.length > 0,
+        execute: (payload) => readVideoTool(payload),
+      },
+      {
+        schema: IMAGE_TOOL,
+        available: () => Boolean(findImageTool),
+        execute: (payload) => findImageTool(payload),
+      },
+      {
+        schema: TOGETHER_TOOL,
+        available: () => !togetherWaiting(),
+        execute: async (payload) => {
           const result = await createTogetherChatTool({
             playback: musicPlayback,
             musicLists,
@@ -10648,13 +10678,17 @@ export function apply(ctx) {
             ok: result.isError !== true,
           });
           return result;
-        }
-        if (payload?.name === READ_VIDEO_TOOL_NAME) return readVideoTool(payload);
-        if (payload?.name === IMAGE_TOOL_NAME && findImageTool) return findImageTool(payload);
-        if (payload?.name === SEARCH_TOOL_NAME && webSearchTool) return webSearchTool(payload);
-        if (payload?.name === OPEN_PAGE_TOOL_NAME && pageTools) return pageTools.openPage(payload);
-        if (payload?.name === SUBMIT_TEST_TOOL_NAME && pageTools) return pageTools.submitTest(payload);
-        return { isError: true, text: "这个工具不存在。就用手上已有的东西说话。" };
+        },
+      },
+    ].filter((row) => row.schema);
+    const chatToolsForRound = () => chatToolTable.filter((row) => row.available()).map((row) => row.schema);
+    const chatTools = chatToolsForRound();
+    const runChatTool = chatTools.length
+      ? async (payload) => {
+        const entry = chatToolTable.find((row) => row.schema?.name === payload?.name);
+        // 没给过、或这会儿状态已经变了（比如测试页过期）：一律不执行。
+        if (!entry || !entry.available()) return { isError: true, text: "这个工具不存在。就用手上已有的东西说话。" };
+        return entry.execute(payload);
       }
       : null;
     // 「模型这会儿用不了」以前一律整轮哑掉：不换模型顶嘴（怕换掉 ta 的嗓子和记性），
@@ -10696,6 +10730,8 @@ export function apply(ctx) {
             // 读视频是把她发过来的那条真看了——两个都由 ta 自己发起。
             tools: chatTools.length ? chatTools : null,
             executeTool: runChatTool,
+            // 每回合重新问一次给哪些：open_page 开了测试页，下一回合才有 submit_test。
+            getToolsForRound: chatToolsForRound,
             maxToolCalls: 3,
             maxToolRounds: 2,
             signal,

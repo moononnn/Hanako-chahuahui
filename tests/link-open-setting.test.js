@@ -29,8 +29,10 @@ test("点一下就存进全局设置，刷新后还是这个样子", () => {
 
 test("关掉之后工具真的不挂，而不是挂着不用", () => {
   // 关键点：判断要在「造工具」之前，关掉就一个都不创建。
-  assert.match(app, /const linkOpenEnabled = store\.getGlobalSettings\(\)\.linkOpenEnabled !== false;/u);
-  assert.match(app, /const pageTools = linkOpenEnabled && \(firstUrlIn\(String\(latestUser\?\.text \?\? ""\)\) \|\| hasPendingTest\(agentId\)\)/u);
+  assert.match(app, /const linkOpenEnabled = \(\) => store\.getGlobalSettings\(\)\.linkOpenEnabled !== false;/u);
+  assert.match(app, /const canOpenPage = \(\) => linkOpenEnabled\(\) && allowedPageUrls\.length > 0;/u);
+  assert.match(app, /const canSubmitTest = \(\) => linkOpenEnabled\(\) && hasPendingTest\(agentId\)/u);
+  assert.match(app, /const pageTools = canOpenPage\(\) \|\| canSubmitTest\(\)/u);
 });
 
 test("说明里写清它做什么、不碰什么，别让别的用户靠猜", () => {

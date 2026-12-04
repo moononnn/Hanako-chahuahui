@@ -330,6 +330,18 @@ test("聊天内这件的名字和参数跟宿主那份对得上，别各叫各�
   assert.deepEqual(TOGETHER_TOOL.parameters.required, ["action"]);
 });
 
+test("聊天内这件的描述把允许的动作列全，也分得清真邀你和聊歌词", () => {
+  const description = TOGETHER_TOOL.description;
+  for (const action of ["accept", "decline", "leave", "invite", "next", "pick"]) {
+    assert.ok(description.includes(action), `描述里要列出 ${action}`);
+  }
+  // next/pick 真会切歌，描述里不能再写「不放歌、不切歌」那种反话。
+  assert.doesNotMatch(description, /不放歌、不切歌/u);
+  // 主动邀你 vs 聊歌词：前者该用，后者别掏工具。
+  assert.match(description, /你邀我/u);
+  assert.match(description, /只聊歌词时不用/u);
+});
+
 /* ── 它自己切歌（2026-12-03）──────────────────────────────
  *
  * 她定的规矩：双方都有权切，切别人的歌单也是从那份歌单里挑下一首；

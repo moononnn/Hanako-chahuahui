@@ -226,6 +226,8 @@ test("什么时候才翻旧话：有旧线索的才开", () => {
   assert.equal(shouldOfferHistoryLookup("你还记得那天说的那句话吗").offer, true);
   assert.equal(shouldOfferHistoryLookup("你说过的那句话是什么").offer, true);
   assert.equal(shouldOfferHistoryLookup("那个色号当时怎么说来着", { knownTopics: ["色号"] }).offer, true);
+  // 2026-12-04 回归：间接指代（「就上回你说的那个」）也算有旧线索，别把它当泛闲聊关掉。
+  assert.equal(shouldOfferHistoryLookup("就上回你说的那个嘛").offer, true);
 });
 
 test("什么时候不翻旧话：当下问题、往后说的约定、闲聊、任务、联网检索、近处原话", () => {
@@ -237,6 +239,8 @@ test("什么时候不翻旧话：当下问题、往后说的约定、闲聊、�
   assert.equal(shouldOfferHistoryLookup("搜一下最近有什么新番").offer, false);
   assert.equal(shouldOfferHistoryLookup("你刚才说的那句是什么意思").offer, false);
   assert.equal(shouldOfferHistoryLookup("那个呢").offer, false);
+  assert.equal(shouldOfferHistoryLookup("这句歌词好听").offer, false);
+  assert.equal(shouldOfferHistoryLookup("你刚才说的那句啥意思").offer, false);
   assert.equal(shouldOfferHistoryLookup("记得吃饭哦").offer, false);
   assert.equal(shouldOfferHistoryLookup("").offer, false);
 });

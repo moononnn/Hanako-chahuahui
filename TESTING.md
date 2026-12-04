@@ -9,6 +9,12 @@
 
 # TESTING · 茶话会
 
+## 聊天工具按对象与状态发放（2026-12-04）
+
+- 基线 `11ee8bb`：前一条发链接、当前只说「看看嘛」时，当前句地址判定为假，即使前文有地址也不给开页工具；开页与交卷原先同时发放。
+- 模型桩走正式 `/turns`：近期链接可承接，超过十分钟的旧链接不获执行；「你邀请我嘛」真的写入一条邀请，下一工具回合不再发放一起听。模型循环另外覆盖开页后下一回合才出现提交、最终不带工具、未发放的工具不可执行；旧话回查覆盖含蓄指代和普通歌词对照。
+- `node --check` 检查改动 JS，`git diff --check` 通过。`node --test tests/chat-tool-table.test.js tests/model.test.js tests/prompt.test.js tests/history-lookup.test.js tests/history-lookup-routes.test.js tests/listen-together.test.js tests/together-invite.test.js tests/search-tool.test.js tests/link-open-setting.test.js tests/web-page.test.js tests/model-degrade.test.js tests/load.test.js tests/reply-rule-probe.test.js tests/ui.test.js` → 452 项通过，无失败。未跑真实模型、真实网页或全量回归。
+
 ## 说腻的句式：认账垫子（2026-12-03）
 
 - 来处：她说“我认这个句式……经常喜欢说我认，看多了就感觉好鱼八股”。

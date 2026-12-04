@@ -1086,3 +1086,107 @@ test("工具回合：回喂时 assistant 与 toolResult 用同一个合法 id", 
   assert.match(assistantTurn.content[0].id, /^[A-Za-z0-9_-]{1,128}$/, "回放的 toolCall id 必须是合法标识符");
   assert.equal(toolResult.toolCallId, assistantTurn.content[0].id, "两边必须是同一个 id");
 });
+
+const PAGE_TOOL_DECLS = [
+  { name: "open_page", description: "开页面", parameters: { type: "object", properties: { url: { type: "string" } } } },
+  { name: "submit_test", description: "交答案", parameters: { type: "object", properties: { answers: { type: "object" } } } },
+];
+
+test("工具回合：每轮重新问给哪些，open_page 开了测试页下一轮才有 submit_test", async () => {
+  const ctx = toolCtx([
+    ndjson(
+      { type: "tool-call", requestId: "r", id: "call_open", name: "open_page", arguments: { url: "https://a.com/toy" } },
+      { type: "done", requestId: "r", stopReason: "toolUse", assistant: { role: "assistant", content: [{ type: "toolCall", id: "call_open", name: "open_page", arguments: { url: "https://a.com/toy" } }] } },
+    ),
+    ndjson(
+      { type: "tool-call", requestId: "r", id: "call_submit", name: "submit_test", arguments: { answers: { 1: 0 } } },
+      { type: "done", requestId: "r", stopReason: "toolUse", assistant: { role: "assistant", content: [{ type: "toolCall", id: "call_submit", name: "submit_test", arguments: { answers: { 1: 0 } } }] } },
+    ),
+    ndjson(
+      { type: "text-delta", requestId: "r", delta: "测完了。" },
+      { type: "done", requestId: "r", stopReason: "stop", assistant: { role: "assistant", content: [] } },
+    ),
+  ]);
+  const calls = [];
+  const result = await generateReply(ctx, {
+    systemPrompt: "你是伙伴",
+    messages: [{ role: "user", content: "你看这个测试" }],
+    diagnostics: () => {},
+    modelRef: { provider: "p", model: "m" },
+    tools: [PAGE_TOOL_DECLS[0]],
+    getToolsForRound: (round) => (round === 0 ? [PAGE_TOOL_DECLS[0]] : PAGE_TOOL_DECLS),
+    executeTool: async (call) => {
+      calls.push(call.name);
+      return { isError: false, text: call.name === "open_page" ? "题目清单" : "结果" };
+    },
+    maxToolCalls: 3,
+    maxToolRounds: 2,
+  });
+  assert.equal(result.text, "测完了。");
+  assert.deepEqual(calls, ["open_page", "submit_test"]);
+  assert.equal(ctx.requests[0].tools.some((tool) => tool.name === "submit_test"), false, "第一回合不给交答案");
+  assert.equal(ctx.requests[1].tools.some((tool) => tool.name === "submit_test"), true, "打开之后下一回合才给");
+  assert.equal(ctx.requests[2].tools, undefined, "最后一轮不给工具：逼出一句人话");
+});
+
+test("工具回合：没在这一轮给的工具不许执行（防幻觉、防旧回合的过期工具）", async () => {
+  const ctx = toolCtx([
+    ndjson(
+      { type: "tool-call", requestId: "r", id: "call_1", name: "web_search", arguments: { query: "热搜" } },
+      { type: "done", requestId: "r", stopReason: "toolUse", assistant: { role: "assistant", content: [{ type: "toolCall", id: "call_1", name: "web_search", arguments: { query: "热搜" } }] } },
+    ),
+    ndjson(
+      { type: "text-delta", requestId: "r", delta: "那我手头没这个工具，不编。" },
+      { type: "done", requestId: "r", stopReason: "stop", assistant: { role: "assistant", content: [] } },
+    ),
+  ]);
+  const calls = [];
+  const result = await generateReply(ctx, {
+    systemPrompt: "你是伙伴",
+    messages: [{ role: "user", content: "你查查" }],
+    diagnostics: () => {},
+    modelRef: { provider: "p", model: "m" },
+    tools: [{ name: "other_tool", description: "别的", parameters: { type: "object", properties: {} } }],
+    executeTool: async (call) => { calls.push(call.name); return { isError: false, text: "不该执行" }; },
+  });
+  assert.deepEqual(calls, [], "没给的工具一律不执行");
+  const second = ctx.requests[1].messages;
+  const toolResult = second[second.length - 1];
+  assert.equal(toolResult.isError, true);
+  assert.match(toolResult.content[0].text, /不存在/u);
+  assert.equal(result.text, "那我手头没这个工具，不编。");
+});
+
+test("工具回合：上一轮给过、这一轮收走的工具不许再调", async () => {
+  const ctx = toolCtx([
+    ndjson(
+      { type: "tool-call", requestId: "r", id: "call_1", name: "web_search", arguments: { query: "热搜" } },
+      { type: "done", requestId: "r", stopReason: "toolUse", assistant: { role: "assistant", content: [{ type: "toolCall", id: "call_1", name: "web_search", arguments: { query: "热搜" } }] } },
+    ),
+    ndjson(
+      { type: "tool-call", requestId: "r", id: "call_2", name: "web_search", arguments: { query: "再搜" } },
+      { type: "done", requestId: "r", stopReason: "toolUse", assistant: { role: "assistant", content: [{ type: "toolCall", id: "call_2", name: "web_search", arguments: { query: "再搜" } }] } },
+    ),
+    ndjson(
+      { type: "text-delta", requestId: "r", delta: "行了。" },
+      { type: "done", requestId: "r", stopReason: "stop", assistant: { role: "assistant", content: [] } },
+    ),
+  ]);
+  const calls = [];
+  await generateReply(ctx, {
+    systemPrompt: "你是伙伴",
+    messages: [{ role: "user", content: "你查查" }],
+    diagnostics: () => {},
+    modelRef: { provider: "p", model: "m" },
+    tools: TOOL_DECL,
+    getToolsForRound: (round) => (round === 0 ? TOOL_DECL : []),
+    executeTool: async (call) => { calls.push(call.name); return { isError: false, text: "结果" }; },
+    maxToolCalls: 3,
+    maxToolRounds: 2,
+  });
+  assert.deepEqual(calls, ["web_search"], "只有第一回合那次真执行");
+  const third = ctx.requests[2].messages;
+  const refused = third.filter((row) => row.role === "toolResult").find((row) => row.toolCallId === "call_2");
+  assert.equal(refused.isError, true);
+  assert.match(refused.content[0].text, /不存在/u);
+});

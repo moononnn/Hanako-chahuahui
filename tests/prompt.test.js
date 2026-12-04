@@ -232,15 +232,18 @@ test("有问句或未完语气时，哈哈仍交给模型判断", () => {
 
 test("她说「测一遍」就真去开：prompt 里写清了不许拿旧结果顶", () => {
   // 2026-11-28 实机：她让它测，它没调工具，直接报了个上次的印象，还说「截图弄不了」。
-  const { PAGE_TOOL_TEXT } = promptModule;
+  const { PAGE_TOOL_TEXT, SUBMIT_TEST_TOOL_TEXT } = promptModule;
   assert.match(PAGE_TOOL_TEXT, /先用 open_page 把页面打开/u);
-  assert.match(PAGE_TOOL_TEXT, /每次打开抽到的题目不一样/u);
+  assert.match(PAGE_TOOL_TEXT, /每次重新抽题/u);
   assert.match(PAGE_TOOL_TEXT, /她再让你做，也得重新 open_page/u);
-  assert.match(PAGE_TOOL_TEXT, /不能凭印象报一个/u);
-  assert.match(PAGE_TOOL_TEXT, /别自己编一句「我这边弄不了」/u);
-  // 只有真给了工具才讲这段（没工具却说会开链接是骗人）
+  // 交答案那段分开：还没打开过就别催它交，否则它只能编一个结果。
+  assert.doesNotMatch(PAGE_TOOL_TEXT, /submit_test/u);
+  assert.match(SUBMIT_TEST_TOOL_TEXT, /再用 submit_test 把答案交上去/u);
+  assert.match(SUBMIT_TEST_TOOL_TEXT, /结果和截图是否生成，以这次工具回执为准/u);
+  // 只有真给了工具才讲这段（没工具却说会开链接是骗人）；交答案那段只在真有测试时才讲。
   const app = fs.readFileSync(new URL("../index.js", import.meta.url), "utf8");
-  assert.match(app, /pageToolText: pageTools \? PAGE_TOOL_TEXT : ""/u);
+  assert.match(app, /canOpenPage\(\) \? PAGE_TOOL_TEXT : ""/u);
+  assert.match(app, /canSubmitTest\(\) \? SUBMIT_TEST_TOOL_TEXT : ""/u);
 });
 
 test("聊天上下文会带入投喂，并明确这是回应但不强求展开话题", () => {
