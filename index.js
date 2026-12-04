@@ -978,6 +978,23 @@ export function apply(ctx) {
     }
   }
 
+  /**
+   * 伙伴自己这会儿在听什么（2026-12-04）。
+   *
+   * 她问过：ta 应该知道自己当前在听歌吧？——是，不然“我也在听”就成了凭空编的。
+   * 只给事实，不催它报幕：聊到就接，别每轮都提。
+   */
+  function selfMusicContextText(agentId) {
+    const one = partnerPlayingFor(agentId);
+    const title = String(one?.title ?? "").trim();
+    if (!title) return "";
+    const parts = [`你桌边这会儿放着《${title}》${one.artists ? `（${one.artists}）` : ""}`];
+    const hers = musicQueue.get()?.current;
+    if (hers?.id && String(hers.id) === String(one.id)) parts.push("她那边也在放同一首");
+    parts.push("这是你自己在听的东西，不用主动报幕；她问起或者聊到歌的时候接一句就行");
+    return `${parts.join("，")}。`;
+  }
+
   const imageReferences = createImageReferences(ctx.dataDir);
   let imageQuota = null;
   let imageQuotaError = null;
@@ -9949,6 +9966,8 @@ export function apply(ctx) {
       moodText: moodLineFor(agentId),
       // 她在听什么、听到哪句、有没有在邀 ta 一起听（2026-12-01）。
       musicText: musicContextText(agentId, partner?.name ?? ""),
+      // ta 自己这会儿在听什么（2026-12-04）：分别听，不是一起听。
+      musicSelfText: selfMusicContextText(agentId),
       // 气泡：她知道两边现在各穿什么就够了；聊天这一侧不给换装的口子，
       // 换套装是主动那边的事（见 deliverProactive）。
       skinText: bubbleContextText({

@@ -532,7 +532,14 @@ body.slot-embedded .slot-band-title {
   padding: 6px 16px;
   border: 0;
   border-bottom: 1px solid var(--line-soft);
-  /* 纸色底、深绿字：第一版用了浅绿渐变 + 中绿字，叠在聊天背景上看不清（她实机截的图）。 */
+  /*
+   * 要盖过头部那圈白雾（2026-12-04 她看出来的）。
+   * `.chat.has-bg .chat-head` 有一条 `box-shadow: 0 14px 20px -12px` 的白雾往下化，
+   * 而 `.chat-head` 是 `z-index: 3`——这一条在它后面、又没有 z-index，
+   * 于是雾直接盖在字上，深绿字看着像淡灰绿。
+   */
+  position: relative;
+  z-index: 4;
   background: var(--paper);
   color: var(--primary-ink);
   font: inherit;

@@ -2816,6 +2816,8 @@ test("歌词只给一起听的那一场；分别听、路过搭话各走各的�
     "分别听不许写成一起听",
   );
   assert.match(panelCss, /\.chat-music-bar \{/);
+  // 头部那圈白雾是 z-index:3，这一条得压上去，否则深绿字看着像淡灰绿
+  assert.match(panelCss, /\.chat-music-bar \{[\s\S]{0,400}z-index: 4/, "不许被头顶白雾盖住");
   // 单开一行，别再挤回标题行（2026-12-04 她第三次截图的结论）
   const headEnd = panel.indexOf('id="chat-state-badge"');
   const barAt = panel.indexOf('id="chat-music"');
@@ -2824,6 +2826,12 @@ test("歌词只给一起听的那一场；分别听、路过搭话各走各的�
   assert.match(panel, /setMarqueeText\(el\.chatMusicText/, "滚起来用现成那一套");
   assert.match(panel, /function playingTitleText\(/, "投稿标题的方括号噪音得先去掉");
   assert.match(app, /playing: partnerPlayingFor\(row\.id\)/, "ta 在听什么要随 /partners 下发");
+  // 伙伴得知道自己当前在听什么（2026-12-04），不然“我也在听”是凭空编的
+  assert.match(app, /function selfMusicContextText\(agentId\)/);
+  assert.match(app, /musicSelfText: selfMusicContextText\(agentId\)/);
+  const promptSrc = fs.readFileSync(new URL("../lib/prompt.js", import.meta.url), "utf8");
+  assert.match(promptSrc, /musicSelfText/, "提示词得真的接住这一段");
+  assert.match(app, /不用主动报幕/, "知道归知道，别每轮挂在嘴上");
 
   // 路过搭话：换歌就记一笔，巡检时再决定说不上
   assert.match(app, /if \(queueNow\?\.current\?\.id\) musicDropby\.saw\(queueNow\.current\)/);
