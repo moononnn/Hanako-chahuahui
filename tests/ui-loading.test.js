@@ -301,7 +301,8 @@ function panelHarness(names) {
     setStatus: (text) => statuses.push(text), syncChatBackground: () => {}, reportRead: () => {},
     savePartnerOrder: async () => {},
   });
-  for (const n of ["rememberComposerDraft", "clearPendingQuote", "autosizeInput", "closeMessageActions", "foldAfterPick", "closeAppearance", "clearPendingImage", "clearPendingSticker", "renderStickerTabs", "closeEmojiDrawer", "clearChatBackground", "reconcilePendingImage", "resetWaitCup"]) context[n] = () => {};
+  // 打开聊天时会顺手画一下听歌那条（2026-12-04）：这张只验加载流程，画法本身在 ui.test.js 里验。
+  for (const n of ["rememberComposerDraft", "clearPendingQuote", "autosizeInput", "closeMessageActions", "foldAfterPick", "closeAppearance", "clearPendingImage", "clearPendingSticker", "renderStickerTabs", "closeEmojiDrawer", "clearChatBackground", "reconcilePendingImage", "resetWaitCup", "paintChatMusic"]) context[n] = () => {};
   const actual = names.map((n) => functionSource(panel, n)).join("\n");
   vm.runInContext(actual, context);
   return { context, root, el, binds, mounts, states, paints, opened, statuses, requests };

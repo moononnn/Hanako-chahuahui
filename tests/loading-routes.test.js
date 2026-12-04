@@ -114,6 +114,8 @@ test("伙伴列表路由：未读、忙碌和背景共用已读快照，不再�
     app: { get(_path, callback) { handler = callback; } }, listPartners: async () => [{ id: "nova" }],
     // 伙伴那侧的皮肤清单与映射：这张测试只数聊天账读了几次，给个静态值就够
     PARTNER_SKIN_IDS: [], partnerSkinFor: () => null,
+    // 伙伴这会儿在听什么（2026-12-04）：这张用例只数聊天账读了几次，静态值就够。
+    partnerPlayingFor: () => null,
     store: storeStub, partnerBadgeFor,
     dozingNow, advancePhone, normalizeBadge, fallbackBadge, isAwaitingThread,
     badgeText: () => "忙着", globalVisionConfig: () => ({}),
