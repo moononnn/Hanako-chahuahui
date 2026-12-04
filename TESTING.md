@@ -1160,7 +1160,7 @@
 - 改动：`listStickerLibrary` 在返回给界面前 `.reverse()`；`readStickerLibrary` 的存储顺序不动（`removeSticker` / `removeStickerGroup` / `renameStickerGroup` 都从它读，反转只发生在给界面看的那一层，避免把存储顺序也带偏）。
 - **范围是整个逻辑，不是只改「全部」那一页**：顺序在筛选之前就定好了，`rowsForGroup` 只筛不排，所以每个自定义分组里的图同样是新到旧。为防止以后被人“顺手整理”掉，加了行为回归：`ui-loading.test.js` 用 `panelHarness(["rowsForGroup"])` 跑真实函数，三个分组断言新到旧；并在 `rowsForGroup` 上写明「只筛不排」。
 - 测试：`tests/sticker-library.test.js` 新增「新入库的排最前」，同时断言盘上顺序仍是导入顺序；`node --test --test-concurrency=1 tests/sticker-library.test.js tests/stickers.test.js tests/ui.test.js tests/ui-loading.test.js` **205/205 通过**；`tests/ui-loading.test.js` 单跑 **26/26 通过**。
-- 实机数据核对（只读）：存储顺序最后 3 张与界面顺序最前 3 张正好逆序；分组「古装小满」里也是新到旧。未写入生产数据。
+- 实机数据核对（只读）：存储顺序最后 3 张与界面顺序最前 3 张正好逆序；分组「古装小猫」里也是新到旧。未写入生产数据。
 - 未跑全量测试；未调用真实/付费模型；未改 manifest 版本/简介/README，未提交或发布。正式 reload 返回成功。
 
 ## 表情包抽屉「刚打开一片空白、分组不出来」（2026-10-19）
