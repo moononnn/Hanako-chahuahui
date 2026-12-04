@@ -1642,6 +1642,22 @@
      * 不进歌单、不变一起听；真想一起听得她自己发消息问，ta 愿不愿意发邀请是 ta 的事。
      * 已经在放这首了，右边那颗就变成「加进歌单」——不默认进，但要给入口。
      */
+    /**
+     * 展示用的歌名（2026-12-04）。
+     *
+     * B 站投稿标题常带【Official MV】、[4K] 这类方括号噪音，一去掉短一半，就不用滚了。
+     * 只改展示，不动 chatMusicTrack（点进去放歌还得用真标题）。
+     */
+    function playingTitleText(title) {
+      const raw = String(title ?? "").trim();
+      const cleaned = raw
+        .replace(/【[^】]{0,24}】/gu, " ")
+        .replace(/\[[^\]]{0,24}\]/gu, " ")
+        .replace(/\s{2,}/g, " ")
+        .trim();
+      return cleaned || raw;
+    }
+
     function paintChatMusic() {
       const box = el.chatMusic;
       if (!box) return;
@@ -1663,13 +1679,19 @@
       };
       const mineNow = Boolean(musicTrack && musicTrack.id === chatMusicTrack.id && musicReady);
       const who = partner?.name || "ta";
+      const shownTitle = playingTitleText(chatMusicTrack.title);
       // 一行滚动的字（2026-12-04）：放不下就自己走，不用鼠标停。
-      setMarqueeText(el.chatMusicText, `在听《${chatMusicTrack.title}》`, { always: true });
+      setMarqueeText(el.chatMusicText, `在听《${shownTitle}》`, { always: true });
       // 刚显出来那一帧还量不到宽（hidden 时 clientWidth 是 0），显出来后再量一次。
       armMarquees(box);
-      box.title = mineNow
-        ? `${who}也在听《${chatMusicTrack.title}》，点一下看看`
-        : `${who}在听《${chatMusicTrack.title}》，点一下你也听`;
+      /*
+       * 提示走自绘的 data-tip（2026-12-04）：以前用原生 title，鼠标一停就弹出那个
+       * 灰黑方角的系统框，盖在气泡上很难看。项目里已经有 300 毫秒才出的小提示了。
+       */
+      box.removeAttribute("title");
+      box.dataset.tip = mineNow
+        ? `${who}也在听《${shownTitle}》，点一下看看`
+        : `${who}在听《${shownTitle}》，点一下你也听`;
     }
 
     function onClickChatMusic() {

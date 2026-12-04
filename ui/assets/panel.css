@@ -529,24 +529,26 @@ body.slot-embedded .slot-band-title {
   align-items: center;
   gap: 7px;
   width: 100%;
-  padding: 5px 16px;
+  padding: 6px 16px;
   border: 0;
   border-bottom: 1px solid var(--line-soft);
-  background: linear-gradient(180deg, rgba(238, 247, 242, .85), rgba(238, 247, 242, .45));
-  color: var(--primary-deep);
+  /* 纸色底、深绿字：第一版用了浅绿渐变 + 中绿字，叠在聊天背景上看不清（她实机截的图）。 */
+  background: var(--paper);
+  color: var(--primary-ink);
   font: inherit;
-  font-size: 11.5px;
-  line-height: 16px;
+  font-size: 12px;
+  line-height: 17px;
   text-align: left;
   cursor: pointer;
   transition: background .15s ease;
 }
-.chat-music-bar:hover { background: rgba(93, 174, 142, .14); }
+.chat-music-bar:hover { background: var(--accent-soft); }
 .chat-music-bar[hidden] { display: none; }
 .chat-music-icon {
-  width: 12px;
-  height: 12px;
+  width: 13px;
+  height: 13px;
   flex: none;
+  color: var(--primary);
   fill: none;
   stroke: currentColor;
   stroke-width: 1.6;

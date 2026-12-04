@@ -2822,6 +2822,7 @@ test("歌词只给一起听的那一场；分别听、路过搭话各走各的�
   assert.ok(barAt > headEnd, "那条不在标题行里");
   assert.match(panelCss, /\.chat-music-text\.is-marquee/, "文字放不下得能滚");
   assert.match(panel, /setMarqueeText\(el\.chatMusicText/, "滚起来用现成那一套");
+  assert.match(panel, /function playingTitleText\(/, "投稿标题的方括号噪音得先去掉");
   assert.match(app, /playing: partnerPlayingFor\(row\.id\)/, "ta 在听什么要随 /partners 下发");
 
   // 路过搭话：换歌就记一笔，巡检时再决定说不上
