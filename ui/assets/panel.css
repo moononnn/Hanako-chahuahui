@@ -2626,12 +2626,14 @@ body.ob-open { overflow: hidden; }
   align-items: center;
   transition: width .2s cubic-bezier(.3,.7,.3,1);
 }
-.music-vol-inline.open { width: 86px; }
+.music-vol-inline.open { width: 98px; }
 .music-vol-rail {
   position: relative;
   flex: 1 1 auto;
   height: 22px;
-  margin-left: 3px;
+  /* 两头各留一个拇指半径：满音量时圆钮才不会被容器裁掉半块（2026-12-04）。 */
+  margin-left: 6px;
+  margin-right: 6px;
   display: flex;
   align-items: center;
   cursor: pointer;
@@ -2665,8 +2667,8 @@ body.ob-open { overflow: hidden; }
   border: 2px solid var(--primary);
   box-shadow: 0 1px 2px rgba(74, 70, 64, .14);
 }
-/* 窄条那一份短一点，不然歌名被挤没了 */
-#music-vol-bar.open { width: 68px; }
+/* 窄条那一份短一点，不然歌名被挤没了；同样给拇指留出两头 */
+#music-vol-bar.open { width: 80px; }
 
 /* 听歌面板（2026-12-01）：浮在输入框上方的一块，不是整页。
    上头是播放区（歌名、歌词、进度、控制），下面分歌单 / 搜索 / 接下来三页。
@@ -2973,8 +2975,47 @@ body.ob-open { overflow: hidden; }
 
 .music-stage-progress { flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 14px 0; }
 .music-stage-time { flex: none; font-size: 10.5px; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
-.music-stage-track { flex: 1 1 auto; height: 3px; border-radius: 3px; background: var(--line-soft); overflow: hidden; }
+.music-stage-track {
+  position: relative;
+  flex: 1 1 auto;
+  height: 3px;
+  border-radius: 3px;
+  background: var(--line-soft);
+  cursor: pointer;
+  touch-action: none;
+}
+/* 3px 的条子点不准：把可抓的地方上下各撑 9px，视觉不动、手感变宽（2026-12-04）。 */
+.music-stage-track::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -9px;
+  bottom: -9px;
+}
 .music-stage-track i { display: block; height: 100%; width: 0; background: var(--primary); border-radius: 3px; transition: width .25s linear; }
+/* 拖着的时候不要过渡，不然手指跑在前头、条子在后头追。 */
+.music-stage-track.dragging i { transition: none; }
+/* 手指落上去、或者正在拖，就露出小圆点，明说这条能抓。 */
+.music-stage-track::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: var(--seek, 0%);
+  width: 9px;
+  height: 9px;
+  margin: -4.5px 0 0 -4.5px;
+  border-radius: 50%;
+  border: 2px solid var(--primary);
+  background: #FFFDF8;
+  box-shadow: 0 1px 2px rgba(74, 70, 64, .14);
+  opacity: 0;
+  transition: opacity .15s ease;
+  pointer-events: none;
+  z-index: 1;
+}
+.music-stage-track:hover::before,
+.music-stage-track.dragging::before { opacity: 1; }
 .music-stage.loading .music-stage-track i { width: 18% !important; opacity: .45; animation: music-preparing 1.1s ease-in-out infinite; }
 
 .music-stage-ctrls { flex: none; display: flex; align-items: center; justify-content: center; gap: 10px; padding: 4px 14px 6px; }

@@ -447,6 +447,7 @@
       musicStageNow: document.getElementById("music-stage-now"),
       musicStageDur: document.getElementById("music-stage-dur"),
       musicStageFill: document.getElementById("music-stage-fill"),
+      musicStageTrack: document.querySelector(".music-stage-track"),
       musicStagePrev: document.getElementById("music-stage-prev"),
       musicStageToggle: document.getElementById("music-stage-toggle"),
       musicStageNext: document.getElementById("music-stage-next"),
@@ -2056,6 +2057,77 @@
       });
     }
 
+    /**
+     * 进度条能拖（2026-12-04）。
+     *
+     * 拖的当下只改画面，不改 currentTime：每 seek 一次都要重新要数据，
+     * 直播着拖路会卡，而且会被 timeupdate 反复拉回去。手指抬起来再一次性落点。
+     */
+    function bindMusicStageSeek() {
+      const track = el.musicStageTrack;
+      const audio = el.musicAudio;
+      if (!track || !audio) return;
+      let dragging = false;
+      let ratio = 0;
+      const durationOf = () => {
+        const live = Number(audio.duration) || 0;
+        if (live > 0) return live;
+        return (Number(musicTrack?.durationMs) || 0) / 1000;
+      };
+      const paintAt = (next) => {
+        const dur = durationOf();
+        ratio = Math.min(1, Math.max(0, next));
+        const pct = ratio * 100;
+        el.musicStageFill.style.width = `${pct}%`;
+        track.style.setProperty("--seek", `${pct}%`);
+        el.musicStageNow.textContent = dur > 0 ? musicFmtTime(ratio * dur) : "0:00";
+      };
+      const ratioOf = (event) => {
+        const box = track.getBoundingClientRect();
+        if (!box.width) return null;
+        return (event.clientX - box.left) / box.width;
+      };
+      track.addEventListener("pointerdown", (event) => {
+        if (!(durationOf() > 0)) return;
+        const next = ratioOf(event);
+        if (next === null) return;
+        dragging = true;
+        musicSeekDragging = true;
+        track.classList.add("dragging");
+        try { track.setPointerCapture(event.pointerId); } catch (error) { /* 没有捕获也能用 */ }
+        paintAt(next);
+        event.preventDefault();
+      });
+      track.addEventListener("pointermove", (event) => {
+        if (!dragging) return;
+        const next = ratioOf(event);
+        if (next !== null) paintAt(next);
+      });
+      const finish = (event) => {
+        if (!dragging) return;
+        dragging = false;
+        musicSeekDragging = false;
+        track.classList.remove("dragging");
+        if (event && Number.isFinite(event.clientX)) {
+          const next = ratioOf(event);
+          if (next !== null) paintAt(next);
+        }
+        const dur = durationOf();
+        if (dur > 0) {
+          try { audio.currentTime = Math.min(dur, ratio * dur); } catch (error) { /* 还没可跳的位置就算了 */ }
+        }
+        paintMusicStagePlayer();
+      };
+      track.addEventListener("pointerup", finish);
+      track.addEventListener("pointercancel", () => {
+        if (!dragging) return;
+        dragging = false;
+        musicSeekDragging = false;
+        track.classList.remove("dragging");
+        paintMusicStagePlayer();
+      });
+    }
+
     const MUSIC_STAGE_SHIFT = 14;
 
     /**
@@ -2226,6 +2298,9 @@
       if (current !== wanted) el.musicStage.classList.remove("compact");
     }
 
+    // 拖进度条的时候，timeupdate 还在报旧位置；先把重绘按住，手一松再交回去（2026-12-04）。
+    let musicSeekDragging = false;
+
     /** 大面板上头的播放区：跟窄条同一份状态，只是画得更大。 */
     function paintMusicStagePlayer() {
       if (!el.musicStage || el.musicStage.hidden) return;
@@ -2241,6 +2316,7 @@
         el.musicStageNow.textContent = "0:00";
         el.musicStageDur.textContent = "0:00";
         el.musicStageFill.style.width = "0%";
+        el.musicStageTrack?.style.setProperty("--seek", "0%");
         el.musicStageToggle.textContent = "▶";
         return;
       }
@@ -2261,9 +2337,13 @@
 
       const now = Number(audio.currentTime) || 0;
       const dur = Number(audio.duration) || (Number(track.durationMs) || 0) / 1000;
-      el.musicStageNow.textContent = musicFmtTime(now);
       el.musicStageDur.textContent = dur > 0 ? musicFmtTime(dur) : "0:00";
-      el.musicStageFill.style.width = dur > 0 ? `${Math.min(100, (now / dur) * 100)}%` : "0%";
+      // 正拖着的时候画在手指下面，别让定时刷新把手感拽回去。
+      if (!musicSeekDragging) {
+        el.musicStageNow.textContent = musicFmtTime(now);
+        el.musicStageFill.style.width = dur > 0 ? `${Math.min(100, (now / dur) * 100)}%` : "0%";
+        el.musicStageTrack?.style.setProperty("--seek", dur > 0 ? `${Math.min(100, (now / dur) * 100)}%` : "0%");
+      }
       const busy = Boolean(audio.getAttribute("src")) || musicPreparing;
       el.musicStageLyric.textContent = musicReady
         ? (lyricAt(now) || (musicLyricRows.length ? "" : (musicLyricPending ? "正在取歌词…" : "这首歌没词")))
@@ -3412,6 +3492,7 @@
     });
     bindVolumeView(el.musicVolPanel, el.musicStageVol);
     bindVolumeView(el.musicVolBar, el.musicBarVol);
+    bindMusicStageSeek();
     el.musicSeg.addEventListener("click", (event) => {
       const btn = event.target.closest("button[data-pane]");
       if (btn) setMusicPane(btn.dataset.pane);

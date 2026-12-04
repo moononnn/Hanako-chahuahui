@@ -2734,8 +2734,9 @@ test("一起听两头都能开：谁发起听谁的，谁都能退（2026-12-02�
 
   // ta 的歌单：切到某位伙伴时后台预热，失败也别挡路
   assert.match(app, /if \(who\) kickMusicTaste\(who\)/);
-  // 2026-12-03：catch 不再吞错，改成记一笔（以前断了连痕都没有）
-  assert.match(app, /function kickMusicTaste\(agentId\)[\s\S]{0,320}maybeSeedPartnerMusic\(agentId\)\.catch\(\(error\) => \{/);
+  // 2026-12-03：catch 不再吞错，改成记一笔（以前断了连痕都没有）。
+  // 后来那一步改成先取 task 再统一 catch（生歌单/长歌单两条路共用），断言跟着走。
+  assert.match(app, /function kickMusicTaste\(agentId\)[\s\S]{0,480}void task\.catch\(\(error\) => \{/);
 });
 
 test("一起听：入口单独立一条，散场不分谁发起（2026-12-04）", () => {
