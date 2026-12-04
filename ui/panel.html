@@ -1556,9 +1556,10 @@
     function playOneTrack(track) {
       if (!track) return;
       applyMusicQueue({ tracks: [track], index: 0, source: { listId: "", name: "" } });
+      // 失败要说一声（2026-12-04）：以前 .catch(() => {}) 一吞，曲子放不起来也没人知道。
       void api("POST", "music/queue/now", { track })
         .then((data) => { if (data?.queue) applyMusicQueue(data.queue); })
-        .catch(() => {});
+        .catch((error) => setStatus(`这首没记上队列（${error.message}），放还是能放`));
       void startTrack(track);
     }
 
@@ -1672,6 +1673,11 @@
       if (!show) { chatMusicTrack = null; return; }
       chatMusicTrack = {
         id: String(playing.id),
+        // 这两格必须带上（2026-12-04 实操踩到的）：缺 source，B 站那条 `bv:` 会被后端
+        // 当成一首网易云、id 对不上直接丢掉，点「我也要听」就什么都没放起来。
+        source: playing.source === "bilibili" ? "bilibili" : "netease",
+        album: String(playing.album ?? ""),
+        biliPage: Number(playing.biliPage) || 0,
         title: String(playing.title ?? ""),
         artists: String(playing.artists ?? ""),
         cover: String(playing.cover ?? ""),
@@ -1696,7 +1702,7 @@
 
     function onClickChatMusic() {
       const track = chatMusicTrack;
-      if (!track) return;
+      if (!track) { setStatus("ta 这会儿没在听了"); return; }
       // 她说「点击就进入播放页面」（2026-12-04）：真把面板打开，不是默默出声。
       openMusicStage("", { skipQueueLoad: true });
       if (musicTrack?.id === track.id && musicReady) return; // 已经在放这首：只把面板打开

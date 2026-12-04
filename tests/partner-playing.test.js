@@ -18,6 +18,7 @@ import {
   SESSION_MAX_MS,
   SESSION_MIN_MS,
   createPartnerPlaying,
+  normalizePlayingTrack,
   pickPlayingTrack,
   trackLengthMs,
 } from "../lib/partner-playing.js";
@@ -35,6 +36,15 @@ function makeBook(rngValue = 0.5) {
   const advance = (ms) => { clock.at = new Date(clock.at.getTime() + ms); };
   return { book, advance, clock };
 }
+
+test("来源不能丢：B 站那条 `bv:` 一旦被当成网易云就整首放不了", () => {
+  const bili = normalizePlayingTrack({ id: "bv:BV11a4y1e77C:196134919", title: "阳台", artists: "郑兴" });
+  assert.equal(bili.source, "bilibili", "一看前缀就得认出是 B 站");
+  const netease = normalizePlayingTrack({ id: "2003496380", source: "netease", title: "星座になれたら" });
+  assert.equal(netease.source, "netease");
+  // 后端按 source + id 校验，缺了 source 就会整条丢掉
+  assert.ok(normalizePlayingTrack({ id: "bv:BV11a4y1e77C:196134919", source: "bilibili", title: "阳台" }).source);
+});
 
 test("列表循环：一首放完接歌单下一首，不随机乱跳", () => {
   assert.equal(pickPlayingTrack(TRACKS, { afterId: "1" }).id, "2");
