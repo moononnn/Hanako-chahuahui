@@ -32,7 +32,8 @@
       "out",
       ".tmp",
       "attachments",
-      "docs"
+      "docs",
+      "assets/ffmpeg"
     ],
     "excludeFiles": [
       "AGENTS.md",
