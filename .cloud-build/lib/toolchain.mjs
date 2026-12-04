@@ -47,7 +47,8 @@ export function resolveToolchain({ toolsRoot, pin }) {
     // .verified 里的 sha256 是官方分发包的 sha256，和公开 channel manifest 对得上；
     // 对不上说明拿到的是另一份安装，必须停。
     if (actual && actual.toLowerCase() !== pin.sha256.toLowerCase()) {
-      throw new Error(`工具链版本不匹配：目录声明 ${actual}，配置 pin 的是 ${pin.sha256}。拒绝静默换用另一份安装。`);
+      throw new Error(`工具链版本不匹配：目录声明 ${actual}，配置 pin 的是 ${pin.sha256}。拒绝静默换用另一份安装。\n`
+        + '宿主自己升级过、pin 还停在旧版本就会这样。跑一句就对齐：node .cloud-build/sync-pin.mjs');
     }
     if (!actual) {
       throw new Error(`工具链目录缺少 .verified，无法证明它是 pin 住的官方分发包（期望 sha256=${pin.sha256}）。`);
