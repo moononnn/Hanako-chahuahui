@@ -221,7 +221,7 @@ test("同源分段保留首段、续接同一个音源，并能随机取片", as
   const prepared = await app.request("GET", `/music/prepare?id=${SONG_ID}`);
   assert.equal(prepared.status, 200);
   assert.equal(prepared.body.full, true);
-  assert.equal(Object.keys(prepared.body).sort().join(","), "full,ok,playbackId");
+  assert.equal(Object.keys(prepared.body).sort().join(","), "account,full,ok,playbackId,reason");
   const url = `/music/stream?playbackId=${prepared.body.playbackId}`;
   const head = await app.request("GET", url, { headers: { Range: "bytes=0-" } });
   assert.equal(head.status, 206);
@@ -271,6 +271,50 @@ test("分段请求被官方拒绝时退到公开试听、不带登录凭据、�
   assert.doesNotMatch(JSON.stringify(failure), /https?:|test-token|MUSIC_U/u);
   assert.equal(app.net.calls.filter((entry) => entry.url.includes("enhance/player/url")).length, 2);
   assert.equal(app.net.calls.filter((entry) => entry.url.includes("/full.mp3")).length, 1);
+});
+
+test("官方这次没给、只剩片段时，起播前再问一次官方，拿到整首就换掉", async (t) => {
+  const app = await bootWithCookie();
+  const bytes = fakeMp3(CHUNK + 512);
+  let asked = 0;
+  t.after(serve(app, [
+    { match: "enhance/player/url", reply: () => {
+      asked += 1;
+      // 第一次当作官方抖了一下（未登录码），第二次给整首。
+      if (asked === 1) return jsonReply({ data: [{ url: null, code: -110, size: 0, freeTrialInfo: null }] });
+      return jsonReply({ data: [{ url: "https://m10.music.126.net/late-full.mp3", size: bytes.length, freeTrialInfo: null }] });
+    } },
+    { match: "music.126.net", reply: (entry) => rangedMp3(bytes, entry) },
+    { match: "meting", reply: () => audioReply(fakeMp3(300)) },
+  ]));
+
+  const prepared = await app.request("GET", `/music/prepare?id=${SONG_ID}`);
+  assert.equal(prepared.status, 200);
+  assert.equal(prepared.body.full, true);
+  assert.equal(asked, 2);
+  assert.equal(app.net.calls.some((entry) => entry.url.includes("meting")), false, "能拿到整首就不该去碰公共节点");
+  const ready = diagnosticsOf(app).filter((entry) => entry.event === "music.range.ready").at(-1);
+  assert.equal(ready.via, "music.163.com");
+  assert.equal(ready.full, true);
+  assert.equal(diagnosticsOf(app).some((entry) => entry.event === "music.range.upgrade" && entry.ok === true), true);
+});
+
+test("官方两次都不给：只多问一次，然后老实放片段", async (t) => {
+  const app = await bootWithCookie();
+  const preview = fakeMp3(300);
+  let asked = 0;
+  t.after(serve(app, [
+    { match: "enhance/player/url", reply: () => {
+      asked += 1;
+      return jsonReply({ data: [{ url: null, code: -110, size: 0, freeTrialInfo: null }] });
+    } },
+    { match: "meting", reply: () => audioReply(preview) },
+  ]));
+
+  const prepared = await app.request("GET", `/music/prepare?id=${SONG_ID}`);
+  assert.equal(prepared.status, 200);
+  assert.equal(prepared.body.full, false);
+  assert.equal(asked, 2, "只在第一次轮到片段时多问一次，不循环重试");
 });
 
 test("首段拒绝后只尝试一次网易云重新发的地址", async (t) => {
