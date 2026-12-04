@@ -235,6 +235,7 @@ import {
   GROW_INTERVAL_MS,
   GROW_LIST_FULL,
   GROW_MAX_LISTS,
+  GROW_RETRY_MS,
   NEW_LIST_GAP_MS,
 } from "./lib/music-taste.js";
 import { createMusicPlayback, DEFAULT_PLAYBACK, playbackLine } from "./lib/music-playback.js";
@@ -8748,6 +8749,12 @@ export function apply(ctx) {
     return new Date(from + GROW_INTERVAL_MS.min + Math.floor(Math.random() * span)).toISOString();
   }
 
+  /** 没长成时的下一次：隔几小时，不是隔一天。 */
+  function retryGrowAt(from = Date.now()) {
+    const span = GROW_RETRY_MS.max - GROW_RETRY_MS.min;
+    return new Date(from + GROW_RETRY_MS.min + Math.floor(Math.random() * span)).toISOString();
+  }
+
   function growDue(agentId) {
     const entry = musicTasteBook.get(agentId);
     const next = Date.parse(entry?.nextGrowAt ?? "") || 0;
@@ -8804,6 +8811,7 @@ export function apply(ctx) {
     // 立刻排下一次：这辈子真跑不放完也先占位，避免巡检每五分钟来敲一次门。
     musicTasteBook.save(agentId, { nextGrowAt: randomGrowAt() });
     diagnostics({ event: "music.grow.start", agentId, lists: owned.length });
+    let succeeded = false;
 
     try {
       let partner = null;
@@ -8837,7 +8845,6 @@ export function apply(ctx) {
         diagnostics({ event: "music.grow.empty", agentId });
         return { ok: false, reason: "empty" };
       }
-
       const verified = await verifyMusicTaste(wanted.tracks, {
         search: (keyword) => searchSongs(ctx.network, { keyword, limit: 10 }),
         fallback: tasteBiliFallback(agentId),
@@ -8854,6 +8861,12 @@ export function apply(ctx) {
           wanted: wanted.tracks.length,
           verified: verified.tracks.length,
           duplicate: verified.tracks.length - fresh.length,
+          // 把没成的歌名留住：下次想知道「到底报了啥、为什么一首都没搜到」
+          // 不用去翻模型那条回包（2026-12-04 第一次 grow 就撞上全 miss）。
+          titles: wanted.tracks.slice(0, 4).map((one) => one.title).join("|").slice(0, 120),
+        });
+        musicTasteBook.save(agentId, {
+          missed: wanted.tracks.map((one) => ({ title: one.title, artists: one.artists, reason: "not-found" })),
         });
         return { ok: false, reason: "thin" };
       }
@@ -8900,12 +8913,16 @@ export function apply(ctx) {
         tracks: list?.tracks.length ?? 0,
         why: wanted.why.slice(0, 60),
       });
+      succeeded = true;
       return { ok: true, list, added: fresh.length, opened };
     } catch (error) {
       diagnostics({ event: "music.grow.failed", agentId, error: describeError(error) });
       return { ok: false, reason: "threw" };
     } finally {
       musicTasteInFlight.delete(agentId);
+      // 没长成就把下一次提前到几小时后。开头那一下已经把 nextGrowAt 排到了
+      // 20～36 小时之后，不盖掉的话一次手气不好就要干等一天（2026-12-04）。
+      if (!succeeded) musicTasteBook.save(agentId, { nextGrowAt: retryGrowAt() });
     }
   }
 
