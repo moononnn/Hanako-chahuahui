@@ -222,12 +222,20 @@ import { createMusicLists, MAX_TRACKS_PER_LIST } from "./lib/music-lists.js";
 import {
   createMusicTasteBook,
   musicTasteSpec,
+  musicGrowSpec,
   parseMusicTasteReply,
+  parseMusicGrowReply,
   verifyMusicTaste,
   normalizeForMatch,
   firstArtist,
   MIN_TASTE_TRACKS,
   TASTE_RETRY_MS,
+  GROW_TARGET_TRACKS,
+  GROW_MIN_TRACKS,
+  GROW_INTERVAL_MS,
+  GROW_LIST_FULL,
+  GROW_MAX_LISTS,
+  NEW_LIST_GAP_MS,
 } from "./lib/music-taste.js";
 import { createMusicPlayback, DEFAULT_PLAYBACK, playbackLine } from "./lib/music-playback.js";
 import { createPartnerPlaying } from "./lib/partner-playing.js";
@@ -8660,37 +8668,7 @@ export function apply(ctx) {
          * 只收确切的：标题归一后要真包含歌名，而且这个投稿必须是单 P。
          * 多 P 的合集不猜——「这张合集里哪一 P 才是这首」我们定不了。
          */
-        fallback: async (want) => {
-          const keyword = [want.title, firstArtist(want.artists)].filter(Boolean).join(" ").trim();
-          if (!keyword) return null;
-          const found = await searchBiliMusic(biliFetcher(ctx.network), keyword, {
-            cookie: "",
-            // 补歌要的是「一首」，B 站音乐区里还混着四十分钟的循环合集，
-            // 那是整张歌单，不是一首（2026-12-04）。
-            maxDurationMs: 12 * 60 * 1000,
-          });
-          if (!found.ok || !found.results.length) {
-            diagnostics({
-              event: "music.taste.bili.miss",
-              agentId,
-              keyword,
-              reason: found.reason || (found.filtered ? "no-music-area-hit" : "empty"),
-              filtered: Number(found.filtered) || 0,
-            });
-            return null;
-          }
-          const wantKey = normalizeForMatch(want.title);
-          if (wantKey.length < 2) return null;
-          const row = found.results.find((one) => normalizeForMatch(one.title).includes(wantKey));
-          if (!row) return null;
-          const parts = await biliVideoToTracks(biliFetcher(ctx.network), row.bvid, { page: 1 });
-          if (!parts.ok || parts.tracks.length !== 1) {
-            diagnostics({ event: "music.taste.bili.skip", agentId, bvid: row.bvid, pages: parts.tracks?.length ?? 0 });
-            return null;
-          }
-          diagnostics({ event: "music.taste.bili.hit", agentId, keyword, bvid: row.bvid });
-          return parts.tracks[0];
-        },
+        fallback: tasteBiliFallback(agentId),
       });
 
       if (verified.tracks.length < MIN_TASTE_TRACKS) {
@@ -8720,6 +8698,9 @@ export function apply(ctx) {
         tried: verified.tried,
         found: verified.tracks.length,
         missed: verified.missed,
+        // 刚建完不用马上又长：下一次排在 20～36 小时之后的随机点（2026-12-04）。
+        lastNewListAt: new Date().toISOString(),
+        nextGrowAt: randomGrowAt(),
       });
       diagnostics({
         event: "music.taste.ready",
@@ -8741,11 +8722,212 @@ export function apply(ctx) {
   /** 后台去弄。不 await，出错只落诊断——这件事永远不该把她那一轮拖住。 */
   function kickMusicTaste(agentId) {
     if (!agentId) return;
-    if (taHasOwnMusicList(agentId) || musicTasteInFlight.has(agentId)) return;
+    if (musicTasteInFlight.has(agentId)) return;
     // 以前这里 .catch(() => {})：链断了连个痕都没有，事后根本查不出为什么（2026-12-03）。
-    void maybeSeedPartnerMusic(agentId).catch((error) => {
+    const task = taHasOwnMusicList(agentId)
+      ? growPartnerMusic(agentId)
+      : maybeSeedPartnerMusic(agentId);
+    void task.catch((error) => {
       diagnostics({ event: "music.taste.crash", agentId, error: describeError(error) });
     });
+  }
+
+  // ─── 歌单会自己长（2026-12-04 她定的）─────────────
+  //
+  // 原先那份只建一次：十四首摆着，几张歌单名字也定死了，再不动。
+  // 真人的歌单是慢慢长的——隔一两天想起来添一首，心情变了另开一张，旧的也不消失。
+  // 所以这里不是「重新生成一张」，是「添几首」。
+  //
+  // 三条自制：
+  //   · 一次只添一两首，不是每次拉满；
+  //   · 两次之间隔 20～36 小时的随机点，不按整点；
+  //   · 歌单满 25 首就不再塞，该开新的；开新的至少隔五天，最多养六张。
+
+  function randomGrowAt(from = Date.now()) {
+    const span = GROW_INTERVAL_MS.max - GROW_INTERVAL_MS.min;
+    return new Date(from + GROW_INTERVAL_MS.min + Math.floor(Math.random() * span)).toISOString();
+  }
+
+  function growDue(agentId) {
+    const entry = musicTasteBook.get(agentId);
+    const next = Date.parse(entry?.nextGrowAt ?? "") || 0;
+    return !next || Date.now() >= next;
+  }
+
+  /** 网易云搜不到时问 B 站。seed 与 grow 共用同一道判据。 */
+  function tasteBiliFallback(agentId) {
+    return async (want) => {
+      const keyword = [want.title, firstArtist(want.artists)].filter(Boolean).join(" ").trim();
+      if (!keyword) return null;
+      const found = await searchBiliMusic(biliFetcher(ctx.network), keyword, {
+        cookie: "",
+        // 补歌要的是「一首」，B 站音乐区里还混着四十分钟的循环合集，
+        // 那是整张歌单，不是一首（2026-12-04）。
+        maxDurationMs: 12 * 60 * 1000,
+      });
+      if (!found.ok || !found.results.length) {
+        diagnostics({
+          event: "music.taste.bili.miss",
+          agentId,
+          keyword,
+          reason: found.reason || (found.filtered ? "no-music-area-hit" : "empty"),
+          filtered: Number(found.filtered) || 0,
+        });
+        return null;
+      }
+      const wantKey = normalizeForMatch(want.title);
+      if (wantKey.length < 2) return null;
+      const row = found.results.find((one) => normalizeForMatch(one.title).includes(wantKey));
+      if (!row) return null;
+      const parts = await biliVideoToTracks(biliFetcher(ctx.network), row.bvid, { page: 1 });
+      if (!parts.ok || parts.tracks.length !== 1) {
+        diagnostics({ event: "music.taste.bili.skip", agentId, bvid: row.bvid, pages: parts.tracks?.length ?? 0 });
+        return null;
+      }
+      diagnostics({ event: "music.taste.bili.hit", agentId, keyword, bvid: row.bvid });
+      return parts.tracks[0];
+    };
+  }
+
+  /**
+   * 往已有歌单里添几首，必要时另开一张。
+   *
+   * 只动 ta 自己的歌单；不碰她建的那些（那些 agentId 为空）。
+   */
+  async function growPartnerMusic(agentId, { force = false } = {}) {
+    const owned = musicLists.of(agentId).filter((list) => Array.isArray(list.tracks) && list.tracks.length > 0);
+    if (!owned.length) return { ok: false, reason: "no-list" };
+    if (musicTasteInFlight.has(agentId)) return { ok: false, reason: "busy" };
+    if (!force && !growDue(agentId)) return { ok: false, reason: "not-due" };
+
+    musicTasteInFlight.add(agentId);
+    // 立刻排下一次：这辈子真跑不放完也先占位，避免巡检每五分钟来敲一次门。
+    musicTasteBook.save(agentId, { nextGrowAt: randomGrowAt() });
+    diagnostics({ event: "music.grow.start", agentId, lists: owned.length });
+
+    try {
+      let partner = null;
+      try {
+        partner = (await listPartners()).find((row) => row.id === agentId) ?? null;
+      } catch (error) {
+        diagnostics({ event: "music.grow.partners.failed", agentId, error: describeError(error) });
+        return { ok: false, reason: "partners" };
+      }
+      if (!partner) return { ok: false, reason: "no-partner" };
+
+      const knowing = store.getKnowing(agentId);
+      const spec = musicGrowSpec({
+        partnerName: partner.name ?? agentId,
+        personalityText: nativeInterestSeed(knowing.personality),
+        hobbies: knowing.hobbies,
+        worldInterests: knowing.worldInterests,
+        // 摆给模型看的只要「有哪些歌」，不要 why，也不要她的事
+        lists: owned.map((list) => ({ id: list.id, name: list.name, tracks: list.tracks })),
+      });
+
+      let wanted = { listId: "", newListName: "", why: "", tracks: [] };
+      try {
+        const raw = await askCheap(spec.systemPrompt, spec.userText, 700);
+        wanted = parseMusicGrowReply(raw, { knownListIds: owned.map((list) => list.id) });
+      } catch (error) {
+        diagnostics({ event: "music.grow.plan.failed", agentId, error: describeError(error) });
+        return { ok: false, reason: "plan" };
+      }
+      if (!wanted.tracks.length) {
+        diagnostics({ event: "music.grow.empty", agentId });
+        return { ok: false, reason: "empty" };
+      }
+
+      const verified = await verifyMusicTaste(wanted.tracks, {
+        search: (keyword) => searchSongs(ctx.network, { keyword, limit: 10 }),
+        fallback: tasteBiliFallback(agentId),
+        maxTracks: GROW_TARGET_TRACKS,
+      });
+
+      // 歌单里已经有的一律不收：模型偶尔会把已经在那儿的歌再报一遍。
+      const have = new Set(owned.flatMap((list) => list.tracks.map((track) => track.id)));
+      const fresh = verified.tracks.filter((track) => !have.has(track.id));
+      if (fresh.length < GROW_MIN_TRACKS) {
+        diagnostics({
+          event: "music.grow.thin",
+          agentId,
+          wanted: wanted.tracks.length,
+          verified: verified.tracks.length,
+          duplicate: verified.tracks.length - fresh.length,
+        });
+        return { ok: false, reason: "thin" };
+      }
+
+      // 添到哪张：模型点名的那张 → 否则能开新的就开新的 → 否则添到最近动过、且没满的那张。
+      const book = musicTasteBook.get(agentId) ?? {};
+      const lastNew = Date.parse(book.lastNewListAt ?? "") || 0;
+      const canOpenNew = owned.length < GROW_MAX_LISTS && (!lastNew || Date.now() - lastNew >= NEW_LIST_GAP_MS);
+      const target = owned.find((list) => list.id === wanted.listId && list.tracks.length < GROW_LIST_FULL) ?? null;
+
+      let list = null;
+      let opened = false;
+      if (target) {
+        for (const track of fresh) musicLists.addTrack(target.id, track);
+        list = musicLists.get(target.id);
+      } else if (canOpenNew && wanted.newListName && !wanted.listId) {
+        list = musicLists.createWithTracks({ agentId, name: wanted.newListName, tracks: fresh });
+        opened = true;
+      } else {
+        const room = owned
+          .filter((one) => one.tracks.length < GROW_LIST_FULL)
+          .sort((a, b) => String(b.updatedAt ?? "").localeCompare(String(a.updatedAt ?? "")))[0] ?? null;
+        if (!room) {
+          diagnostics({ event: "music.grow.full", agentId, lists: owned.length });
+          return { ok: false, reason: "full" };
+        }
+        for (const track of fresh) musicLists.addTrack(room.id, track);
+        list = musicLists.get(room.id);
+      }
+
+      musicTasteBook.save(agentId, {
+        lastGrowAt: new Date().toISOString(),
+        grown: (Number(book.grown) || 0) + fresh.length,
+        ...(opened ? { lastNewListAt: new Date().toISOString() } : {}),
+        missed: verified.missed,
+      });
+      diagnostics({
+        event: "music.grow.ready",
+        agentId,
+        listId: list?.id ?? "",
+        name: list?.name ?? "",
+        added: fresh.length,
+        opened,
+        tracks: list?.tracks.length ?? 0,
+        why: wanted.why.slice(0, 60),
+      });
+      return { ok: true, list, added: fresh.length, opened };
+    } catch (error) {
+      diagnostics({ event: "music.grow.failed", agentId, error: describeError(error) });
+      return { ok: false, reason: "threw" };
+    } finally {
+      musicTasteInFlight.delete(agentId);
+    }
+  }
+
+  /** 巡检：一次只伺候一个伙伴，挑最该长的那张。多个伙伴一起跑会同时烧模型和搜索配额。 */
+  let growTickPromise = null;
+  function runMusicGrowTick() {
+    if (growTickPromise) return growTickPromise;
+    growTickPromise = (async () => {
+      const owners = new Set(
+        musicLists.all()
+          .filter((list) => list.agentId && list.tracks?.length)
+          .map((list) => list.agentId),
+      );
+      if (!owners.size) return;
+      const due = [...owners]
+        .filter((agentId) => !musicTasteInFlight.has(agentId) && growDue(agentId))
+        .map((agentId) => ({ agentId, next: Date.parse(musicTasteBook.get(agentId)?.nextGrowAt ?? "") || 0 }))
+        .sort((a, b) => a.next - b.next);
+      if (!due.length) return;
+      await growPartnerMusic(due[0].agentId);
+    })().finally(() => { growTickPromise = null; });
+    return growTickPromise;
   }
 
   /**
@@ -16855,6 +17037,8 @@ export function apply(ctx) {
       .then(() => runFeedTick())
       // 她放歌时 ta 路过搭一句（2026-12-04）：摆在最后，前面那几件先说话。
       .then(() => runMusicDropbyTick())
+      // 歌单自己长（2026-12-04）：到点了才跑一次，一次只伺候一个伙伴，也摆最后。
+      .then(() => runMusicGrowTick())
       .catch((error) =>
         ctx.logger.error(`[${name}] 巡检出错: ${error?.message || error}`),
       );

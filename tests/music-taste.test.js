@@ -7,13 +7,18 @@ import path from "node:path";
 import { createMusicLists } from "../lib/music-lists.js";
 import {
   musicTasteSpec,
+  musicGrowSpec,
   parseMusicTasteReply,
+  parseMusicGrowReply,
   normalizeForMatch,
   trackLooksSame,
   verifyMusicTaste,
   createMusicTasteBook,
   MIN_TASTE_TRACKS,
   TASTE_RETRY_MS,
+  GROW_TARGET_TRACKS,
+  GROW_INTERVAL_MS,
+  GROW_LIST_FULL,
 } from "../lib/music-taste.js";
 
 /**
@@ -235,4 +240,89 @@ test("生成账：失败也算试过一次，不然会一直重试", () => {
 test("门槛常量跟提示词对得上：至少留一半才值得落库", () => {
   assert.ok(MIN_TASTE_TRACKS >= 5);
   assert.ok(TASTE_RETRY_MS >= 12 * 60 * 60 * 1000);
+});
+
+/**
+ * 歌单自己长（2026-12-04 她定的）。
+ *
+ * 她要的不是「重新生成一张」，是像真人那样：隔一两天想起来添一首，
+ * 心情变了另开一张，旧的也不消失。所以这里盯两件事：
+ *   · 给模型看的材料里真的摆出了已有歌单（否则它会当新建，反复重建同一张）；
+ *   · 模型报的 listId 不认账就丢掉，不能凭空添到别人的歌单里。
+ */
+
+test("生长那一步把已有歌单摆给模型看：名字、id、里面有什么", () => {
+  const spec = musicGrowSpec({
+    partnerName: "小花",
+    personalityText: "听到好听的会不自觉停下来。",
+    lists: [
+      { id: "lst_a", name: "刚好被屋檐接住的那点干处", tracks: [{ title: "大裂缝", artists: "陈粒" }, { title: "Fix You", artists: "Coldplay" }] },
+      { id: "lst_b", name: "雨天工位", tracks: [{ title: "夜曲", artists: "周杰伦" }] },
+    ],
+  });
+
+  assert.match(spec.userText, /刚好被屋檐接住的那点干处/u);
+  assert.match(spec.userText, /lst_a/u);
+  assert.match(spec.userText, /大裂缝 - 陈粒/u);
+  assert.match(spec.userText, /雨天工位/u);
+  // 提示词里要明确「已有的一首也不要重复报」，不然每次长出来的都是同一批
+  assert.match(spec.systemPrompt, /不要重复报/u);
+  assert.match(spec.systemPrompt, new RegExp(String(GROW_TARGET_TRACKS)));
+});
+
+test("生长解析：认得下已有歌单的 listId，不认得的当没给", () => {
+  const raw = JSON.stringify({
+    listId: "lst_a",
+    newListName: "",
+    why: "这两天想听点闹的",
+    tracks: [{ title: "某首", artists: "某人", why: "开车时" }],
+  });
+  const ok = parseMusicGrowReply(raw, { knownListIds: ["lst_a", "lst_b"] });
+  assert.equal(ok.listId, "lst_a");
+  assert.equal(ok.tracks.length, 1);
+  assert.equal(ok.why, "这两天想听点闹的");
+
+  // 模型报了一个不在 ta 手里的 id：不认，当它没点名
+  const stranger = parseMusicGrowReply(JSON.stringify({ listId: "lst_别人的", tracks: [{ title: "某首" }] }), {
+    knownListIds: ["lst_a"],
+  });
+  assert.equal(stranger.listId, "");
+  assert.equal(stranger.tracks.length, 1);
+});
+
+test("生长解析：要开新歌单时把名字带出来；什么都没有就给空", () => {
+  const open = parseMusicGrowReply(
+    JSON.stringify({ listId: "", newListName: "雨停之后", why: "这些都太安静了", tracks: [{ title: "A" }, { title: "B" }] }),
+    { knownListIds: ["lst_a"] },
+  );
+  assert.equal(open.listId, "");
+  assert.equal(open.newListName, "雨停之后");
+  assert.equal(open.tracks.length, 2);
+
+  const empty = parseMusicGrowReply(JSON.stringify({ listId: "", newListName: "", why: "", tracks: [] }), { knownListIds: [] });
+  assert.deepEqual(empty.tracks, []);
+  assert.equal(empty.newListName, "");
+
+  // 模型在外面垫了一句「好的」也照样能拆
+  const chatty = parseMusicGrowReply('好的吧。\n{"listId":"lst_a","tracks":[{"title":"C"}]}', { knownListIds: ["lst_a"] });
+  assert.equal(chatty.listId, "lst_a");
+  assert.equal(chatty.tracks.length, 1);
+});
+
+test("生长的节拍：不是整点、不是每五分钟，单张也有上限", () => {
+  assert.ok(GROW_INTERVAL_MS.min >= 12 * 60 * 60 * 1000, "一天最多长两次");
+  assert.ok(GROW_INTERVAL_MS.max > GROW_INTERVAL_MS.min, "给区间才不会像定时任务");
+  assert.ok(GROW_LIST_FULL >= 15, "太早封顶就长不起来了");
+});
+
+test("生长账本：添歌时间和首次生成分开记，几个字段互不覆盖", () => {
+  const book = createMusicTasteBook(tempDir());
+  book.save("hana", { listId: "lst_a", nextGrowAt: "2026-12-05T10:00:00.000Z" });
+  book.save("hana", { lastGrowAt: "2026-12-05T10:30:00.000Z", grown: 3 });
+
+  const entry = book.get("hana");
+  assert.equal(entry.listId, "lst_a");
+  assert.equal(entry.nextGrowAt, "2026-12-05T10:00:00.000Z");
+  assert.equal(entry.lastGrowAt, "2026-12-05T10:30:00.000Z");
+  assert.equal(entry.grown, 3);
 });
