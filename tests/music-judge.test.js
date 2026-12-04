@@ -13,7 +13,9 @@ import fs from "node:fs";
 import { judgeByTitle, judgeByNote, judgeTrack } from "../lib/music-judge.js";
 
 const app = fs.readFileSync(new URL("../index.js", import.meta.url), "utf8");
-const djNote = fs.readFileSync(new URL("../.tmp/audio-note-dj.txt", import.meta.url), "utf8");
+// 听音材料样本放在 tests/fixtures 里（2026-12-04）：以前借 .tmp 存，
+// 而 .tmp 是本地目录，发布验证与别人拉仓库都跑不起这条测试。
+const djNote = fs.readFileSync(new URL("./fixtures/audio-note-dj.txt", import.meta.url), "utf8");
 
 test("中文歌名挂 DJ 就是改编版：她加的那首第一眼就该判出来", () => {
   const got = judgeByTitle({ title: "梦的翅膀受了伤 (DJ阿智版)", artists: "DJ阿布" });
