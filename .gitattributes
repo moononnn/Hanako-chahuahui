@@ -2,3 +2,9 @@
 *.png binary
 *.webp binary
 *.ico binary
+# 字体也是二进制（2026-12-04）：没有这几行，第一行的 `* text=auto eol=lf` 会让
+# 打包时把 woff2 当成「显式文本」去解 UTF-8，一解码就报错。
+*.woff2 binary
+*.woff binary
+*.ttf binary
+*.otf binary
