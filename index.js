@@ -81,6 +81,12 @@ import { recordUsageCall } from "./lib/usage-book.js";
 import { registerPersonalityTool } from "./lib/personality-tool.js";
 import { registerListenTogetherTool } from "./lib/listen-together-tool.js";
 import { TOGETHER_TOOL, TOGETHER_TOOL_NAME, createTogetherChatTool } from "./lib/listen-together-chat.js";
+import {
+  createTogetherInviteBook,
+  togetherInviteSpec,
+  parseTogetherInviteReply,
+  INVITE_TTL_MS,
+} from "./lib/together-invite.js";
 import { judgeByTitle, judgeTrack } from "./lib/music-judge.js";
 import { createMusicPlays } from "./lib/music-plays.js";
 import { createFocusCompanion, focusReminderSpec, focusChatText } from "./lib/focus-companion.js";
@@ -836,6 +842,8 @@ export function apply(ctx) {
   /** 她放歌时 ta 路过搭一句的账（2026-12-04）：该不该开口由 lib/music-dropby.js 定。 */
   const musicDropby = createMusicDropby(ctx.dataDir);
   const musicPlayback = createMusicPlayback(ctx.dataDir);
+  /** ta 自己想起来邀她听歌的账（2026-12-04）。跟「放歌时搭一句」是两本账。 */
+  const togetherInviteBook = createTogetherInviteBook(ctx.dataDir);
   /*
    * 开机把上一场一起听收掉（2026-12-04）。
    *
@@ -1162,6 +1170,139 @@ export function apply(ctx) {
     });
     diagnostics({ event: "music.together.invite.sent", agentId, trackId: String(track?.id ?? "") });
     return true;
+  }
+
+  /**
+   * 邀出去没人应就让它自己作废（2026-12-04）。
+   *
+   * 以前没有这一手：ta 邀了，她没点，那一场就永远挂在「等你回话」上，
+   * 面板一直写着这句话，ta 也不能再邀（重复邀会被拦）。
+   */
+  function expireStaleTogether() {
+    const current = musicPlayback.get();
+    const together = current.together;
+    if (!together || together.state !== "invited") return current;
+    const since = Date.parse(together.since ?? "") || 0;
+    if (!since || Date.now() - since < INVITE_TTL_MS) return current;
+    const next = musicPlayback.set({ together: { ...together, state: "declined", reply: "" } });
+    diagnostics({ event: "music.together.expired", agentId: together.agentId, by: together.by });
+    return next;
+  }
+
+  /**
+   * ta 自己想起来邀她听歌（2026-12-04）。
+   *
+   * 她说了：邀不邀不该挂在她手上在不在放歌。所以这条路不看她，看 ta 自己：
+   * 给 ta 现在的时刻和手上的歌单，问一句「此刻想不想让她听哪一首」。
+   *
+   * 克制写在账本里（20 小时一次、一天一次、邀过的歌短期不重复），
+   * 外加三道门：她正在放歌时交给搭话那条路、已经有一场挂着不邀、主动出站的总门。
+   */
+  let togetherInviteTickPromise = null;
+  async function runTogetherInviteTick() {
+    if (togetherInviteTickPromise) return togetherInviteTickPromise;
+    togetherInviteTickPromise = runTogetherInviteTickInternal().finally(() => {
+      togetherInviteTickPromise = null;
+    });
+    return togetherInviteTickPromise;
+  }
+
+  async function runTogetherInviteTickInternal() {
+    if (focusCompanion.active()) return { ok: true, reason: "focus" };
+    const current = expireStaleTogether();
+    const together = current.together ?? null;
+    const herPlaying = Boolean(musicDropby.current()?.trackId);
+
+    let partners = [];
+    try {
+      partners = (await listPartners()).filter((one) => isSettled(one.id));
+    } catch {
+      return { ok: false, reason: "no-partners" };
+    }
+
+    for (const partner of partners) {
+      const agentId = partner.id;
+      const lists = musicLists.of(agentId).filter((list) => Array.isArray(list.tracks) && list.tracks.length);
+      if (!lists.length) continue;
+
+      const book = togetherInviteBook.decide(agentId, { together, playing: herPlaying });
+      if (!book.ok) continue;
+      // 主动出站的总门：她忙、刚聊过、睡了，都轮不到这件事。
+      const gate = autonomousGateNow(agentId, "proactive", { ignoreSleep: false });
+      if (!gate.ok) {
+        diagnostics({ event: "music.together.invite.gated", agentId, reason: gate.reason });
+        continue;
+      }
+
+      // 最近邀过的先挑掉，不然来来去去都是同一首。
+      const recent = new Set(togetherInviteBook.recentTracks(agentId).map((id) => String(id)));
+      const pool = lists.map((list) => ({
+        id: list.id,
+        name: list.name,
+        tracks: list.tracks.filter((track) => !recent.has(String(track.id))),
+      })).filter((list) => list.tracks.length);
+      const knownIds = pool.flatMap((list) => list.tracks.map((track) => String(track.id)));
+      if (!knownIds.length) continue;
+
+      let lastUser = null;
+      try {
+        lastUser = [...store.getThread(agentId).messages].reverse().find((m) => m.role === "user") ?? null;
+      } catch { lastUser = null; }
+      const gapMinutes = lastUser?.at ? (Date.now() - Date.parse(lastUser.at)) / 60000 : null;
+
+      const spec = togetherInviteSpec({
+        partnerName: partner.name ?? agentId,
+        lists: pool,
+        lastTalkMinutes: Number.isFinite(gapMinutes) ? gapMinutes : null,
+        lastUserLine: lastUser?.text ?? "",
+      });
+
+      let wanted = { invite: false, trackId: "", note: "" };
+      try {
+        const raw = await askCheap(spec.systemPrompt, spec.userText, 400);
+        wanted = parseTogetherInviteReply(raw, { knownTrackIds: knownIds });
+      } catch (error) {
+        diagnostics({ event: "music.together.invite.plan.failed", agentId, error: describeError(error) });
+        continue;
+      }
+      if (!wanted.invite) {
+        diagnostics({ event: "music.together.invite.declined", agentId });
+        continue;
+      }
+
+      const sent = await withAutonomousLane(agentId, () => withGlobalAutonomousLane(async () => {
+        // 真发的这一下再核一次：模型那几秒里她可能自己开了口或开了歌。
+        const stamp = threadStamp(agentId);
+        if (hasReplyInFlight(agentId) || threadStamp(agentId) !== stamp) return { ok: false, reason: "reply-in-flight" };
+        const finalGate = autonomousGateNow(agentId, "proactive", { ignoreSleep: false });
+        if (!finalGate.ok) return { ok: false, reason: finalGate.reason, gateBlocked: true };
+
+        const result = await createTogetherChatTool({
+          playback: musicPlayback,
+          musicLists,
+          sendInvite: sendTogetherInvite,
+          musicQueue,
+          plays: musicPlays,
+          judge: { byTitle: judgeByTitle },
+          now: () => new Date(),
+          day: dayKey(new Date()),
+          agentId,
+        })({ name: TOGETHER_TOOL_NAME, arguments: { action: "invite", trackId: wanted.trackId, reply: wanted.note } });
+        if (result.isError) return { ok: false, reason: String(result.text ?? "").slice(0, 80) };
+        togetherInviteBook.markSent(agentId, wanted.trackId);
+        return { ok: true };
+      }));
+
+      diagnostics({
+        event: sent.ok ? "music.together.invite.auto.sent" : "music.together.invite.auto.failed",
+        agentId,
+        trackId: wanted.trackId,
+        reason: sent.ok ? "" : String(sent.reason ?? ""),
+      });
+      if (sent.ok) return { ok: true, agentId, trackId: wanted.trackId };
+    }
+
+    return { ok: true, reason: "none" };
   }
 
   try { registerPersonalityTool(ctx, { store, listPartners }); }  catch { ctx.logger?.error?.("[chahuahui] 性格档案工具注册失败，其余功能继续装载"); }
@@ -12913,7 +13054,8 @@ export function apply(ctx) {
           lists: lists.length,
           tracks: lists.reduce((sum, one) => sum + one.tracks.length, 0),
         });
-        return c.json({ ok: true, lists, playback: musicPlayback.get() });
+        // 读的时候顺手把过期的邀请作掉，面板不会一直写着「等 ta 回话」。
+        return c.json({ ok: true, lists, playback: expireStaleTogether() });
       });
 
       app.post("/music/lists", async (c) => {
@@ -17076,6 +17218,8 @@ export function apply(ctx) {
       .then(() => runMusicDropbyTick())
       // 歌单自己长（2026-12-04）：到点了才跑一次，一次只伺候一个伙伴，也摆最后。
       .then(() => runMusicGrowTick())
+      // ta 自己想起来邀她听歌（2026-12-04）：不看她听不听，看 ta 自己想不想。
+      .then(() => runTogetherInviteTick())
       .catch((error) =>
         ctx.logger.error(`[${name}] 巡检出错: ${error?.message || error}`),
       );
