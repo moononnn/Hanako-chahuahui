@@ -5,6 +5,23 @@ import fs from "node:fs";
 import * as promptModule from "../lib/prompt.js";
 import { CHAT_HOUSE_STYLE, VOICE_REQUEST_TEXT, buildSystemPrompt, buildTeaseText, identityBlock, isClosingSignal, replyChoiceBlock, shouldQuietClose, threadToMessages } from "../lib/prompt.js";
 
+import { proactiveSpec } from "../lib/compose.js";
+
+test("普通回复和主动开口用同一份茶话会定位，不把聊工作当开工", () => {
+  const { CHAT_SCENE } = promptModule;
+  assert.match(CHAT_SCENE, /忙里偷闲.*电脑上发生的事.*聊到一件事，不等于喊你开工/u);
+  assert.match(CHAT_SCENE, /想一起动手的时候，你们再回 Hana/u);
+  for (const system of [
+    buildSystemPrompt({ partnerName: "甲", userName: "乙" }),
+    proactiveSpec({ partnerName: "甲", userName: "乙" }).systemPrompt,
+    proactiveSpec({ partnerName: "丙", userName: "丁", morningFirst: true }).systemPrompt,
+  ]) {
+    assert.ok(system.startsWith(CHAT_SCENE));
+    assert.equal(system.split(CHAT_SCENE).length, 2);
+    assert.doesNotMatch(system, /这里没有正事/u);
+  }
+});
+
 test('伙伴历史quote残片只在模型副本清理，用户字面标签和原账本保留', () => {
   const rows = [{ role: 'user', text: '我说 [quote] 这个标签' },
     { role: 'assistant', text: '来了~\n[/quote]\n靠过来' },
