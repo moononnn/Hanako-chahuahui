@@ -206,7 +206,7 @@ import {
   pickDomainForNews,
   rejectNewsItem,
 } from "./lib/news-feed.js";
-import { cleanVoice, farewellSpec, hasOpenHook, inspectVoice, isAbstractOnlyProactive, isLowSignalProactive, isNighttimeSleepQuestion, isNoReply, isStickerOnlyReply, isUsableVoice, musicDropbySpec, nightSpec, proactiveSpec, stirredSpec } from "./lib/compose.js";
+import { cleanVoice, farewellSpec, hasOpenHook, inspectVoice, isAbstractOnlyProactive, isLowSignalProactive, isNighttimeSleepQuestion, isNoReply, isStickerOnlyReply, isUsableVoice, musicDropbySpec, nightSpec, proactiveHasFollowup, proactiveSpec, stirredSpec } from "./lib/compose.js";
 import { cityIllustrationPrompt, pickCityIllustration } from "./lib/city-illustration.js";
 import { formatSearchContext, isSafeSearchQuery } from "./lib/topic-search.js";
 import { searchVideos, fetchPopularVideos, collectVideoMaterials, readVideoCredential, writeVideoCredential, clearVideoCredential } from "./lib/video-source.js";
@@ -595,7 +595,6 @@ import { readTodayLook, shouldShareOutfit, outfitPhotoPrompt, outfitConsistencyH
 import { createImageQuota } from "./lib/image-quota.js";
 // 此刻能拍的具体画面（2026-11-27）：发图窗口与候选拍图。
 import {
-  buildMomentCandidates,
   buildPhotoCandidates,
   buildProactiveCandidates,
   formatPhotoCandidates,
@@ -5711,7 +5710,7 @@ export function apply(ctx) {
       devForceInterest === agentId ? true :
       // __CHAHUAHUI_DEV_ONLY_END__
       !videoLoginNotice && !exception && kind === "proactive" && !String(todoNudge ?? "").trim()
-      && !followup?.read && !wakeEcho && !greetingOnly
+      && !proactiveHasFollowup(followup) && !wakeEcho && !greetingOnly
       && !(reasonAllowed && reason && reason.kind !== "interest")
     );
     if ((video || videoLoginNotice) && !videoPartnerEnabled(agentId)) return { ok: false, reason: "video-partner-off" };
@@ -5724,7 +5723,8 @@ export function apply(ctx) {
     const shareableVideo = interestContent && video && videoPartnerEnabled(agentId) && videoQuota() ? video : null;
     // 新闻排在观察式前面（2026-10-20）：它一天最多两条、有冷却，而观察式已经限了每日一条。
     // 这样“有话想说”的名额优先给外面正在发生的事，种子和探索发现留在账上等下一次。
-    const shareableNews = interestContent && !shareableVideo && news && localNewsCurrent(news, agentId) && newsQuota() ? news : null;
+    const shareableNews = interestContent && !proactiveHasFollowup(followup) && !shareableVideo
+      && news && localNewsCurrent(news, agentId) && newsQuota() ? news : null;
     const shareableDiscovery = interestContent && !shareableVideo && !shareableNews ? discoveryForProactiveMessage(discovery, { exception }) : null;
     const shareableSeed = interestContent && !shareableVideo && !shareableNews ? seed ?? null : null;
     const shareableHobby = shareableSeed
@@ -5957,7 +5957,8 @@ export function apply(ctx) {
     }
     // 今日穿搭（2026-11-26）：当天定过的那套，任何自拍都要穿它，不能同一个白天换两次衣服。
     const todayLook = todayLookOf(agentId)?.look ?? "";
-    const imagePromptText = chatImagePrompt({ enabled: imageEnabled, hasReference: Boolean(photoReferenceId), tier: store.getPartnerSettings(agentId).imageTier, shareOnly: Boolean(photoShare), todayLook });
+    const optionalPhoto = photoShare?.source === "scene" || photoShare?.source === "moment";
+    const imagePromptText = chatImagePrompt({ enabled: imageEnabled, hasReference: Boolean(photoReferenceId), tier: store.getPartnerSettings(agentId).imageTier, shareOnly: Boolean(photoShare), optionalShare: optionalPhoto, todayLook });
     // 旧图候选：主动开口时也能翻自己以前发过的图与收藏，不只生图那一条路。
     const proactiveKeyword = keywordTokens(String([...store.getThread(agentId).messages].reverse().find((row) => row.role === "user")?.text ?? ""));
     const playContext = oldImageContext(agentId, { keyword: proactiveKeyword, learn: false });
@@ -6026,7 +6027,7 @@ export function apply(ctx) {
         : isOutfitShare ? outfitPhotoPrompt({ look: photoShare.look ?? null, hasReference: Boolean(photoReferenceId) })
           // 欠她那张表情包：画面照她那张的动作来，不是随便拍一张。
           : stickerErrandSource ? stickerErrandPrompt()
-          : photoShare ? photoSharePrompt({ hasReference: Boolean(photoReferenceId), context: photoContextKnown ? null : photoContext, standalone: !photoContext, todayLook, candidates: proactivePhotoCandidates }) : "";
+          : photoShare ? photoSharePrompt({ hasReference: Boolean(photoReferenceId), context: photoContextKnown ? null : photoContext, standalone: !photoContext, todayLook, candidates: proactivePhotoCandidates, selfOnly: photoShare?.selfOnly === true }) : "";
     const lockedCandidateText = (streetView || cityIllustration || isOutfitShare) && proactivePhotoCandidates.length
       ? formatPhotoCandidates(proactivePhotoCandidates, { locked: true })
       : "";
@@ -6065,14 +6066,14 @@ export function apply(ctx) {
         ? [
           "【这一轮你带着一张图来找她】别的没什么事，你就是想给她看样东西。",
           "先看你手头留着的那些（下面【你之前留的图】里列着）：有贴得上你此刻想说的、或者贴得上她最近状态的，就发那一张，写 [旧图:{\"id\":\"img_xxx\",\"as\":\"image\"}]；是你自己做的表情就写 as:\"sticker\"，头一回发，可以顺口一句是你自己弄的，像给她看个新鲜东西。",
-          "手头一张都不合适，或者你确实有幅眼前的画面想给她看，才现拍：从下面候选里挑个编号，写 [生图:{\"pick\":编号}]。",
+          "手头一张都不合适，或者你确实有幅眼前的画面想给她看，才现拍：从下面候选里挑个编号，写 [生图:{\"pick\":编号}]；候选里若有一张「你画的一张」，那是你刻意创作的，画就画，别把它说成实拍。",
           "照片在后台拍，别假装已经到了。这一轮最多一张图，旧图和现拍别一起发；真没什么可给的，说一句也就够了。",
         ].join("\n")
         : [
-          "【这一轮你带着一张图来找她】照片机会已经抽中，这一轮就要给她看一张，不是可选项。",
-          "照片在后台拍，拍好了会作为另一条消息发到她那儿：你这一轮就开口说话，别假装照片已经到了。",
-          "话里给这张图留个位置：说清你为什么现在想给她看（刚看到什么、正在做什么、忽然想到谁），让图和话是一件事。",
-          "要发图就把标记写出来（挑上面一个编号就写 [生图:{\"pick\":编号}]，或者自己写画面）；这一轮不许空手退回纯文字。",
+          "【这一轮你带着一张图来找她】照片机会已经抽中：有真正想给的画面就写标记（挑上面一个编号就写 [生图:{\"pick\":编号}]，或者自己写画面）。",
+          "图在后台生成，好了会作为另一条消息发到她那儿：你这一轮就开口说话，别假装图已经到了。",
+          "话里给这张图留个位置：说清你为什么现在想给她看（刚看到什么、正在做什么、忽然想到谁），让图和话是一件事；配文和图说的是同一件事。",
+          "可以是一张真实的生活照，也可以是你刻意创作的一张（涂鸦、插画、视觉笑话）——画就画，别把它说成刚拍的真实经历。实在没有值得给的画面，就只说话，这一轮不是非出图不可。",
         ].join("\n"))
       : "";
     const systemPrompt = withNamePlate([photoLead, stockLead, spec.systemPrompt, places, badgeHint, imagePromptText, photoShareTextFull, oldImageText, pendingShareText, pendingStockText].filter(Boolean).join("\n\n"), partnerName);
@@ -6197,6 +6198,12 @@ export function apply(ctx) {
     // 别因为“这一轮本来想拍照”把整轮丢掉——那是白等一场。只有协议写坏才当这一轮不成：
     // 坏标记不能当正文发，也不能触发生图。
     if (streetView && photoRequest && !photoRequest.self) return { ok: false, reason: "photo-declined" };
+    // 「想你了」那一轮只配本人出镜：模型自己写了一张静物/风景，不算数——
+    // 把这张图退掉，只留正文（她想看的是人，不是那瓶花）。
+    if (photoShare?.selfOnly && photoRequest && !photoRequest.self) {
+      diagnostics({ event: "proactive.photo.skipped", agentId, reason: "affection-needs-self-static" });
+      photoRequest = null;
+    }
     if (photoShare && photoRequest && chatPhoto.status === "invalid") {
       diagnostics({ event: "proactive.photo.skipped", agentId, reason: "invalid-marker" });
       return { ok: false, reason: "photo-declined" };
@@ -6241,6 +6248,7 @@ export function apply(ctx) {
       });
       return { ok: false, reason: "repeat-phrasing" };
     }
+    let newsReviewed = false;
     if (text && needsClarityReview({ seed: shareableSeed, discovery: shareableDiscovery, news: shareableNews, exception, kind, todoNudge, followup, greetingOnly, wakeEcho })) {
       const clarity = await reviewProactiveClarity({
         text, seed: shareableSeed, discovery: shareableDiscovery, news: shareableNews, interestHistory,
@@ -6259,6 +6267,7 @@ export function apply(ctx) {
         diagnostics({ event: "proactive.clarity-skipped", agentId, seedId: shareableSeed?.id ?? null, discoveryId: shareableDiscovery?.id ?? null, newsId: shareableNews?.id ?? null, reason: clarity.reason });
         return { ok: false, reason: "clarity-skipped" };
       }
+      newsReviewed = Boolean(shareableNews);
     }
     // 委托（2026-11-28）：主动发消息也不等图。
     // 她这一轮先开口（正文里不出现“给你看看”这类空头承诺），照片在后台拍，
@@ -6350,6 +6359,7 @@ export function apply(ctx) {
     // 跟视频同一个道理——中间可能已经过了一轮，天也可能已经换了。
     if (shareableNews?.url) {
       if (!text) return { ok: false, reason: "news-empty" };
+      if (!newsReviewed) return { ok: false, reason: "news-unreviewed" };
       // 出处一律由系统附：提示词里就说了「链接不用你写」，模型于是不写标题也不写链接。
       // 原来只有同城发现会附，普通资讯就成了一段没头没尾的吐槽（2026-11-28 实机：
       // 她只看到一句「这话摆得也太直了」，根本不知道在说哪件事）。

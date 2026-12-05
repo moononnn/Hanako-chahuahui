@@ -1122,7 +1122,7 @@ test("起跑线：自动量那边的痕迹，也能自己定从哪儿算，只�
   assert.match(app, /const historyWindow = splitForContext\(conversationMessages\(threadRows\)\)\.recent/, "主动开口复用同一份上下文预算");
   assert.match(app, /isFirstProactiveOfLifeDay\(state\.lastSentAt, now\)/, "首条联系按四点生活日计算");
   assert.match(app, /const morningFirst = firstOfLifeDay && isMorningPart\(now\)/, "晨间开口只由生活日首条且实际时段决定");
-  assert.ok(app.includes("&& !followup?.read && !wakeEcho && !greetingOnly"), "只有纯招呼才跳过兴趣素材");
+  assert.ok(app.includes("&& !proactiveHasFollowup(followup) && !wakeEcho && !greetingOnly"), "无论已读还是未读的续话都不混入新闻素材");
   assert.match(app, /const greetingOnly = !photoMoment && morningFirst\s+&& !todoHere\s+&& !wakeEcho\s+&& !followup\s+&& !farewellSend\s+&& !seed\s+&& !discovery\s+&& !video\s+&& !news\s+&& !videoLoginNotice\s+&& !gate\.exception/u, "有待办、回声、等回音、视频、新闻或兴趣素材时不走纯招呼抽签；照片主动到点也不走");
   assert.ok(app.includes('if (!exception && kind === "proactive" && !String(todoNudge ?? "").trim() && isNighttimeSleepQuestion(text, now))'), "只拦普通闲聊主动消息，不丢到点提醒或晚安/夜间例外");
   // 锚点门（2026-10-06）：内容型开口先看她那边有没有真凭据，免得又出一条她插不进嘴的自说自话

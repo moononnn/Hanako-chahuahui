@@ -232,3 +232,18 @@ test("生图没成时：原话照发、不补写死台词，独立完整正文�
   const usage = (await standalone.request("GET", `/image/partner/${AGENT}`)).body.usage;
   assert.equal(usage.partnerUsed, 0, "失败照旧不占额度");
 });
+
+test("想念由头只配本人：模型自己写的静物不算数，只留正文", OPTIONS, async t => {
+  // 2026-12-04：「想你了」后面别跟一张静物或画。模型自己写了张静物，系统要退掉这张图，只发正文。
+  const app = await boot(t, { answer: `有点想你，窗边这杯咖啡还冒着热气。${PHOTO}`, affection: true, context: false });
+  const uploaded = await app.request("POST", `/image/reference/${AGENT}`, { json: { image: { data: PNG.toString("base64") } } });
+  await app.request("PUT", `/image/reference/${AGENT}`, { json: { referenceId: uploaded.body.reference.history[0].id } });
+  await app.tick(0.1);
+  assert.equal(app.mediaCalls.length, 0, "静物那张不该真的去生图");
+  const sent = reopenThread(app.dataDir, AGENT).filter(row => row.proactive);
+  assert.equal(sent.length, 1, "正文还是要发出去的");
+  assert.equal(sent[0].attachment, undefined);
+  assert.equal(sent[0].photoScene, undefined);
+  const skipped = app.diagnostics().find(row => row.event === "proactive.photo.skipped" && row.reason === "affection-needs-self-static");
+  assert.ok(skipped, "要说清是被哪条挡下的");
+});

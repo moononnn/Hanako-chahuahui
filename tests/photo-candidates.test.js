@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import {
-  buildMomentCandidates,
+  buildCreativeCandidates,
   buildPhotoCandidates,
   buildProactiveCandidates,
   formatPhotoCandidates,
@@ -115,28 +115,45 @@ test("标记协议认得候选编号，坏编号一律不算数", () => {
   assert.equal(old.request.prompt, "一杯咖啡");
 });
 
-test("主动候选：聊天里凑不出东西时，用此刻眼前的光景兜底", () => {
-  // 2026-12-02：她不想为了看图而往关键词上靠，主动带图不能靠聊天凑名词。
+test("主动候选：聊天里凑不出具体东西时不再硬凑通用画面", () => {
+  // 2026-12-04：不再拿「窗外 / 手边那个杯子 / 台灯」这种通用兜底——
+  // 没东西可给就是没东西可给，这一轮只说话。
   const rows = buildProactiveCandidates({
     userText: "哈哈哈", assistantText: "", city: "成都市", hasReference: true,
     now: new Date(2026, 11, 2, 9, 0, 0),
   });
-  assert.ok(rows.length >= 2, "至少给出窗外和手边两个画面");
-  assert.deepEqual(rows.map((row) => row.id), rows.map((_, index) => index + 1), "编号从 1 连续排");
-  assert.ok(rows.some((row) => /成都/.test(row.title)), "窗外那条用伙伴自己的城市");
-  assert.ok(rows.some((row) => row.title === "桌上那杯刚倒的水"), "早上给早上的手边");
-  // 天气查的是她那边的地点，不能拿来说成 ta 窗外
-  assert.ok(rows.every((row) => !/阴|晴|雨|雪|度/.test(row.prompt)), "不拿她那边的天气描述窗外");
-  assert.ok(rows.every((row) => row.id && row.prompt));
+  assert.deepEqual(rows, []);
 });
 
-test("主动候选：想你了不拿静物凑，夜里给夜里的手边", () => {
+test("主动候选：聊天里真提到的东西，除了生活照还能出一张你画的一张", () => {
+  const rows = buildProactiveCandidates({
+    userText: "我手边这杯咖啡都凉了", assistantText: "", city: "成都市", hasReference: false,
+    now: new Date(2026, 11, 2, 9, 0, 0),
+  });
+  assert.ok(rows.some((row) => /咖啡/.test(row.title)), "生活照那张还在");
+  const creative = rows.find((row) => row.creative);
+  assert.ok(creative, "有创作的一张");
+  assert.match(creative.prompt, /涂鸦\/插画/u);
+  assert.match(creative.prompt, /不是照片/u);
+});
+
+test("主动候选：想你了不拿静物凑，也不拿画凑", () => {
   const selfOnly = buildProactiveCandidates({
     userText: "有点想你了", hasReference: false, todayLook: "", selfOnly: true, city: "成都市",
     now: new Date(2026, 11, 2, 23, 0, 0),
   });
   assert.deepEqual(selfOnly, [], "没有穿搭就没有可出镜的人，宁可这一轮不出图");
-  const night = buildMomentCandidates({ city: "成都市", now: new Date(2026, 11, 2, 23, 30, 0), limit: 2 });
-  assert.match(night[1].title, /台灯/);
-  assert.equal(night[1].self, false);
+  const withLook = buildProactiveCandidates({
+    userText: "有点想你了", hasReference: true, todayLook: "白衬衫", selfOnly: true, city: "成都市",
+    now: new Date(2026, 11, 2, 23, 0, 0),
+  });
+  assert.ok(withLook.length >= 1 && withLook.every((row) => row.self), "有穿搭就只给本人那张");
+});
+
+test("创作候选：只从聊天里真出现过的东西取题，没提到就不编", () => {
+  assert.deepEqual(buildCreativeCandidates({ userText: "哈哈哈", assistantText: "" }), []);
+  const rows = buildCreativeCandidates({ userText: "我手边这杯咖啡都凉了", assistantText: "" });
+  assert.equal(rows.length, 1);
+  assert.match(rows[0].title, /咖啡/u);
+  assert.equal(rows[0].creative, true);
 });

@@ -516,18 +516,23 @@ test("行为：观察式今天已经用满，新闻照样轮得到", { skip: SKI
   const store = app.store;
   const nowIso = new Date().toISOString();
 
-  store.appendMessage(AGENT, { role: "user", text: "你那个台灯还亮着吗", readAt: nowIso, at: nowIso });
+  store.appendMessage(AGENT, { role: "user", text: "你那个台灯还亮着吗", readAt: nowIso, at: clockAt(-1.2 * HOUR) });
   // 今天已经发过两条带种子的观察式：剩下的一天里观察这类就不能再占位。
   // 2026-10-28 配比实验把上限从 1 抬到 2，所以这里凑两条才算「用满」；
   // 回滚之后上限回到 1，两条同样算用满，这条用例两边都成立。
   store.appendMessage(AGENT, {
     role: "assistant", text: "我总觉得那盏灯搁窗台才顺眼", proactive: true,
-    seedId: "seed_test_1", at: nowIso,
+    seedId: "seed_test_1", at: clockAt(-HOUR),
   });
   store.appendMessage(AGENT, {
     role: "assistant", text: "台灯挪来挪去，最后还是老位置最顺", proactive: true,
-    seedId: "seed_test_2", at: nowIso,
+    seedId: "seed_test_2", at: clockAt(-0.8 * HOUR),
   });
+  // 再往前一条关系式主动消息：交错账就不会判成「连着两轮没轮到关系式」而把新闻让出去。
+  store.appendMessage(AGENT, { role: "assistant", text: "刚路过那家旧书摊", proactive: true, proactiveContext: { kind: "reason", reason: { kind: "contact" } }, at: clockAt(-0.6 * HOUR) });
+  // 最后一句是她更早之前说的（超出对话缓冲）：尾部不是主动那一串，
+  // 这一轮才不是「接着上一串说」——未读跟进里本来就不许附新闻（另一条用例专盯）。
+  store.appendMessage(AGENT, { role: "user", text: "昨晚那场演出你看完了吗", readAt: nowIso, at: clockAt(-0.5 * HOUR) });
 
   const calls = stubUtility(app, "刚看到某家手机把耳机孔塞回来了，评论区已经在怀旧");
   const next = store.getKnowing(AGENT);
@@ -538,4 +543,99 @@ test("行为：观察式今天已经用满，新闻照样轮得到", { skip: SKI
   assert.ok(sent, "观察式名额用满并不影响这一条发出去");
   assert.equal(sent.newsId, "news_test_1", "这一条带的是新闻，不是第二条观察式");
   assert.ok(calls.some((row) => !row.clarity), "真的调了一次生成");
+});
+
+const diagnosticsOf = (app) => fs.readFileSync(`${app.dataDir}/v2/diagnostics.jsonl`, "utf8")
+  .trim().split("\n").filter(Boolean).map((line) => JSON.parse(line));
+
+/** 池子里摆一条现成新闻 + 世界领域；这一轮不再出去搜。 */
+function seedNewsPool(store) {
+  const nowIso = new Date().toISOString();
+  // 今天已经发满两条观察式：这一轮才轮得到新闻（跟老用例同一个口径）。
+  store.appendMessage(AGENT, { role: "user", text: "你那个台灯还亮着吗", readAt: nowIso, at: clockAt(-1.2 * HOUR) });
+  store.appendMessage(AGENT, { role: "assistant", text: "我总觉得那盏灯搁窗台才顺眼", proactive: true, seedId: "seed_obs_1", at: clockAt(-HOUR) });
+  store.appendMessage(AGENT, { role: "assistant", text: "台灯挪来挪去，最后还是老位置最顺", proactive: true, seedId: "seed_obs_2", at: clockAt(-0.8 * HOUR) });
+  // 再往前一条关系式主动消息：交错账就不会判成「连着两轮没轮到关系式」而把新闻让出去。
+  store.appendMessage(AGENT, { role: "assistant", text: "刚路过那家旧书摊", proactive: true, proactiveContext: { kind: "reason", reason: { kind: "contact" } }, at: clockAt(-0.6 * HOUR) });
+  // 最后一句是她更早之前说的（超出对话缓冲）：尾部不是主动那一串，这一轮不是跟进。
+  store.appendMessage(AGENT, { role: "user", text: "昨晚那场演出你看完了吗", readAt: nowIso, at: clockAt(-0.5 * HOUR) });
+  store.saveKnowing(AGENT, {
+    ...store.getKnowing(AGENT),
+    worldInterests: [
+      { id: "wi_shuma", name: "数码更新", domains: ["新手机 评测"], createdAt: nowIso },
+      { id: "wi_yule", name: "娱乐圈吃瓜", domains: ["内娱 热搜"], createdAt: nowIso },
+    ],
+  });
+  store.setProactiveState(AGENT, {
+    ...store.getProactiveState(AGENT),
+    newsBook: {
+      lastFetchAt: nowIso,
+      lastDomainId: "wi_shuma",
+      items: [{
+        id: "news_lane_1", domainId: "wi_shuma", domainName: "数码更新",
+        title: "某家手机把耳机孔又塞回来了", snippet: "新款把 3.5mm 接口装回去了，评论区在吵。",
+        url: "https://example.com/news-lane-1",
+        createdAt: nowIso, expiresAt: new Date(Date.now() + 3 * 24 * HOUR).toISOString(),
+      }],
+      history: [],
+    },
+  });
+}
+
+test("行为：未读那一串跟进里不附新闻链接（哪怕池子里有新闻）", { skip: SKIP_DEV }, async (t) => {
+  // 2026-12-04 实机：消息正文在讲昨晚的演出和心情，末尾却多了「铁王座」的链接。
+  // 根因是 index 只看 followup.read，而提示词那边未读那一串也算跟进、早就不给新闻了。
+  const app = await bootChahuahui({ seed: (store) => { seedQuietPublicEvents(store); seedNewsPool(store); } });
+  cleanupOn(t, app);
+  const store = app.store;
+  const nowIso = new Date().toISOString();
+  store.appendMessage(AGENT, { role: "user", text: "昨晚那场演出你看完了吗", readAt: nowIso, at: nowIso });
+  store.appendMessage(AGENT, { role: "assistant", text: "昨晚那场演出太顶了", proactive: true, at: nowIso });
+
+  stubUtility(app, "昨晚那场演出太顶了，你看了没");
+  const next = store.getKnowing(AGENT);
+  const rnd = rndForKind(next.relationship, next.personality, "interest", { interestAvailable: true, hasContext: false });
+  await withRandom(rnd, () => app.request("POST", "/proactive/tick", { json: {} }));
+
+  const sent = lastProactive(store.getThread(AGENT).messages);
+  assert.match(sent?.text ?? "", /你看了没/u, "必须是本轮新发出去的续话，不能拿旧消息作对照");
+  assert.equal(sent.newsId, undefined, "接着上一串说话时新闻不算数");
+  assert.equal(String(sent.text).includes("https://"), false, "正文里也不许冒出链接");
+  assert.equal(diagnosticsOf(app).some((row) => row.event === "news.share.ok"), false);
+});
+
+test("行为：真新闻那一路，核查放行才附链接并标记；挂不上就什么都不附", { skip: SKIP_DEV }, async (t) => {
+  // 放行：附链接、记账。
+  const okApp = await bootChahuahui({ seed: (store) => { seedQuietPublicEvents(store); seedNewsPool(store); } });
+  cleanupOn(t, okApp);
+  stubUtility(okApp, "刚看到某家手机把耳机孔塞回来了，评论区已经在怀旧");
+  const okStore = okApp.store;
+  const next = okStore.getKnowing(AGENT);
+  const rnd = rndForKind(next.relationship, next.personality, "interest", { interestAvailable: true, hasContext: false });
+  await withRandom(rnd, () => okApp.request("POST", "/proactive/tick", { json: {} }));
+  const okSent = lastProactive(okStore.getThread(AGENT).messages);
+  assert.equal(okSent.newsId, "news_lane_1");
+  assert.ok(String(okSent.text).includes("https://example.com/news-lane-1"), "核查放行才附链接");
+  assert.ok(diagnosticsOf(okApp).some((row) => row.event === "news.share.ok" && row.newsId === "news_lane_1"));
+
+  // 挂不上（核查判 scope=news）：不附、不标记，这条进拒绝账。
+  const skipApp = await bootChahuahui({ seed: (store) => { seedQuietPublicEvents(store); seedNewsPool(store); } });
+  cleanupOn(t, skipApp);
+  skipApp.models.answer(() => true, "昨晚那场演出太顶了");
+  skipApp.ctx.models.utility = async (request = {}) => {
+    const clarity = String(request.systemPrompt ?? "").includes(CLARITY_MARKER);
+    return {
+      requestId: "utility_test",
+      text: clarity ? '{"decision":"skip","scope":"news","reason":"只是在讲自己的心情"}' : "昨晚那场演出太顶了",
+    };
+  };
+  const skipStore = skipApp.store;
+  const skipNext = skipStore.getKnowing(AGENT);
+  const skipRnd = rndForKind(skipNext.relationship, skipNext.personality, "interest", { interestAvailable: true, hasContext: false });
+  const beforeTick = skipStore.getThread(AGENT).messages.length;
+  await withRandom(skipRnd, () => skipApp.request("POST", "/proactive/tick", { json: {} }));
+  assert.equal(skipStore.getThread(AGENT).messages.length, beforeTick, "核查拦下就整轮不发");
+  assert.equal(diagnosticsOf(skipApp).some((row) => row.event === "news.share.ok"), false);
+  const book = JSON.parse(fs.readFileSync(`${skipApp.dataDir}/v2/state.json`, "utf8")).runtime.partners[AGENT].newsBook;
+  assert.ok(book.items.find((row) => row.id === "news_lane_1")?.rejectedAt, "挂不上的这条要进拒绝账");
 });

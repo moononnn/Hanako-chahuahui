@@ -273,5 +273,6 @@ test("照片主动那一轮提示词：由头就是这张图，候选真摆出�
   const text = app.prompts.map(row => JSON.stringify(row)).join("\n");
   assert.match(text, /这一轮你带着一张图来找她/, "由头得说清楚：手头有图先用手里的");
   assert.match(text, /先看你手头留着的那些/, "先用手里的，手头没有才现拍");
-  assert.match(text, /此刻的窗外|今天这身|手边/, "手头都不合适时，也得有能现拍的画面");
+  assert.match(text, /咖啡/, "聊天里真提到的东西要摆出来");
+  assert.match(text, /你画的一张/, "创作的一张也要在候选里");
 });

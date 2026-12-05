@@ -130,16 +130,15 @@ test("照片被哪些门槛挡下只报标识，不带聊天内容", () => {
   assert.deepEqual(imageSceneExclusions({ todoNudge: "   " }), []);
 });
 
-test("照片提示词：给了依据就明写进去；抽中就要真发一张，不许退回纯文字", () => {
+test("主动图片：给了依据就写进去，没有值得分享的画面可以只聊天", () => {
   const withContext = photoSharePrompt({ context: { userText: "今天想喝热咖啡", assistantText: "我一会儿也去冲一杯" } });
   assert.match(withContext, /今天想喝热咖啡/);
   assert.match(withContext, /我一会儿也去冲一杯/);
   assert.match(withContext, /不要求此刻正在发生/);
   assert.match(withContext, /不能把它说成自己刚刚才有的新经历/);
-  // 2026-12-04 收紧：以前这里写「没有合适画面就直接写普通文字」，模型每次都挑这条。
-  assert.match(withContext, /必须实际写出一个生图标记/);
-  assert.match(withContext, /不能用「没有合适画面」退回成一句纯文字/);
-  assert.doesNotMatch(withContext, /直接写普通文字/);
+  assert.match(withContext, /没有值得给的画面就只说话/);
+  assert.match(withContext, /配文和图说的是同一件事/);
+  assert.match(withContext, /涂鸦、插画、视觉笑话/);
   assert.doesNotMatch(photoSharePrompt(), /今天想喝热咖啡/);
   const long = "咖啡".repeat(200);
   const trimmed = photoSharePrompt({ context: { userText: long, assistantText: long } });
