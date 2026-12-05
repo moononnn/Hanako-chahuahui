@@ -5434,6 +5434,58 @@
     function formatMessageFeed(value) {
       return messageFeedItems(value).map((item) => `${item.emoji}${item.count > 1 ? `×${item.count}` : ""}`).join(" ");
     }
+    /*
+     * 按「看得见的那一片」分账（2026-12-05）。
+     *
+     * feed 仍是整条消息的总账（模型上下文、摘要、手机都读它）；feedByPiece 另记一份，
+     * 键是原始 bubbles 的下标。同一笔投喂在两边各算一次自己的视角，不叠起来。
+     * 旧调用不带片号时只进总账；界面把「没分到片的那部分」当旧尾巴挂在最后一片，
+     * 绝不把旧总数摊到每片头上。
+     */
+    function messageFeedPieces(value) {
+      const source = value && typeof value === "object" ? value : {};
+      const pieces = {};
+      for (const [key, raw] of Object.entries(source)) {
+        if (!/^\d+$/u.test(String(key))) continue;
+        const index = Number(key);
+        if (!Number.isInteger(index) || index < 0 || index > 9999) continue;
+        const items = messageFeedItems(raw);
+        if (items.length) pieces[String(index)] = items;
+      }
+      return pieces;
+    }
+    function messageFeedItemsByPiece(value, index) {
+      const key = Number(index);
+      if (!Number.isInteger(key) || key < 0) return [];
+      return messageFeedPieces(value)[String(key)] ?? [];
+    }
+    /** 总账里还没分给任何一片的份数（旧投喂/旧数据的尾巴）。 */
+    function messageFeedUnassigned(feedValue, byPieceValue) {
+      const used = new Map();
+      for (const items of Object.values(messageFeedPieces(byPieceValue))) {
+        for (const item of items) {
+          used.set(item.emoji, (used.get(item.emoji) || 0) + Math.max(1, Number(item.count) || 1));
+        }
+      }
+      const rest = [];
+      for (const item of messageFeedItems(feedValue)) {
+        const left = Math.max(1, Number(item.count) || 1) - (used.get(item.emoji) || 0);
+        if (left <= 0) continue;
+        rest.push({ emoji: item.emoji, count: left, ...(item.at ? { at: item.at } : {}) });
+      }
+      return rest;
+    }
+    /** 这片在原始 bubbles 里的第几片：同文重复时按出现次序对号，不靠文本本身猜。 */
+    function indexOfNthBubble(message, text, occurrence) {
+      const list = Array.isArray(message?.bubbles) ? message.bubbles : [];
+      let seen = 0;
+      for (let index = 0; index < list.length; index += 1) {
+        if (String(list[index] ?? "") !== String(text ?? "")) continue;
+        if (seen === occurrence) return index;
+        seen += 1;
+      }
+      return -1;
+    }
     const messageFeedMenu = document.createElement("div");
     messageFeedMenu.className = "message-feed-menu";
     messageFeedMenu.hidden = true;
@@ -5467,10 +5519,26 @@
     function renderMessageFeed(col, message) {
       if (!col || message?.role !== "assistant") return;
       col.querySelector(".message-feed")?.remove();
+      const rawIndex = Number(col.dataset?.feedPiece);
+      const pieceIndex = Number.isInteger(rawIndex) && rawIndex >= 0 ? rawIndex : null;
+      // 没片号的老列照原样显示总账；有片号时这片只显示分给它的那份，旧尾巴只在最后一片。
+      const tail = col.dataset?.feedTail === "1" || pieceIndex === null;
+      let items = pieceIndex !== null ? messageFeedItemsByPiece(message.feedByPiece, pieceIndex) : [];
+      // 旧尾巴只在最后一片出现，且与那片自己的分片数合起来显示——不丢，也不重复计。
+      const rest = tail ? messageFeedUnassigned(message.feed, message.feedByPiece) : [];
+      if (rest.length) {
+        items = items.map((item) => ({ ...item }));
+        for (const row of rest) {
+          const hit = items.find((item) => item.emoji === row.emoji);
+          if (hit) hit.count = Math.max(1, Number(hit.count) || 1) + Math.max(1, Number(row.count) || 1);
+          else items.push({ ...row });
+        }
+      }
+      if (!items.length) return;
       const feed = document.createElement("div");
       feed.className = "message-feed";
-      const items = messageFeedItems(message.feed);
-      const feedText = formatMessageFeed(message.feed);
+      if (pieceIndex !== null) feed.dataset.piece = String(pieceIndex);
+      const feedText = items.map((item) => `${item.emoji}${item.count > 1 ? `×${item.count}` : ""}`).join(" ");
       feed.hidden = !feedText;
       feed.setAttribute("aria-label", feedText ? `已投喂${feedText}，数量按份计算` : "");
       for (const item of items) {
@@ -5484,7 +5552,9 @@
           const count = document.createElement("span");
           count.className = "message-feed-count";
           count.textContent = `${item.count}份`;
-          count.title = `这条消息收到 ${item.count} 份投喂`;
+          count.title = pieceIndex !== null
+            ? `这一片收到 ${item.count} 份投喂`
+            : `这条消息收到 ${item.count} 份投喂`;
           unit.appendChild(count);
         }
         feed.appendChild(unit);
@@ -5557,14 +5627,18 @@
       renderPartnerFeed(col, message);
     }
 
-    async function feedMessageOn(agentId, messageId, emoji, viewSeq = threadViewSeq) {
+    async function feedMessageOn(agentId, messageId, emoji, pieceIndex = null, viewSeq = threadViewSeq) {
       const row = feedRow;
       const selectedMessage = feedMessage;
       closeMessageFeed();
       try {
-        const data = await api("POST", `thread/${encodeURIComponent(agentId)}/feed/${encodeURIComponent(messageId)}`, { emoji });
+        const body = { emoji, ...(Number.isInteger(pieceIndex) && pieceIndex >= 0 ? { pieceIndex } : {}) };
+        const data = await api("POST", `thread/${encodeURIComponent(agentId)}/feed/${encodeURIComponent(messageId)}`, body);
         if (row && selectedMessage && data.message?.feed) {
           selectedMessage.feed = data.message.feed;
+          // 后端按片另记了一份；没有就清空，避免上一片的数留在这一片上。
+          if (data.message.feedByPiece) selectedMessage.feedByPiece = data.message.feedByPiece;
+          else delete selectedMessage.feedByPiece;
           renderMessageFeed(row.querySelector(".msg-col"), selectedMessage);
         }
         if (current === agentId && viewSeq === threadViewSeq) setStatus(`已投喂 ${emoji}`);
@@ -5671,13 +5745,20 @@
       messageFeedMenu.replaceChildren();
       const emojiRow = document.createElement("div");
       emojiRow.className = "message-feed-emojis";
+      const rawPiece = Number(row?.__feedPiece);
+      const pieceIndex = Number.isInteger(rawPiece) && rawPiece >= 0 ? rawPiece : null;
+      // 整条消息还没有任何分片账（旧数据）时，菜单仍按总账亮；有分片就按这一片亮。
+      const hasPieces = Object.keys(messageFeedPieces(message.feedByPiece)).length > 0;
+      const fedHere = pieceIndex !== null && hasPieces
+        ? messageFeedItemsByPiece(message.feedByPiece, pieceIndex)
+        : messageFeedItems(message.feed);
       for (const emoji of FEED_EMOJIS) {
         const button = document.createElement("button");
         button.type = "button";
         button.textContent = emoji;
         button.title = `投喂${emoji}`;
-        button.className = messageFeedItems(message.feed).some((item) => item.emoji === emoji) ? "is-selected" : "";
-        button.addEventListener("click", () => void feedMessageOn(agentId, message.id, emoji));
+        button.className = fedHere.some((item) => item.emoji === emoji) ? "is-selected" : "";
+        button.addEventListener("click", () => void feedMessageOn(agentId, message.id, emoji, pieceIndex));
         emojiRow.appendChild(button);
       }
       const divider = document.createElement("span");
@@ -5733,12 +5814,18 @@
       } catch { /* 没可同步的就不摆那一项 */ }
     }
 
-    function bindMessageFeed(row, message, agentId = current, selectedText = "") {
+    function bindMessageFeed(row, message, agentId = current, selectedText = "", pieceIndex = null) {
       if (!row || !message?.id || message.role !== "assistant" || row.dataset.feedBound === "1") return;
       row.dataset.feedBound = "1";
       row.dataset.messageId = message.id;
       row.__feedMessage = message;
       row.__feedText = selectedText;
+      /* 右键的是哪一片：稳定按原始 bubbles 下标记（同文重复也各归各）。
+         片号先写在 row 上，绑定与浮层都从它读，省得每个调用点都多带一个参数。 */
+      const taggedPiece = Number(row.dataset?.feedPiece);
+      row.__feedPiece = Number.isInteger(pieceIndex) && pieceIndex >= 0
+        ? pieceIndex
+        : (Number.isInteger(taggedPiece) && taggedPiece >= 0 ? taggedPiece : null);
       const open = (event) => {
         if (event.button !== undefined && event.button !== 2) return;
         // 图上的右键也走这张菜单，只是多接一排图片动作：投喂/引用不再被图片菜单吞掉。
@@ -6617,10 +6704,12 @@
         play.disabled = true;
         transcript.disabled = true;
       }
+      const feedPiece = Number.isInteger(opts.feedPiece) && opts.feedPiece >= 0 ? opts.feedPiece : 0;
+      if (Number.isInteger(opts.feedPiece)) rendered.col.dataset.feedPiece = String(opts.feedPiece);
       if (opts.bindAssistantActions !== false) bindMessageActions(rendered.row, m);
-      bindMessageFeed(rendered.row, m, current, messageCopyText(m));
+      bindMessageFeed(rendered.row, m, current, messageCopyText(m), feedPiece);
       renderMessageFeed(rendered.col, m);
-      return rendered.row;
+      return rendered;
     }
 
     /**
@@ -6726,13 +6815,30 @@
         }
         const voice = hasVoiceBubble(m);
         if (voice && !Array.isArray(opts.assistantPieces)) {
-          renderVoiceMessage(m, opts);
+          // 语音主体按第 0 片记（安全回退）：有残留片时它是第一片。
+          const voiceRendered = renderVoiceMessage(m, { ...opts, feedPiece: 0 });
           voiceStates.set(m.id, voiceStateKey(m));
           markMessageSoundVisible(m);
           // 念不出来的气泡照常画在语音下面（分享链接就走这条路），别被语音整条盖掉。
+          // 片号按原始 bubbles 对号；同文重复时按出现次序，绝不靠选中文本猜。
+          const leftoverSeen = new Map();
+          let lastCol = voiceRendered?.col ?? null;
           for (const piece of voiceLeftoverBubbles(m)) {
             const extra = bubble("assistant", piece, null, m.at);
+            const at = leftoverSeen.get(piece) ?? 0;
+            leftoverSeen.set(piece, at + 1);
+            const original = indexOfNthBubble(m, piece, at);
+            const pieceIndex = original >= 0 ? original : 0;
+            extra.col.dataset.feedPiece = String(pieceIndex);
+            extra.row.dataset.feedPiece = String(pieceIndex);
             bindMessageFeed(extra.row, m, current, piece);
+            renderMessageFeed(extra.col, m);
+            lastCol = extra.col;
+          }
+          // 语音主体也算一片；旧尾巴挂在最末那片可见的气泡下。
+          if (lastCol) {
+            lastCol.dataset.feedTail = "1";
+            renderMessageFeed(lastCol, m);
           }
           return true;
         }
@@ -6754,6 +6860,8 @@
           : (Array.isArray(m.bubbles) && m.bubbles.length
             ? m.bubbles.map((text, index) => ({ index, text })).filter((row) => list.includes(row.text))
             : [{ index: -1, text: m.text }]);
+        const lastRawIndex = plan.length ? plan[plan.length - 1].index : -1;
+        const lastFeedPiece = lastRawIndex >= 0 ? lastRawIndex : 0;
         let lastRow = null;
         for (const { index, text: piece } of plan) {
           // 已经在屏上的那一片不再画一遍：两条路撞上同一句时只有第一片被 seenIds 挡住，
@@ -6773,12 +6881,21 @@
             drawn.add("image");
           }
           if (index >= 0) drawn.add(index);
+          // 片号按原始 bubbles；单文本/图片这类没有 bubbles 的退回第 0 片。
+          const feedPiece = index >= 0 ? index : 0;
+          rendered.col.dataset.feedPiece = String(feedPiece);
+          rendered.row.dataset.feedPiece = String(feedPiece);
           lastRow = rendered.row;
           bindMessageFeed(rendered.row, m, current, piece);
+          // 最后一片等循环外统一画（旧尾巴只挂它那里），其余片现在各画各的。
+          if (feedPiece !== lastFeedPiece) renderMessageFeed(rendered.col, m);
         }
         if (lastRow && opts.bindAssistantActions !== false
           && (m.role !== "assistant" || isLatestAssistantMessage(m))) bindMessageActions(lastRow, m);
-        if (lastRow) renderMessageFeed(lastRow.querySelector(".msg-col"), m);
+        if (lastRow) {
+          lastRow.querySelector(".msg-col").dataset.feedTail = "1";
+          renderMessageFeed(lastRow.querySelector(".msg-col"), m);
+        }
       }
       markMessageSoundVisible(m);
       return true;

@@ -117,7 +117,7 @@ import { boundMaterialRows, dailySpec, isProfileIdentitySafe, profileSpec, runSu
 import { buildWorkfeedText, normalizeWorkEvent, recentWorkActivity, relatedWorkfeedText } from "./lib/workfeed.js";
 import { SELF_APPEARANCE_FILE, normalizeAppearance, selfAppearancePrompt, selfAppearanceVisionHint } from "./lib/self-appearance.js";
 import { createWorkBusy, noteWorkBusyEnd, noteWorkBusyStart, workBusyDelay, workBusyJustFinished, workBusyLevel, workBusyPrompt, workBusyRecentlyActive } from "./lib/work-busy.js";
-import { addFeed, normalizeFeed } from "./lib/feed.js";
+import { addFeed, addFeedByPiece, normalizeFeed, normalizeFeedByPiece } from "./lib/feed.js";
 import {
   addPartnerFeed,
   buildFeedHint,
@@ -14079,11 +14079,42 @@ export function apply(ctx) {
         if (!message || message.role !== "assistant" || message.recalled) {
           return c.json({ ok: false, error: { message: "只能给伙伴还在的消息投喂" } }, 404);
         }
+        /*
+         * 片号（2026-12-05）：界面右键的是「看得见的某一片」，下标按消息原始 bubbles 记，
+         * 不按选中文本、不按长得一样的文本猜。老调用不带片号，只进总账，行为跟以前一样。
+         * 片号必须真的落在这条消息的片里——否则界面会喂到一个不存在的片上。
+         */
+        let pieceIndex = null;
+        if (body?.pieceIndex !== undefined && body?.pieceIndex !== null && String(body?.pieceIndex ?? "") !== "") {
+          const rawIndex = body.pieceIndex;
+          // 只收数字或纯数字串；true / 1.5 / "1.5" 这类一律不当片号。
+          const wanted = typeof rawIndex === "number"
+            ? rawIndex
+            : (/^\d+$/u.test(String(rawIndex).trim()) ? Number(String(rawIndex).trim()) : Number.NaN);
+          const bubbles = Array.isArray(message.bubbles) ? message.bubbles : [];
+          const max = bubbles.length ? bubbles.length - 1 : 0; // 单文本/语音回退到第 0 片
+          if (!Number.isInteger(wanted) || wanted < 0 || wanted > max) {
+            return c.json({ ok: false, error: { message: "这一片不在这条消息里" } }, 400);
+          }
+          pieceIndex = wanted;
+        }
         const nextFeed = addFeed(message.feed, emoji);
-        const updated = store.patchMessage(agentId, messageId, { feed: nextFeed });
+        const patch = { feed: nextFeed };
+        if (pieceIndex !== null) {
+          patch.feedByPiece = addFeedByPiece(message.feedByPiece, pieceIndex, emoji);
+        }
+        const updated = store.patchMessage(agentId, messageId, patch);
         store.markRead(agentId, { throughId: messageId });
-        diagnostics({ event: "thread.feed", agentId, messageId, emoji, count: nextFeed.items.find((row) => row.emoji === emoji)?.count ?? 1 });
-        return c.json({ ok: true, message: updated, feed: nextFeed });
+        diagnostics({
+          event: "thread.feed", agentId, messageId, emoji,
+          pieceIndex, count: nextFeed.items.find((row) => row.emoji === emoji)?.count ?? 1,
+        });
+        return c.json({
+          ok: true,
+          message: updated,
+          feed: nextFeed,
+          ...(pieceIndex !== null ? { feedByPiece: normalizeFeedByPiece(updated?.feedByPiece) } : {}),
+        });
       });
 
       // ── 待办确认：她说「我做完了」攒下来的窗，点一下才真的落笔 ──
@@ -18197,10 +18228,12 @@ export function apply(ctx) {
           // 归属只看这位伙伴自己那本账：不在、不是她说的、或者已经撤回，一律不落盘
           const message = store.getThread(agentId).messages.find((row) => row.id === messageId);
           if (!message || message.role !== "assistant" || message.recalled) throw new Error("只能给伙伴还在的消息投喂");
-          // 业务一律交回桌面那条 POST（累加、盖章、诊断都在它手里），这里不重写一份
+          // 业务一律交回桌面那条 POST（累加、盖章、诊断都在它手里），这里不重写一份。
+          // 片号可选：老手机不带，只进总账；带了就按那一片记（2026-12-05）。
+          const feedBody = { emoji, ...(payload?.pieceIndex != null ? { pieceIndex: payload.pieceIndex } : {}) };
           const data = await viaRoutes(
             `/thread/${encodeURIComponent(agentId)}/feed/${encodeURIComponent(messageId)}`,
-            { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ emoji }) },
+            { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(feedBody) },
           );
           return { feed: mobileFeedSnapshot(data.feed) };
         }
