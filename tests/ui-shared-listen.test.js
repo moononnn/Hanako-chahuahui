@@ -189,6 +189,7 @@ test("在一起听：标题用真在放的那首，不用冻结的 together.trac
   h.state.musicTrack = { id: "live", title: "现场那首" };
   joined(h);
   assert.equal(h.el.chatSharedTitle.textContent, "《现场那首》");
+  assert.equal(h.el.chatSharedTitle.dataset.playing, "1");
   // 换一种来源：播放器没在放，但权威队列里有当前这首
   const h2 = sharedSetup();
   h2.state.musicTrack = null;
@@ -202,7 +203,7 @@ test("在一起听但不知道在放哪首：只说通称，不编歌名", () =>
   h.state.musicTrack = null;
   h.state.musicQueue = { current: null, source: { listId: "" } };
   joined(h);
-  assert.equal(h.el.chatSharedTitle.textContent, "一起听");
+  assert.equal(h.el.chatSharedTitle.textContent, "当前曲目暂不可用");
 });
 
 test("暂停了还算在一起听，并明说已暂停", () => {
@@ -244,6 +245,27 @@ test("播放器只用薄荷状态条显示一起听，退出只留在聊天顶�
   assert.equal(shared.el.musicInvite.hidden, true);
   assert.equal(shared.el.musicDecline.hidden, true);
   assert.doesNotMatch(panel, /id="music-stage-shared"/);
+});
+
+test("自己的歌单不显示加入按钮，伙伴歌单仍能收进自己的歌单", async () => {
+  const h = harness(["paintAddToSet", "addCurrentToMyLists"]);
+  h.state.musicTrack = { id: "live", title: "现场那首" };
+  h.state.musicLists = [{ id: "mine", agentId: "" }, { id: "theirs", agentId: "nova" }];
+  h.state.musicQueue = { source: { listId: "mine" } };
+  for (const state of ["invited", "joined"]) {
+    h.state.musicPlayback = { together: { by: "user", agentId: "nova", state } };
+    h.api("paintAddToSet")();
+    assert.equal(h.el.musicStageAddToSet.hidden, true);
+    assert.equal(h.el.musicBarAdd.hidden, true);
+  }
+  await h.api("addCurrentToMyLists")();
+  assert.equal(h.state.calls.openPick.length, 0);
+  h.state.musicQueue.source.listId = "theirs";
+  h.api("paintAddToSet")();
+  assert.equal(h.el.musicStageAddToSet.hidden, false);
+  assert.equal(h.el.musicBarAdd.hidden, false);
+  await h.api("addCurrentToMyLists")();
+  assert.equal(h.state.calls.openPick[0].track.id, "live");
 });
 
 test("收进歌单：窄条和面板都摆出来，收的是此刻在放的那首；没歌先取回来再挑", async () => {

@@ -3395,12 +3395,14 @@ body.ob-open { overflow: hidden; }
  * 顺序也得按住：animation-play-state 放 CSS，动画时长才用内联，
  * 不然一个 animation 简写就把暂停状态又拉回 running 了。
  */
-.music-run { display: inline-flex; animation-play-state: paused; }
-.music-run > span { display: inline-block; padding-right: 40px; }
+.music-run { display: inline-flex; column-gap: 40px; animation-play-state: paused; }
+.music-run > span { display: inline-block; }
 .music-row-title.is-marquee,
 .music-stage-title.is-marquee,
 .music-stage-sub.is-marquee,
 .chat-music-text.is-marquee,
+.chat-shared-title.is-marquee,
+.music-together-text.is-marquee,
 .music-bar-title.is-marquee {
   text-overflow: clip;
   position: relative;
@@ -3430,7 +3432,10 @@ body.ob-open { overflow: hidden; }
 .music-title-line .is-now-playing .music-run,
 .music-stage-title.is-now-playing .music-run,
 .music-stage-sub.is-now-playing .music-run,
-.chat-music-text.is-now-playing .music-run { animation-play-state: running; }
+.chat-music-text.is-now-playing .music-run,
+.chat-shared-title.is-now-playing .music-run,
+.music-together-text.is-now-playing .music-run,
+.music-bar-title.is-now-playing .music-run { animation-play-state: running; }
 
 /* 「去 B 站看」那两个入口（2026-12-02）。
    她嫌箭头丑，换成一只小电视机：圆角矩形加两个小眼。
@@ -3465,7 +3470,11 @@ button.music-src-tag:hover { background: #d7ebe1; color: var(--primary-ink, #2f6
   to { transform: translate3d(var(--dist, 0), 0, 0); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .music-run { animation: none !important; }
+  .music-run { animation: none !important; display: inline; }
+  .music-run > span { display: inline; }
+  .music-run > [aria-hidden="true"] { display: none; }
+  .is-marquee:has(> .music-run) { overflow: hidden; text-overflow: ellipsis; }
+  .is-marquee:has(> .music-run)::after { display: none; }
 }
 .music-row.on .music-row-title { color: var(--primary-deep, var(--primary)); }
 .music-row-btn {

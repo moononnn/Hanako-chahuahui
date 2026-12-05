@@ -1231,6 +1231,9 @@
     let musicIndex = 0;
     let musicTotal = 0;
     let musicReportAt = 0;
+    /* 刚还回她自己的队列那一下，暂停/进度上报不作数（2026-12-05）：
+       否则旧那首会被服务器当成「过时」又追着换歌、自动开声。 */
+    let musicRestoreQuietUntil = 0;
     let musicBarStowed = false;
     let musicPlayRequest = 0;
     let musicIsPreview = false;
@@ -1392,7 +1395,9 @@
       }
 
       const trackTitle = musicTrack.artists ? `${musicTrack.title} · ${musicTrack.artists}` : musicTrack.title;
-      setMarqueeText(el.musicBarTitle, musicIsPreview ? `试听 · ${trackTitle}` : trackTitle, { always: true });
+      const shownTrackTitle = musicIsPreview ? `试听 · ${trackTitle}` : trackTitle;
+      setMarqueeText(el.musicBarTitle, shownTrackTitle, { always: true });
+      el.musicBarTitle.title = shownTrackTitle;
       if (musicTrack.cover) {
         el.musicCoverImg.src = musicTrack.cover;
         el.musicCoverImg.hidden = false;
@@ -1432,6 +1437,8 @@
      * 所以要有一个口子让界面认下来，而不是把自己那份再推回去。
      */
     function followExternalTrack(queue) {
+      // 刚还回她自己的队列那一小段静默期里，旧曲目不得追着换歌、开声（2026-12-05）。
+      if (Date.now() < musicRestoreQuietUntil) return;
       const next = queue?.current ?? null;
       if (!next?.id) return;
       if (musicTrack && musicTrack.id === next.id) return;
@@ -1444,6 +1451,8 @@
     function reportMusicPlayback(force = false, { followStale = true } = {}) {
       if (!musicTrack) return;
       const now = Date.now();
+      // 散场还队列那一小段静默期：这一下上报会把旧曲目带给新队列，宁可漏一次周期上报。
+      if (now < musicRestoreQuietUntil) return;
       if (!force && now - musicReportAt < MUSIC_REPORT_MS) return;
       musicReportAt = now;
       const audio = el.musicAudio;
@@ -1643,11 +1652,13 @@
       // 在一起听时标题用真在放的那首，不用冻结的 together.trackId。
       const liveTitle = String((musicTrack || musicQueue?.tracks?.[Number(musicQueue?.index) ?? 0] || musicQueue?.current)?.title ?? "").trim();
       if (label) {
-        label.textContent = joined
+        const statusText = joined
           ? ["一起听", musicPlayback?.playing === false ? "已暂停" : "", liveTitle ? `《${liveTitle}》` : ""].filter(Boolean).join(" · ")
           : theirs ? "ta 邀你听这首"
             : mineSent ? "等 ta 回话…"
               : "和 ta 一起听";
+        setMarqueeText(label, statusText, { always: joined });
+        label.title = statusText;
         label.classList.toggle("is-live", joined || theirs);
       }
 
@@ -1755,7 +1766,7 @@
       const live = musicTrack || musicQueue?.tracks?.[Number(musicQueue?.index) ?? 0] || musicQueue?.current || null;
       const title = String(live?.title ?? "").trim();
       const paused = musicPlayback?.playing === false;
-      if (el.chatSharedTitle) el.chatSharedTitle.textContent = title ? `《${title}》` : "一起听";
+      setMarqueeText(el.chatSharedTitle, title ? `《${title}》` : "当前曲目暂不可用", { always: true });
       if (el.chatSharedBadge) {
         el.chatSharedBadge.textContent = paused ? "一起听 · 已暂停" : "一起听";
         el.chatSharedBadge.title = title ? `${title}（一起听）` : "一起听";
@@ -1787,9 +1798,12 @@
      * 都照样能把此刻在放这首收进她自己的清单（2026-12-05）。不默认进，但给入口。
      */
     function paintAddToSet() {
-      const btn = el.musicStageAddToSet;
-      if (btn) btn.hidden = !musicTrack;
-      if (el.musicBarAdd) el.musicBarAdd.hidden = !musicTrack;
+      const sourceId = musicQueue?.source?.listId || "";
+      const fromMyList = Boolean(sourceId && myLists().some((list) => list.id === sourceId));
+      const show = Boolean(musicTrack) && !fromMyList;
+      if (el.musicStageAddToSet) el.musicStageAddToSet.hidden = !show;
+      if (el.musicBarAdd) el.musicBarAdd.hidden = !show;
+      return show;
     }
 
     /**
@@ -1805,6 +1819,7 @@
         if (!myLists().length) await loadMusicLists();
       } catch { /* 取不到歌单就只报错，不假装成功 */ }
       if (!myLists().length) { setStatus("你还没有自己的歌单，先建一张"); return; }
+      if (musicTrack?.id !== track.id || !paintAddToSet()) return;
       openListPickFor(track, { anchor });
     }
 
@@ -1859,14 +1874,61 @@
       }
     }
 
-    /** 不听了。不用等对方点头，散了就是散了，自己的音乐照放。 */
+    /**
+     * 散场后摆回她自己的队列（2026-12-05）。
+     *
+     * 后端会把接管前那份队列和那一点进度还回来；没有旧队列可还时，就只把 ta 的队列从她界面拿走。
+     * 一律先停住再摆：不自动开声，也不拿别人的进度冒充她的。
+     */
+    function applyRestoredMusic(data) {
+      const playback = data?.playback && typeof data.playback === "object" ? data.playback : null;
+      const queue = data?.queue && Array.isArray(data.queue.tracks) ? data.queue : null;
+      if (playback) musicPlayback = playback;
+      if (queue) applyMusicQueue(queue);
+      const audio = el.musicAudio;
+      audio.pause();
+      audio.removeAttribute("src");
+      // 把还在路上的取音频也作掉：不然它随后把 ta 的地址塞进来、自动开声。
+      musicPlayRequest += 1;
+      musicReady = false;
+      musicPreparing = false;
+      musicIsPreview = false;
+      musicLyricRows = [];
+      musicLyricPending = false;
+      musicBarStowed = !el.musicStage.hidden;
+      const tracks = queue?.tracks ?? [];
+      const at = Math.min(Math.max(0, Number(queue?.index) || 0), Math.max(0, tracks.length - 1));
+      const track = queue?.current ?? (tracks.length ? tracks[at] : null);
+      if (track) {
+        musicTrack = track;
+        // 只有进度对得上这首歌才还；对不上就从头，不编。
+        musicResumeAt = String(playback?.trackId ?? "") === String(track.id)
+          ? Math.max(0, Number(playback?.progress) || 0) : 0;
+      } else {
+        musicTrack = null;
+        musicResumeAt = 0;
+      }
+      // 停住那一下带来的上报在这一两秒里不作数（否则旧那首会被当成过时又追着换歌）。
+      musicRestoreQuietUntil = Date.now() + 1500;
+      paintMusicBar();
+      paintMusicTogether();
+    }
+
+    /** 不听了。不用等对方点头，散了就是散了，自己的音乐还在自己手里。 */
     async function leaveListenTogether() {
       if (!current) return false;
       try {
         const data = await api("POST", "music/together", { action: "leave", agentId: current });
-        if (data?.playback) musicPlayback = data.playback;
-        paintMusicTogether();
-        setStatus("这一场散了，你自己的音乐照放");
+        if (data?.queue) {
+          applyRestoredMusic(data);
+          setStatus(data.queue.tracks?.length
+            ? "这一场散了，你自己的歌单回来了（先停着，想听再点）"
+            : "这一场散了，ta 的队列不会留在你的播放器上");
+        } else {
+          if (data?.playback) musicPlayback = data.playback;
+          paintMusicTogether();
+          setStatus("这一场散了，你自己的音乐照放");
+        }
         return true;
       } catch (error) {
         setStatus(`没退成：${error.message}`);
@@ -1886,9 +1948,14 @@
     async function cancelListenInvite() {
       try {
         const data = await api("POST", "music/together", { action: "end" });
-        if (data?.playback) musicPlayback = data.playback;
-        paintMusicTogether();
-        setStatus("邀请撤回来了，换一首再邀就是");
+        if (data?.queue) {
+          applyRestoredMusic(data);
+          setStatus("这一场散了，你自己的歌单回来了（先停着，想听再点）");
+        } else {
+          if (data?.playback) musicPlayback = data.playback;
+          paintMusicTogether();
+          setStatus("邀请撤回来了，换一首再邀就是");
+        }
       } catch (error) {
         setStatus(`没撤成：${error.message}`);
       }
@@ -2239,6 +2306,10 @@
       // 没在放歌但有上一首：把它摆到面板上，收起时窄条才也有东西可显示。
       void api("GET", "music/queue")
         .then((data) => {
+          if (data?.repaired) {
+            applyRestoredMusic(data);
+            return;
+          }
           if (data?.queue) applyMusicQueue(data.queue);
           if (musicTrack) return;
           const track = data?.queue?.current || null;
@@ -2389,6 +2460,7 @@
         }
         paintMusicTabs();
         paintMusicTracks();
+        paintAddToSet();
       } catch (error) {
         el.musicTracks.innerHTML = "";
         const tip = document.createElement("p");
@@ -2766,9 +2838,11 @@
       if (first && first.textContent === value) {
         box.dataset.playing = always ? "1" : "";
         box.classList.toggle("is-now-playing", Boolean(always) && box.classList.contains("is-marquee"));
+        if (!box.dataset.marqueeMeasured) armMarquees(box);
         return;
       }
       box.textContent = "";
+      delete box.dataset.marqueeMeasured;
       const next = document.createElement("span");
       next.className = "music-run";
       const seg = document.createElement("span");
@@ -2870,12 +2944,10 @@
     function armMarquees(root) {
       if (!root) return;
       const boxes = [];
-      // 传进来的可能就是这个盒子本身（播放器那两行），querySelectorAll 只找后代，会漏掉它
-      if (typeof root.matches === "function"
-        && root.matches(".music-row-title, .music-stage-title, .music-stage-sub, .chat-music-text, .music-bar-title")) {
-        boxes.push(root);
-      }
-      boxes.push(...root.querySelectorAll(".music-row-title, .music-stage-title, .music-stage-sub, .chat-music-text, .music-bar-title"));
+      const selector = ".music-row-title, .music-stage-title, .music-stage-sub, .chat-music-text, .music-bar-title, .chat-shared-title, .music-together-text";
+      // 传进来的可能就是这个盒子本身，querySelectorAll 只找后代。
+      if (root.matches?.(selector)) boxes.push(root);
+      boxes.push(...root.querySelectorAll(selector));
       for (const box of boxes) {
         const run = box.querySelector(".music-run");
         const first = run?.firstElementChild;
@@ -2886,6 +2958,7 @@
          * 已经接好的动画和类全清掉，切回来自然什么都不剩。
          */
         if (!box.clientWidth) continue;
+        box.dataset.marqueeMeasured = "1";
 
         /*
          * 结论没变就一根手指都不动它（2026-12-03）。
@@ -2899,7 +2972,7 @@
         const fits = !need || need <= box.clientWidth + 2;
         const steady = box.classList.contains("is-marquee")
           && !fits
-          && box.dataset.marqueeDist === String(need)
+          && box.dataset.marqueeDist === String(need + 40)
           && run.children.length > 1
           && run.style.animationName === "music-marquee";
         if (steady) {
@@ -2919,7 +2992,8 @@
         const copy = first.cloneNode(true);
         copy.setAttribute("aria-hidden", "true");
         run.appendChild(copy);
-        const distance = need;
+        // 间隔只用于拼接循环，不计入是否溢出的判断。
+        const distance = need + 40;
         box.dataset.marqueeDist = String(distance);
         run.style.setProperty("--dist", `-${distance}px`);
         // 约 48 像素每秒：再快字就糊了，再慢每帧挪不到一个像素，文字在像素格上跳
@@ -3461,6 +3535,9 @@
         armMarquees(el.musicStageTitle);
         armMarquees(el.musicStageSub);
         armMarquees(el.musicBarTitle);
+        armMarquees(el.chatMusicText);
+        armMarquees(el.chatSharedTitle);
+        armMarquees(el.musicTogetherText);
       }, 180);
     });
 
@@ -7570,6 +7647,13 @@
           && musicPlayback.together.agentId === current && musicPlayback.together.state === "joined");
         if (joinedNow && data?.queue?.current?.id && musicTrack?.id && data.queue.current.id !== musicTrack.id) {
           followExternalTrack(data.queue);
+          paintMusicTogether();
+          return;
+        }
+        // 后端在这条路上把旧版本漏下的 ta 队列修掉了：跟着清空，别让旧歌还摆在屏幕上。
+        if (data?.repaired) {
+          applyRestoredMusic(data);
+          return;
         }
         paintMusicTogether();
       } catch { /* 刷不到就等下一轮 */ }

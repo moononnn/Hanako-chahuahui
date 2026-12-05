@@ -249,6 +249,7 @@ import { createMusicPlayback, DEFAULT_PLAYBACK, playbackLine } from "./lib/music
 import { createPartnerPlaying } from "./lib/partner-playing.js";
 import { createMusicDropby } from "./lib/music-dropby.js";
 import { createMusicQueue } from "./lib/music-queue.js";
+import { createMusicSolo, captureSoloSnapshot, restoreSoloQueue, queueIsSessionQueue } from "./lib/music-solo.js";
 import { createMusicCache } from "./lib/music-cache.js";
 import {
   isBiliTrackId,
@@ -839,6 +840,9 @@ export function apply(ctx) {
   /** 她放歌时 ta 路过搭一句的账（2026-12-04）：该不该开口由 lib/music-dropby.js 定。 */
   const musicDropby = createMusicDropby(ctx.dataDir);
   const musicPlayback = createMusicPlayback(ctx.dataDir);
+  // 队列与「她自己的队列」那本账（2026-12-05）：接受 ta 的邀请会把队列换成 ta 的，散场按账还回。
+  const musicQueue = createMusicQueue(ctx.dataDir);
+  const musicSolo = createMusicSolo(ctx.dataDir);
   /** ta 自己想起来邀她听歌的账（2026-12-04）。跟「放歌时搭一句」是两本账。 */
   const togetherInviteBook = createTogetherInviteBook(ctx.dataDir);
   /*
@@ -857,18 +861,60 @@ export function apply(ctx) {
    */
   try {
     const together = musicPlayback.get()?.together;
-    if (together?.state === "joined") musicPlayback.set({ together: null });
-    else if (together?.state === "invited") {
+    if (together?.state === "joined") {
+      // ta 发起的一场：队列还是 ta 的，先按账还回她自己的（2026-12-05）。
+      if (together.by === "partner") restoreSessionQueueIfNeeded(together);
+      musicPlayback.set({ together: null });
+    } else if (together?.state === "invited") {
       // 只有「真有效」的待回邀请才留：没记下对方或没记下时刻的，不清掉只会一直挂着。
       const usable = Boolean(together.agentId) && Boolean(together.since);
       if (!usable) musicPlayback.set({ together: null });
       else expireStaleTogether();
     }
+    // 旧版本留下的漏队列：不在一场正当的一起听里，就从她的界面清掉（不动歌单）。
+    repairLeakedPartnerQueue();
   } catch { /* 读不到就当没有，不挡开机 */ }
+
+  /**
+   * 认出没主的旧队列（2026-12-05）。
+   *
+   * 老版本接受 ta 的邀请后散场只改状态，队列还是 ta 那份；重载、下次打开面板都一直摆着。
+   * 只在运行路径上认：空来源不动，她自己歌单的不动，正在一场 ta 发起的合听里、
+   * 且就是这一场那份歌单，也不动——那是正当的。清掉只碰队列与播放账，绝不动歌单本身。
+   */
+  function repairLeakedPartnerQueue() {
+    const queue = musicQueue.get();
+    const listId = String(queue?.source?.listId ?? "");
+    if (!listId) return null;
+    const list = musicLists.get(listId);
+    if (!list || !list.agentId) return null;
+    const together = musicPlayback.get()?.together ?? null;
+    if (together?.state === "joined" && together.by === "partner"
+      && String(together.listId ?? "") === listId) return null;
+    const cleared = musicQueue.clear();
+    const playback = musicPlayback.set({
+      listId: "", index: 0, trackId: "", playing: false,
+      progress: 0, durationMs: 0, lyricsLine: "", lyricsAt: 0, steer: null,
+    });
+    diagnostics({ event: "music.queue.repaired.partner", listId, state: together?.state ?? "", by: together?.by ?? "" });
+    return { queue: cleared, playback, repaired: true };
+  }
+
+  /**
+   * 收一场 ta 发起的合听（2026-12-05）。
+   *
+   * 只有队列还是这一场 ta 的那份时才把是她自己的还回去；她中途自己点了歌，
+   * 队列已经换成她的了，那就只改状态，谁也不许动。
+   */
+  function restoreSessionQueueIfNeeded(together) {
+    const live = together && together.state === "joined" && together.by === "partner";
+    return live && queueIsSessionQueue(musicQueue.get(), together)
+      ? restoreSoloQueue({ musicQueue, musicPlayback, solo: musicSolo })
+      : null;
+  }
+
   /** 今天每首放了几遍（2026-12-03）：退场门槛靠这本账说话。 */
   const musicPlays = createMusicPlays(ctx.dataDir);
-  // 队列（现在要放的顺序）与歌单分开存：歌单是仓库，队列是这一轮。
-  const musicQueue = createMusicQueue(ctx.dataDir);
   // 听过的完整版留在盘上，下次点同一首不用再下载一遍。
   const musicCache = createMusicCache(ctx.dataDir);
   // ta 自己那份歌单的生成账（什么时候试过、核对了几首、丢了几首）。
@@ -1392,6 +1438,7 @@ export function apply(ctx) {
           sendInvite: sendTogetherInvite,
           currentPlaying: currentPartnerTrack,
           musicQueue,
+          musicSolo,
           plays: musicPlays,
           judge: { byTitle: judgeByTitle },
           now: () => new Date(),
@@ -1423,6 +1470,8 @@ export function apply(ctx) {
       musicLists,
       currentPlaying: currentPartnerTrack,
       sendInvite: sendTogetherInvite,
+      musicQueue,
+      musicSolo,
     });
   } catch { ctx.logger?.error?.("[chahuahui] 一起听工具注册失败，其余功能继续装载"); }
   // 凭据仅供B站内部请求，公开状态不带凭据，且不进入设置、诊断或模型上下文。
@@ -10721,6 +10770,7 @@ export function apply(ctx) {
             currentPlaying: currentPartnerTrack,
             // 切歌与退场要的东西：队列、今天第几遍的账、判断是不是改编舞曲的那套。
             musicQueue,
+            musicSolo,
             plays: musicPlays,
             judge: { byTitle: judgeByTitle },
             now: () => new Date(),
@@ -13343,7 +13393,16 @@ export function apply(ctx) {
         try { musicPlays.note(nextId, dayKey(new Date())); } catch { /* 记不上就不挡播放 */ }
       };
 
-      app.get("/music/queue", (c) => c.json({ ok: true, queue: musicQueue.get(), playback: musicPlayback.get() }));
+      app.get("/music/queue", (c) => {
+        // 旧版本漏下来的 ta 队列，在面板读队列这条运行路径上顺手修掉（2026-12-05）。
+        const repaired = repairLeakedPartnerQueue();
+        return c.json({
+          ok: true,
+          queue: repaired?.queue ?? musicQueue.get(),
+          playback: repaired?.playback ?? musicPlayback.get(),
+          ...(repaired ? { repaired: true } : {}),
+        });
+      });
 
       app.post("/music/queue/play", async (c) => {
         const body = await c.req.json().catch(() => ({}));
@@ -13598,8 +13657,13 @@ export function apply(ctx) {
         const current = expireStaleTogether();
 
         if (action === "end") {
+          const restored = restoreSessionQueueIfNeeded(current.together);
           const next = musicPlayback.set({ together: null });
-          return c.json({ ok: true, playback: next });
+          return c.json({
+            ok: true,
+            playback: restored?.playback ?? next,
+            ...(restored ? { queue: restored.queue, restored: restored.restored } : {}),
+          });
         }
 
         if (!agentId) return c.json({ ok: false, error: { message: "先说跟谁一起听" } }, 400);
@@ -13615,13 +13679,24 @@ export function apply(ctx) {
          * 幂等：已经散过的再点一下也回成功，不报「没有待回的邀请」。
          */
         if (action === "leave") {
+          // 不是这一场的人（或已经散过）：只回现状，绝不动她的队列。
           if (!current.together || current.together.agentId !== agentId) {
             return c.json({ ok: true, playback: current, idle: true });
           }
+          const session = current.together;
           const next = musicPlayback.set({
-            together: { ...current.together, state: "declined", reply: String(body?.reply ?? "").slice(0, 200) },
+            together: { ...session, state: "declined", reply: String(body?.reply ?? "").slice(0, 200) },
           });
-          return c.json({ ok: true, playback: next });
+          /*
+           * 只有真在一起听过、且队列还是 ta 那一份时才还队列（2026-12-05）。
+           * 还没接下的 invited、她发起的一场、或她中途切回自己的歌——都不动。
+           */
+          const restored = restoreSessionQueueIfNeeded(session);
+          return c.json({
+            ok: true,
+            playback: restored?.playback ?? next,
+            ...(restored ? { queue: restored.queue, restored: restored.restored } : {}),
+          });
         }
 
         if (action === "invite") {
@@ -13709,6 +13784,11 @@ export function apply(ctx) {
           if (!inList) {
             return c.json({ ok: false, error: { message: "当初邀的那首已经找不到了，接不了" } }, 409);
           }
+          /*
+           * 接管前先把她自己的队列和进度拍下来（2026-12-05）：这一步之后队列就换成 ta 那份了，
+           * 散场时要按这张快照原样还回去。空队列不写快照——没有旧东西可还，也不凭空造进度。
+           */
+          captureSoloSnapshot({ musicQueue, musicPlayback, solo: musicSolo });
           const queue = musicQueue.fromList(list, inList.id);
           const next = musicPlayback.set({
             together: { ...together, state: "joined" },

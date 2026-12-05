@@ -78,7 +78,7 @@ test("点歌使用带授权的同源媒体地址，不等整首下载", () => {
   assert.match(play, /music\/prepare/u);
   assert.match(play, /musicIsPreview = source\.full === false/u);
   const paint = panel.slice(panel.indexOf("    function paintMusicBar("), panel.indexOf("    function reportMusicPlayback("));
-  assert.match(paint, /setMarqueeText\(el\.musicBarTitle, musicIsPreview \? `试听 · \$\{trackTitle\}` : trackTitle, \{ always: true \}\)/u);
+  assert.match(paint, /setMarqueeText\(el\.musicBarTitle, shownTrackTitle, \{ always: true \}\)/u);
   assert.match(play, /audio\.src = musicMediaUrl\(source\.playbackId\)/u);
   assert.doesNotMatch(play, /\.blob\(|createObjectURL/u);
 });
@@ -2873,9 +2873,13 @@ test("一行装不下的长标题：鼠标停上去才滚，正在放的那条�
   // 动画时长用内联、播放状态交给 CSS：一个 animation 简写会把 paused 又拉回 running
   assert.match(panel, /run\.style\.animationName = "music-marquee"/);
   assert.doesNotMatch(panel, /run\.style\.animation = `music-marquee/, "别用简写，会冲掉暂停状态");
-  assert.match(panelCss, /\.music-run \{ display: inline-flex; animation-play-state: paused; \}/);
-  assert.match(panelCss, /\.music-row:hover \.is-marquee \.music-run[\s\S]{0,220}animation-play-state: running/, "鼠标停那一条才走");
-  assert.match(panelCss, /\.music-stage-sub\.is-now-playing \.music-run,[\s\S]{0,80}animation-play-state: running; \}/, "正在放的那首一直滚");
+  assert.match(panelCss, /\.music-run \{ display: inline-flex; column-gap: 40px; animation-play-state: paused; \}/);
+  for (const cls of ["chat-shared-title", "music-together-text", "music-bar-title"]) {
+    const rule = panelCss.match(/\.music-row:hover \.is-marquee \.music-run,[\s\S]*?animation-play-state: running;/u)?.[0] ?? "";
+    assert.ok(rule.includes(`.${cls}.is-now-playing .music-run`), `${cls} 必须真的自动滚动`);
+  }
+  assert.match(panelCss, /\.music-row:hover \.is-marquee \.music-run,[^{]+\{ animation-play-state: running/u, "鼠标停那一条才走");
+  assert.match(panelCss, /\.music-stage-sub\.is-now-playing \.music-run,[^{]+\{ animation-play-state: running;/u, "正在放的那首一直滚");
   assert.match(panelCss, /@keyframes music-marquee/);
   // 同一句话不重建节点，否则播放条每几秒重画一次就把滚动拉回开头
   assert.match(panel, /if \(first && first\.textContent === value\) \{/);
