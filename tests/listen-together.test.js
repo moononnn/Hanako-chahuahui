@@ -36,7 +36,7 @@ function makeTool(playback, extra = {}) {
 }
 
 function invite(playback, agentId = "hana") {
-  return playback.set({ together: { agentId, state: "invited", since: new Date().toISOString(), reply: "" } });
+  return playback.set({ together: { agentId, state: "invited", since: new Date().toISOString(), reply: "", by: "user", trackId: "167850" } });
 }
 
 test("她发了邀请，ta 答应后状态变 joined，并留一句回话", async () => {
@@ -148,22 +148,28 @@ const taTracks = [
   { id: "901", title: "第二首", artists: "某人" },
 ];
 
-test("ta 没有自己的歌单就不该邀：邀过去她点开也没东西放", async () => {
+/** 模拟官方 partnerPlayingFor + 所属歌单（2026-12-04）。 */
+function currentPlaying(track = taTracks[0], listId = "lst_ta", listName = "夜里开车的") {
+  return () => ({ track, listId, listName });
+}
+
+test("没在放歌就不该邀：如实说邀不了，也不落状态", async () => {
   const playback = createMusicPlayback(tempDir());
-  const tool = makeTool(playback, { musicLists: { of: () => [] } });
+  const tool = makeTool(playback, { currentPlaying: () => null });
 
   const result = await tool.call({ action: "invite" }, { agentId: "hana" });
 
   assert.equal(result.ok, false);
-  assert.match(result.error, /歌单/u);
+  assert.match(result.error, /没在放歌/u);
   assert.equal(playback.get().together, null);
 });
 
-test("ta 邀她：记下是谁发起的、听哪份歌单、从哪首开始，并发出一条消息", async () => {
+test("ta 邀她：邀的是此刻在放的那首，并发出一条消息", async () => {
   const playback = createMusicPlayback(tempDir());
   const sent = [];
   const tool = makeTool(playback, {
     musicLists: fakeLists("hana", taTracks),
+    currentPlaying: currentPlaying(taTracks[1]),
     sendInvite: async (payload) => { sent.push(payload); return true; },
   });
 
@@ -172,33 +178,49 @@ test("ta 邀她：记下是谁发起的、听哪份歌单、从哪首开始，�
   assert.equal(result.ok, true);
   assert.equal(result.delivered, true);
   assert.equal(sent.length, 1);
-  assert.equal(sent[0].track.id, "900", "不指定就取歌单第一首");
+  assert.equal(sent[0].track.id, "901", "邀的是此刻在放的那首，不是歌单第一首");
   assert.equal(sent[0].note, "这首你听听");
+  assert.ok(sent[0].inviteId, "邀请要带稳定身份");
 
   const together = playback.get().together;
   assert.equal(together.by, "partner");
   assert.equal(together.state, "invited");
   assert.equal(together.listId, "lst_ta");
-  assert.equal(together.trackId, "900");
+  assert.equal(together.trackId, "901");
+  assert.equal(together.inviteId, sent[0].inviteId, "state 与消息用同一个身份");
 });
 
-test("ta 可以指定自己歌单里的某一首", async () => {
+test("invite 不挑歌：给了 trackId 也仍邀此刻在放的那首", async () => {
   const playback = createMusicPlayback(tempDir());
   const tool = makeTool(playback, {
     musicLists: fakeLists("hana", taTracks),
+    currentPlaying: currentPlaying(taTracks[1]),
     sendInvite: async () => true,
   });
 
-  const result = await tool.call({ action: "invite", trackId: "901" }, { agentId: "hana" });
+  const result = await tool.call({ action: "invite", trackId: "900" }, { agentId: "hana" });
 
   assert.equal(result.ok, true);
   assert.equal(playback.get().together.trackId, "901");
+});
+
+test("已经和别人在一起听时，不悄悄顶掉别人那一局", async () => {
+  const playback = createMusicPlayback(tempDir());
+  playback.set({ together: { agentId: "xuenai", state: "invited", since: new Date().toISOString(), reply: "", by: "partner", listId: "lst_x", trackId: "1" } });
+  const tool = makeTool(playback, { currentPlaying: currentPlaying() });
+
+  const result = await tool.call({ action: "invite" }, { agentId: "hana" });
+
+  assert.equal(result.ok, false);
+  assert.match(result.error, /别人/u);
+  assert.equal(playback.get().together.agentId, "xuenai", "别人那一局不能被改掉");
 });
 
 test("ta 不能自己答自己发的那场邀请，回话的是她", async () => {
   const playback = createMusicPlayback(tempDir());
   const tool = makeTool(playback, {
     musicLists: fakeLists("hana", taTracks),
+    currentPlaying: currentPlaying(),
     sendInvite: async () => true,
   });
   await tool.call({ action: "invite" }, { agentId: "hana" });
@@ -215,6 +237,7 @@ test("同一场邀请不能反复发", async () => {
   let count = 0;
   const tool = makeTool(playback, {
     musicLists: fakeLists("hana", taTracks),
+    currentPlaying: currentPlaying(),
     sendInvite: async () => { count += 1; return true; },
   });
   await tool.call({ action: "invite" }, { agentId: "hana" });
@@ -229,6 +252,7 @@ test("发消息失败也要留下状态：ta 知道自己邀过，不会当成�
   const playback = createMusicPlayback(tempDir());
   const tool = makeTool(playback, {
     musicLists: fakeLists("hana", taTracks),
+    currentPlaying: currentPlaying(),
     sendInvite: async () => { throw new Error("写不进去"); },
   });
 
@@ -303,25 +327,50 @@ test("没有邀请时胡说也不会改状态，只如实说没有", async () =>
   assert.equal(playback.get().together, null);
 });
 
-test("聊天里邀她：发进聊天，没发进去也要如实说", async () => {
+test("聊天里邀她：邀此刻在放的那首，发进聊天，没发进去也要如实说", async () => {
   const playback = createMusicPlayback(tempDir());
   const lists = fakeLists("hana", taTracks);
 
   const ok = await createTogetherChatTool({
-    playback, agentId: "hana", musicLists: lists, sendInvite: async () => true,
+    playback, agentId: "hana", musicLists: lists, currentPlaying: currentPlaying(taTracks[1]), sendInvite: async () => true,
   })({ arguments: { action: "invite" } });
 
   assert.equal(ok.isError, false);
   assert.match(ok.text, /邀出去了/u);
+  assert.equal(playback.get().together.trackId, "901");
 
   const next = createMusicPlayback(tempDir());
   const failed = await createTogetherChatTool({
-    playback: next, agentId: "hana", musicLists: lists, sendInvite: async () => false,
+    playback: next, agentId: "hana", musicLists: lists, currentPlaying: currentPlaying(), sendInvite: async () => false,
   })({ arguments: { action: "invite" } });
 
   assert.equal(failed.isError, false);
   assert.match(failed.text, /没发进聊天/u, "没送到就不能让它当成已经邀到了");
   assert.equal(next.get().together.state, "invited");
+});
+
+test("过期邀请不接受，也不许复活", async () => {
+  const playback = createMusicPlayback(tempDir());
+  herInvite(playback);
+  playback.set({ together: { ...playback.get().together, since: new Date(Date.now() - 13 * 60 * 60 * 1000).toISOString() } });
+
+  const result = await chatTool(playback)({ arguments: { action: "accept" } });
+
+  assert.equal(result.isError, true);
+  assert.match(result.text, /过去了/u);
+  assert.notEqual(playback.get().together.state, "joined");
+});
+
+test("当初邀的那首找不到了：接不了，不落 joined", async () => {
+  const playback = createMusicPlayback(tempDir());
+  herInvite(playback);
+  playback.set({ together: { ...playback.get().together, listId: "lst_gone" } });
+
+  const result = await chatTool(playback, { musicLists: { get: () => null } })({ arguments: { action: "accept" } });
+
+  assert.equal(result.isError, true);
+  assert.match(result.text, /找不到/u);
+  assert.equal(playback.get().together.state, "invited");
 });
 
 test("聊天内这件的名字和参数跟宿主那份对得上，别各叫各的", () => {
@@ -340,6 +389,10 @@ test("聊天内这件的描述把允许的动作列全，也分得清真邀你�
   // 主动邀你 vs 聊歌词：前者该用，后者别掏工具。
   assert.match(description, /你邀我/u);
   assert.match(description, /只聊歌词时不用/u);
+  // invite 邀的是此刻在放的那首；trackId 只给 pick。
+  assert.match(description, /此刻正在放的那首/u);
+  assert.match(TOGETHER_TOOL.parameters.properties.trackId.description, /只给 pick/u);
+  assert.doesNotMatch(TOGETHER_TOOL.parameters.properties.trackId.description, /invite 时用/u);
 });
 
 /* ── 它自己切歌（2026-12-03）──────────────────────────────

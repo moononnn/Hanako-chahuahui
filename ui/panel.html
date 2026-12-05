@@ -126,7 +126,6 @@
           <button class="music-together-ghost" id="music-decline" type="button" hidden>算了</button>
           <button class="music-together-main" id="music-invite" type="button" hidden>邀请 ta 一起听</button>
         </div>
-        <div class="music-together-picker" id="music-together-picker" hidden></div>
         <div class="music-stage-player">
           <div class="music-stage-cover" id="music-stage-cover">
             <img id="music-stage-cover-img" alt="" hidden>
@@ -463,7 +462,6 @@
       musicDrawerClose: document.getElementById("music-drawer-close"),
       musicInvite: document.getElementById("music-invite"),
       musicDecline: document.getElementById("music-decline"),
-      musicTogetherPicker: document.getElementById("music-together-picker"),
       musicTogetherBar: document.getElementById("music-together-bar"),
       musicTogetherText: document.getElementById("music-together-text"),
       musicStageEyebrow: document.getElementById("music-stage-eyebrow"),
@@ -1423,14 +1421,14 @@
     }
 
     /** 向后端报一句「听到哪了」。伙伴知道她在听什么全靠这条。 */
-    function reportMusicPlayback(force = false) {
+    function reportMusicPlayback(force = false, { followStale = true } = {}) {
       if (!musicTrack) return;
       const now = Date.now();
       if (!force && now - musicReportAt < MUSIC_REPORT_MS) return;
       musicReportAt = now;
       const audio = el.musicAudio;
       const seconds = Number(audio.currentTime) || 0;
-      void api("POST", "music/playback", {
+      return api("POST", "music/playback", {
         trackId: musicTrack.id,
         playing: !audio.paused,
         progress: Math.round(seconds * 10) / 10,
@@ -1444,7 +1442,7 @@
         paintMusicTogether();
         // ta 那边把歌切走了（2026-12-03）：这份上报是旧那首，没被采信，
         // 队列跟着回来，直接换成当前这首，不要跟它抢方向盘。
-        if (data?.stale && data?.queue) followExternalTrack(data.queue);
+        if (data?.stale && data?.queue && followStale) followExternalTrack(data.queue);
       }).catch(() => {});
     }
 
@@ -1759,37 +1757,41 @@
       const together = musicPlayback?.together;
       const mine = current && together && together.agentId === current ? together : null;
       if (mine?.state === "joined") return leaveListenTogether();
-      if (mine?.by === "partner" && mine?.state === "invited") return acceptTogetherInvite();
-      // 发邀请前先选听哪张（2026-12-03）：她有不止一张歌单时，这就是唯一能选的地方。
-      return pickTogetherList();
+      if (mine?.by === "partner" && mine?.state === "invited") {
+        return acceptTogetherInvite({ expectInviteId: togetherInviteIdOf(mine), expectTrackId: mine.trackId });
+      }
+      // 直接邀「此刻在放的那首」（2026-12-04）：不挑歌单、不挑歌。
+      return inviteToListenTogether();
+    }
+
+    /** 这一场的稳定身份：新数据用 inviteId，旧数据退回 since。 */
+    function togetherInviteIdOf(together) {
+      return String(together?.inviteId ?? together?.since ?? "");
     }
 
     /**
-     * 接下 ta 的邀请：队列换成 ta 那份歌单，从 ta 挑的那首开始放。
+     * 接下 ta 的邀请（2026-12-04）。
      *
-     * 队列是后端换的（谁发起听谁的），这边只负责把换好的队列画出来、开出声音。
+     * 不在本地拿缓存状态先把门：缓存可能是旧的，真正算数的是服务器那一份。
+     * 把手上的 inviteId（旧数据退回 since）一起发过去，服务器核对是不是同一场；
+     * 对不上就是旧卡，直接说过去了，不拿它去接新的一场。
      */
-    async function acceptTogetherInvite({ expectTrackId = "" } = {}) {
+    async function acceptTogetherInvite({ expectInviteId = "", expectTrackId = "" } = {}) {
       if (!current) return false;
-      const together = musicPlayback?.together;
-      const mine = together && together.agentId === current ? together : null;
-      if (!mine || mine.state !== "invited" || mine.by !== "partner") {
-        setStatus("这条邀请已经过去了");
-        return false;
-      }
-      if (expectTrackId && mine.trackId && mine.trackId !== expectTrackId) {
-        setStatus("ta 邀的已经不是这首了，去听歌面板看看");
-        return false;
-      }
       try {
-        const data = await api("POST", "music/together", { action: "accept", agentId: current });
+        const data = await api("POST", "music/together", {
+          action: "accept",
+          agentId: current,
+          expectInviteId,
+          expectTrackId,
+        });
         if (data?.playback) musicPlayback = data.playback;
         if (data?.queue) applyMusicQueue(data.queue);
         paintMusicTogether();
         paintMusicTracks();
-        const track = data?.queue?.current ?? null;
+        const track = data?.queue?.current ?? data?.track ?? null;
         if (track) {
-          await startTrack(track);
+          if (!data.already) await startTrack(track);
           setStatus(`和 ta 一起听《${track.title}》`);
         } else {
           setStatus("答应了，不过那份歌单里没有能放的歌");
@@ -1840,7 +1842,11 @@
     async function declineListenTogether() {
       if (!current) return;
       try {
-        const data = await api("POST", "music/together", { action: "decline", agentId: current });
+        const together = musicPlayback?.together;
+        const data = await api("POST", "music/together", {
+          action: "decline", agentId: current,
+          expectInviteId: togetherInviteIdOf(together), expectTrackId: together?.trackId,
+        });
         if (data?.playback) musicPlayback = data.playback;
         paintMusicTogether();
         setStatus("跟 ta 说了这次先不听了");
@@ -1849,66 +1855,23 @@
       }
     }
 
-    /**
-     * 点邀请：先选听哪张歌单（2026-12-03）。
-     *
-     * 以前只能邀「现在放的那首」，想让她听另一张就没辙。
-     * 现在点下去先长出她那几张歌单，点哪张就邀哪张——
-     * 选到不是当前在放的那张，她这边也跟着换过去，不然两边听的不是同一张。
-     */
-    function pickTogetherList() {
+    /** 直接邀「此刻在放的那首」（2026-12-04）：不挑歌单、不挑歌，队列也不动。 */
+    async function inviteToListenTogether() {
       if (!current) return;
-      const box = el.musicTogetherPicker;
-      if (!box) return;
-      if (!box.hidden) { box.hidden = true; return; }
-      const mine = musicLists.filter((one) => !one.agentId);
-      if (!mine.length) { setStatus("还没建歌单，先建一张再邀"); return; }
-      box.innerHTML = "";
-      /*
-       * 头一行先说清这是在干什么（2026-12-04）。
-       * 她点完邀请，下面直接冒出一排歌单胶囊，没有任何一句话：不知道要不要选、选了会怎样。
-       */
-      const tip = document.createElement("p");
-      tip.className = "music-together-picker-tip";
-      tip.textContent = "挑一张歌单，邀 ta 一起听";
-      box.appendChild(tip);
-      for (const list of mine) {
-        const button = document.createElement("button");
-        button.type = "button";
-        button.className = "music-pick-list";
-        button.textContent = list.tracks?.length ? `${list.name}（${list.tracks.length}）` : list.name;
-        button.onclick = () => {
-          box.hidden = true;
-          void inviteToListenTogether(list.id);
-        };
-        box.appendChild(button);
-      }
-      box.hidden = false;
-    }
-
-    /** 真正发出邀请。listId 给了就先切到那张歌单。 */
-    async function inviteToListenTogether(listId = "") {
-      if (!current) return;
-      const goingToList = Boolean(listId && listId !== musicQueue.source.listId);
-      if (!musicTrack && !listId) { setStatus("先放一首歌，再邀 ta"); return; }
+      if (!musicTrack || el.musicAudio.paused) { setStatus("先放一首歌，再邀 ta"); return; }
+      const track = musicTrack;
+      const agentId = current;
       try {
-        const data = await api("POST", "music/together", {
-          action: "invite",
-          agentId: current,
-          listId: listId || "",
-          shuffle: musicMode === "shuffle",
-        });
+        // 先把本地在放的那首报上去，服务器再以队列/歌单核对（避免刚切歌的竞态）。
+        // 这一步不跟着旧队列回头：刚切的歌还没落队列时，旧队列是过期的，不能拿它把歌顶回去。
+        await reportMusicPlayback(true, { followStale: false });
+        if (current !== agentId || musicTrack?.id !== track.id || el.musicAudio.paused) return;
+        const data = await api("POST", "music/together", { action: "invite", agentId, trackId: track.id });
         if (data?.playback) musicPlayback = data.playback;
-        if (data?.queue) {
-          applyMusicQueue(data.queue);
-          // 选了另一张歌单：这边也真的放那张，不然她以为在听这张。
-          if (goingToList && data.queue.current) void startTrack(data.queue.current);
-        }
         paintMusicTogether();
         // 邀请现在会落进消息流（2026-12-03）：重新拉一遍，让那张卡当场出现在聊天里。
-        // 以前只闪一句三秒的话，翻回聊天根本找不到这件事。
         await reloadCurrentThread();
-        const which = data?.queue?.source?.name || musicTrack?.title || "这首";
+        const which = data?.queue?.current?.title || musicTrack.title || "这首";
         setStatus(`邀 ta 听《${which}》，等 ta 回一句`);
       } catch (error) {
         setStatus(`没邀上：${error.message}`);
@@ -6603,11 +6566,10 @@
           /*
            * 她发起的邀请（2026-12-03）：不套那套像素气泡，改成系统条。
            * 气泡是说话用的壳，邀请是系统事件；QQ 那边也是居中一条小字，不是对方发的话。
-           * 文字还是走 m.text，不另拼，卡片接着挂在它下面。
+           * 文字由结构化的 by/track/list 重新生成（2026-12-04），卡片接着挂在它下面。
            */
-          if (m.kind === "music-invite" && m.musicInvite?.by === "user") {
-            regular.bubble.classList.add("is-invite-note");
-            row.classList.add("invite-row");
+          if (m.kind === "music-invite") {
+            applyMusicInviteSystemStyle(row, m);
             renderMusicInviteCard(row, m);
           }
         }
@@ -6686,25 +6648,64 @@
           && (m.role !== "assistant" || isLatestAssistantMessage(m))) bindMessageActions(lastRow, m);
         if (lastRow) renderMessageFeed(lastRow.querySelector(".msg-col"), m);
         // ta 邀你听歌：气泡下面挂一张卡，能直接接下这一场（2026-12-02）。
-        if (lastRow && m.kind === "music-invite" && m.musicInvite?.by !== "user") renderMusicInviteCard(lastRow, m);
+        if (lastRow && m.kind === "music-invite") {
+          applyMusicInviteSystemStyle(lastRow, m);
+          renderMusicInviteCard(lastRow, m);
+        }
       }
       markMessageSoundVisible(m);
       return true;
     }
 
     /**
-     * ta 邀你听歌的那张卡。
-     *
-     * 邀请走消息流，所以她很可能过很久才翻到它。一条旧邀请不该看起来还能点，
-     * 所以这里不在渲染时定死——点了才去问后端「还是这一场吗」，不是就直说过去了。
+     * 邀请系统条的那行字（2026-12-04）：两个方向都从结构化的 by/track/list 生成。
+     * 旧消息里存的旧 note 不作系统文案用；speaker 归属照方向写清。
      */
+    function musicInviteNoteText(m) {
+      const invite = m?.musicInvite ?? {};
+      const track = invite.track ?? {};
+      const title = String(track.title ?? "").trim();
+      if (!title) return "";
+      const listName = String(invite.listName ?? "").trim();
+      if (invite.by === "user") {
+        return listName ? `邀请一起听《${title}》· 我的歌单《${listName}》` : `邀请一起听《${title}》`;
+      }
+      const who = String((partners.find((one) => one.id === current) || {}).name ?? "").trim() || "ta";
+      return listName ? `${who}邀你一起听《${title}》· ta 的歌单《${listName}》` : `${who}邀你一起听《${title}》`;
+    }
+
+    /** 邀请走系统条：两个方向共用同一套样式（2026-12-04）。 */
+    function applyMusicInviteSystemStyle(row, m) {
+      if (!row) return;
+      const bubble = row.querySelector(".bubble");
+      if (!bubble) return;
+      bubble.classList.add("is-invite-note");
+      row.classList.add("invite-row");
+      const note = musicInviteNoteText(m);
+      if (note) {
+        bubble.replaceChildren();
+        fillBubbleText(bubble, note);
+      }
+    }
+
+    /** 这张卡在当下还能不能点（2026-12-04）：状态未知不先拦，已知不匹配才置灰。 */
+    function musicInviteActionLabel(inviteId) {
+      const together = musicPlayback?.together;
+      const mine = current && together && together.agentId === current ? together : null;
+      if (!mine || mine.by !== "partner") return "来听";
+      // 缓存里可能是前一场。只有确认是同一场，才用缓存禁用按钮。
+      const same = Boolean(inviteId && inviteId === togetherInviteIdOf(mine));
+      if (same && mine.state === "joined") return "正在听";
+      if (same && mine.state !== "invited") return "已经过去了";
+      return "来听";
+    }
+
     /**
      * 一起听的邀请卡。
      *
-     * 两边都用这一张（2026-12-03）：
+     * 两边都用这一张（2026-12-03，2026-12-04 改成两边都走系统条）：
      * · ta 邀她（by=partner）：右侧一个「来听」按钮，点了才去问后端还是不是这一场；
      * · 她邀 ta（by=user）：没有按钮，只摆一行状态——等 ta 回话 / ta 来了 / ta 没来。
-     *   以前她那边只闪一句三秒就消失的提示，翻回聊天什么都找不到。
      */
     function renderMusicInviteCard(row, m) {
       const col = row?.querySelector(".msg-col");
@@ -6739,6 +6740,14 @@
       sub.className = "music-invite-sub";
       sub.textContent = [track.artists, listName ? `《${listName}》` : ""].filter(Boolean).join(" · ") || (byUser ? "我的歌单" : "ta 的歌单");
       meta.append(title, sub);
+      // ta 当时说的那句留在这里（2026-12-04）：不是系统文案，也不另冒一个气泡。
+      const note = String(m.musicInvite.note ?? "").trim();
+      if (note) {
+        const noteEl = document.createElement("div");
+        noteEl.className = "music-invite-note";
+        noteEl.textContent = note;
+        meta.append(noteEl);
+      }
 
       card.append(cover, meta);
 
@@ -6752,12 +6761,24 @@
         const go = document.createElement("button");
         go.type = "button";
         go.className = "music-invite-go";
-        go.textContent = "来听";
+        /*
+         * 只有「此刻真的还挂着这一场」才有可点的动作（2026-12-04）。
+         * 状态未知（还没拉到）不先拦，交给服务器判；状态已知且不匹配才置灰。
+         */
+        const expectedId = togetherInviteIdOf(m.musicInvite);
+        const label = musicInviteActionLabel(expectedId);
+        go.textContent = label;
+        go.disabled = label !== "来听";
+        go.dataset.inviteId = expectedId;
+        go.dataset.inviteTrackId = track.id;
         go.addEventListener("click", () => {
+          go.dataset.invitePending = "true";
           go.disabled = true;
-          void acceptTogetherInvite({ expectTrackId: track.id }).then((ok) => {
-            go.disabled = false;
-            if (ok) go.textContent = "正在听";
+          go.textContent = "正在加入…";
+          void acceptTogetherInvite({ expectInviteId: expectedId, expectTrackId: track.id }).then((ok) => {
+            delete go.dataset.invitePending;
+            go.textContent = ok ? "正在听" : musicInviteActionLabel(expectedId);
+            go.disabled = go.textContent !== "来听";
           });
         });
         card.append(go);
@@ -6799,6 +6820,12 @@
       for (const node of el.stream.querySelectorAll(".music-invite-state[data-invite-track-id]")) {
         const trackId = node.dataset.inviteTrackId;
         node.textContent = togetherInviteStateText({ musicInvite: { by: "user", track: { id: trackId } } });
+      }
+      for (const node of el.stream.querySelectorAll(".music-invite-go[data-invite-id]")) {
+        if (node.dataset.invitePending) continue;
+        const label = musicInviteActionLabel(node.dataset.inviteId);
+        node.textContent = label;
+        node.disabled = label !== "来听";
       }
     }
 

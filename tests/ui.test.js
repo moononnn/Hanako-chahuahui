@@ -2710,23 +2710,26 @@ test("一起听两头都能开：谁发起听谁的，谁都能退（2026-12-02�
   // 前端：主按钮按状态分三路（退 / 接 / 发邀请），拒的那一下有独立按钮。
   assert.match(panel, /async function onMusicInviteClick\(\)/);
   assert.match(panel, /if \(mine\?\.state === "joined"\) return leaveListenTogether\(\)/, "在一起听时主按钮是退出");
-  assert.match(panel, /if \(mine\?\.by === "partner" && mine\?\.state === "invited"\) return acceptTogetherInvite\(\)/, "ta 邀的要能接下");
+  assert.match(panel, /if \(mine\?\.by === "partner" && mine\?\.state === "invited"\) \{/, "ta 邀的要能接下");
+  assert.match(panel, /acceptTogetherInvite\(\{ expectInviteId: togetherInviteIdOf\(mine\), expectTrackId: mine\.trackId \}\)/);
   assert.match(panel, /action: "leave"/, "退出不走 decline 那一条，得让后端知道是「不听了」");
   assert.match(panel, /el\.musicDecline\?\.addEventListener\("click"/, "「算了」得接上");
 
   // 接下邀请之后队列要换成 ta 那份，并真的开声
-  assert.match(panel, /async function acceptTogetherInvite\(\{ expectTrackId = "" \} = \{\}\)/);
+  assert.match(panel, /async function acceptTogetherInvite\(\{ expectInviteId = "", expectTrackId = "" \} = \{\}\)/);
   assert.match(panel, /if \(data\?\.queue\) applyMusicQueue\(data\.queue\)/);
   assert.match(panel, /await startTrack\(track\)/);
 
   // 邀请走消息流，所以聊天里得有那张能点的卡
-  assert.match(panel, /if \(lastRow && m\.kind === "music-invite" && m\.musicInvite\?\.by !== "user"\) renderMusicInviteCard\(lastRow, m\)/);
-  assert.match(panel, /void acceptTogetherInvite\(\{ expectTrackId: track\.id \}\)/);
+  assert.match(panel, /if \(lastRow && m\.kind === "music-invite"\) \{/);
+  assert.match(panel, /applyMusicInviteSystemStyle\(lastRow, m\)/);
+  assert.match(panel, /renderMusicInviteCard\(lastRow, m\)/);
+  assert.match(panel, /void acceptTogetherInvite\(\{ expectInviteId: expectedId, expectTrackId: track\.id \}\)/);
   assert.match(panelCss, /\.music-invite-card \{/);
   assert.match(panelCss, /\.music-invite-go \{/);
 
   // 后端：记住是谁发起的、听哪份歌单；接受时拿它建队列
-  assert.match(app, /const queue = list \? musicQueue\.fromList\(list, current\.together\.trackId\) : null/);
+  assert.match(app, /const queue = musicQueue\.fromList\(list, inList\.id\)/, "接受时精确找回冻结的那首");
   assert.match(app, /by: "user"/);
   assert.match(togetherCore, /by: "partner"/, "工具发起的那一场要标出是谁开的");
   assert.match(app, /kind: "music-invite"/, "邀请要落进消息流，不能只在面板上亮牌");
@@ -2764,22 +2767,19 @@ test("一起听：入口单独立一条，散场不分谁发起（2026-12-04）"
   assert.ok(start > 0, "得找到 /music/together 那条路由");
   const route = app.slice(start, start + 9000);
   const leaveAt = route.indexOf('if (action === "leave")');
-  const byGuardAt = route.indexOf('if (current.together.by !== "partner")');
+  const byGuardAt = route.indexOf('if (together.by !== "partner")');
   assert.ok(leaveAt > 0, "leave 得单独一条路");
   assert.ok(byGuardAt > 0, "发起人守卫还在（accept/decline 用）");
   assert.ok(leaveAt < byGuardAt, "leave 不能被「等她回话」挡在后面");
   assert.match(route.slice(leaveAt, leaveAt + 700), /idle: true/, "已散过的再点一下也得回成功，不能报错把她堵住");
 
   /*
-   * 第三件（同日她追加的）：挑歌单那一块本身没说清要选、选完也不消失、
-   * 邀请消息里也看不出是哪张单。
+   * 第三件（2026-12-04 改）：不再弹歌单选择，直接邀此刻在放的那首；
+   * 邀请消息里要写清是哪张单。
    */
-  assert.match(panel, /music-together-picker-tip/, "弹出来得有一句提示，说清是要挑一张");
-  assert.match(panel, /挑一张歌单，邀 ta 一起听/);
-  // 同特异度的 display 会把 [hidden] 盖掉，以前它从来没真收过
-  assert.match(panelCss, /\.music-together-picker\[hidden\] \{ display: none; \}/, "选完得真的收起来");
+  assert.doesNotMatch(panel, /function pickTogetherList\(\)/, "不挑歌单");
   assert.match(app, /我的歌单《\$\{fromList\}》/, "她发起的邀请得写上是哪张歌单");
-  assert.match(app, /从《\$\{from\}》里挑的/, "ta 邀她时默认句也得带单名");
+  assert.match(app, /ta 的《\$\{fromList\}》/, "ta 邀她时默认句也得带单名");
 
   /*
    * 开机收场（同日第三次）：重载后上一场还挂着，她得先点「不听了」才邀得了下一次。
@@ -3099,7 +3099,8 @@ test("点搜索直接进列表大屏，换音源自动重搜（2026-12-03）", (
 
 test("我邀 ta 听歌：落进消息流，不许只闪一句（2026-12-03）", () => {
   // 她的原话：应该在消息框里做一个邀请，而不是现在这种一下悬浮气泡，一会就消失了。
-  assert.match(app, /kind: "music-invite",[\s\S]{0,200}by: "user"/, "她发起的邀请也要落消息");
+  assert.match(app, /kind: "music-invite"/, "她发起的邀请也要落消息");
+  assert.match(app, /appendMusicInvite\(agentId, \{ by: "user"/, "两个方向共用同一个落法");
   assert.match(app, /diagnostics\(\{ event: "music\.together\.invite\.user"/);
   // 卡片要分两种：ta 邀她有按钮，她邀 ta 只摆状态
   assert.match(panel, /const byUser = m\.musicInvite\.by === "user";/);
@@ -3115,17 +3116,18 @@ test("我邀 ta 听歌：落进消息流，不许只闪一句（2026-12-03）", 
 
 test("我发起的邀请走系统样式，不套像素气泡（2026-12-03）", () => {
   // 她的原话：像这种的是不是应该改成系统专用的气泡样式？QQ 那边也是居中一条小字。
-  assert.match(panel, /if \(m\.kind === "music-invite" && m\.musicInvite\?\.by === "user"\) \{/);
-  assert.match(panel, /regular\.bubble\.classList\.add\("is-invite-note"\)/);
+  assert.match(panel, /if \(m\.kind === "music-invite"\) \{/);
+  assert.match(panel, /applyMusicInviteSystemStyle\(row, m\)/);
+  assert.match(panel, /function applyMusicInviteSystemStyle\(row, m\)/);
   assert.match(panel, /row\.classList\.add\("invite-row"\)/);
-  assert.match(panelCss, /\.row\.me\.invite-row \{ justify-content: center; \}/, "整行居中，不靠右");
+  assert.match(panelCss, /\.row\.me\.invite-row,[\s\S]{0,40}\.row\.ta\.invite-row \{ justify-content: center; \}/, "整行居中，不靠右");
   assert.match(panelCss, /\.bubble\.is-invite-note,[\s\S]{0,120}font-family: inherit !important/, "系统提示不许用点阵字说话");
   assert.match(panelCss, /background: var\(--paper-deep, #f2ece1\) !important/, "浅底、不要气泡壳");
 });
 
 test("邀请卡的两个毛病：心穿模、没封面一个白框（2026-12-03）", () => {
   // 系统条不该带像素心：它是事件不是说话，而且那颗心会被下面的卡片压住一半。
-  assert.match(panelCss, /\[data-me-skin\] \.row\.me \.bubble\.is-invite-note::after \{ display: none !important/);
+  assert.match(panelCss, /\[data-me-skin\] \.row\.me \.bubble\.is-invite-note::after,[\s\S]{0,80}\{ display: none !important/, "系统条不配像素心");
   // 没封面摆音符，不要留空白框
   assert.match(panel, /cover\.classList\.add\("is-empty"\)/);
   assert.match(panelCss, /\.music-invite-cover\.is-empty \{ display: grid/);
@@ -3290,13 +3292,14 @@ test("随机播放洗一轮：切到随机就重排，放完再洗", () => {
   assert.match(queueSrc, /reshuffled: true/, "一轮走完得重洗，不然随机只是个固定顺序在转");
 });
 
-test("邀 ta 听歌时能挑歌单：卡片上写得清是哪张", () => {
-  assert.match(panel, /function pickTogetherList\(\)/);
-  assert.match(panel, /listId: listId \|\| "",[\s\S]{0,80}shuffle: musicMode === "shuffle"/);
-  assert.match(panel, /musicTogetherPicker/);
-  // 后端：选了别的歌单就真把队列换过去，并把队列一并回给她
-  assert.match(app, /const wantedList = String\(body\?\.listId \?\? ""\)\.trim\(\)/);
-  assert.match(app, /return c\.json\(\{ ok: true, playback: next, queue, switched: Boolean\(picked\) \}\)/);
+test("邀 ta 听歌：直接邀此刻在放的那首，不挑歌单（2026-12-04）", () => {
+  assert.doesNotMatch(panel, /function pickTogetherList\(\)/, "不再弹歌单选择");
+  assert.match(panel, /return inviteToListenTogether\(\);/);
+  assert.match(panel, /action: "invite", agentId, trackId: track\.id/, "只发当前曲 ID，曲目详情由后端确认");
+  assert.match(panel, /await reportMusicPlayback\(true, \{ followStale: false \}\)/, "先强制上报，避开刚切歌的竞态");
+  assert.match(app, /!listening\.playing \|\| !track \|\| listening\.trackId !== String\(track\.id\)/);
+  assert.match(app, /queue: musicQueue\.get\(\)/);
+  assert.doesNotMatch(app, /switched: Boolean\(picked\)/);
 });
 
 test("自己发出的邀请能撤回：不许一直卡在「邀请已发出」（2026-12-03）", () => {

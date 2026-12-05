@@ -69,44 +69,26 @@ test("什么时候该放行：隔够了、今天还没邀、她也没在放歌",
   assert.equal(decideTogetherInvite({ now: NOW }).ok, true);
 });
 
-test("拆回包：只认歌单里真有的那首，自己编的 id 一律不算", () => {
-  const known = ["111", "bv:BV1xZ4y1Y7Qf:768859129"];
-
-  const yes = parseTogetherInviteReply(
-    JSON.stringify({ invite: true, trackId: "111", note: "这个点适合放这首。" }),
-    { knownTrackIds: known },
-  );
+test("拆回包：只认 invite 与 note，不挑歌", () => {
+  const yes = parseTogetherInviteReply(JSON.stringify({ invite: true, note: "这个点适合放这首。" }));
   assert.equal(yes.invite, true);
-  assert.equal(yes.trackId, "111");
   assert.equal(yes.note, "这个点适合放这首。");
+  assert.equal(yes.trackId, undefined, "planner 不再产出 trackId");
 
-  const bili = parseTogetherInviteReply(
-    JSON.stringify({ invite: true, trackId: "bv:BV1xZ4y1Y7Qf:768859129", note: "听这个。" }),
-    { knownTrackIds: known },
-  );
-  assert.equal(bili.trackId, "bv:BV1xZ4y1Y7Qf:768859129");
-
-  // 自己拼了一个 id：当没挑，不许把它发出去
-  const fake = parseTogetherInviteReply(
-    JSON.stringify({ invite: true, trackId: "999", note: "听这个。" }),
-    { knownTrackIds: known },
-  );
-  assert.equal(fake.invite, false);
-  assert.equal(fake.trackId, "");
+  // 模型顺手多写了一个 trackId 也当没看见：邀的是此刻在放的那首。
+  const chatty = parseTogetherInviteReply('好。\n{"invite":true,"trackId":"111","note":"嗯"}');
+  assert.equal(chatty.invite, true);
+  assert.equal(chatty.note, "嗯");
 
   // 明确说不邀
-  const no = parseTogetherInviteReply(JSON.stringify({ invite: false, trackId: "", note: "" }), { knownTrackIds: known });
+  const no = parseTogetherInviteReply(JSON.stringify({ invite: false, note: "" }));
   assert.equal(no.invite, false);
-
-  // 模型在外面垫一句也照样能拆
-  const chatty = parseTogetherInviteReply('好。\n{"invite":true,"trackId":"111","note":"嗯"}', { knownTrackIds: known });
-  assert.equal(chatty.invite, true);
 });
 
-test("问它的那段材料：给时刻、给歌单、给 id，不给她的行为数据", () => {
+test("问它的那段材料：给时刻、给此刻在放的那首，不给她的行为数据", () => {
   const spec = togetherInviteSpec({
     partnerName: "小花",
-    lists: [{ id: "lst_a", name: "刚好被屋檐接住的那点干处", tracks: [{ id: "111", title: "大裂缝", artists: "陈粒" }] }],
+    currentTrack: { id: "111", title: "大裂缝", artists: "陈粒" },
     now: new Date("2026-12-04T23:10:00+08:00"),
     lastTalkMinutes: 130,
     lastUserLine: "今天累得很",
@@ -114,11 +96,13 @@ test("问它的那段材料：给时刻、给歌单、给 id，不给她的行�
 
   assert.match(spec.userText, /深夜/u);
   assert.match(spec.userText, /23 点 10 分/u);
-  assert.match(spec.userText, /刚好被屋檐接住的那点干处/u);
-  assert.match(spec.userText, /大裂缝 - 陈粒\s+\[111\]/u);
+  assert.match(spec.userText, /大裂缝》 - 陈粒/u);
+  assert.match(spec.userText, /此刻正在放/u);
   assert.match(spec.userText, /2 小时前/u);
-  // 提示词里要有「不想就不开口」，不然它天天硬挑一首
+  // 提示词里要有「不想就不开口」，不然它天天硬开口
   assert.match(spec.systemPrompt, /不想邀就把 invite 写成 false/u);
+  // 不再列歌单让它挑
+  assert.doesNotMatch(spec.userText, /你手上这些歌单/u);
 });
 
 test("账本：发出去才记，记了日、次数、最近邀过的歌", () => {

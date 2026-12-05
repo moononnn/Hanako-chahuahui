@@ -50,7 +50,7 @@ test("重启后还认得：账落在盘上", () => {
 test("面板会跟着别人换的歌走，不跟它抢方向盘", () => {
   const panel = fs.readFileSync(new URL("../ui/panel.html", import.meta.url), "utf8");
   assert.match(panel, /function followExternalTrack\(queue\)/);
-  assert.match(panel, /if \(data\?\.stale && data\?\.queue\) followExternalTrack\(data\.queue\)/);
+  assert.match(panel, /if \(data\?\.stale && data\?\.queue && followStale\) followExternalTrack\(data\.queue\)/);
   assert.match(panel, /data\.queue\.current\.id !== musicTrack\.id[\s\S]{0,80}followExternalTrack\(data\.queue\)/);
 });
 

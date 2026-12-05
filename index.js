@@ -81,6 +81,7 @@ import { recordUsageCall } from "./lib/usage-book.js";
 import { registerPersonalityTool } from "./lib/personality-tool.js";
 import { registerListenTogetherTool } from "./lib/listen-together-tool.js";
 import { TOGETHER_TOOL, TOGETHER_TOOL_NAME, createTogetherChatTool } from "./lib/listen-together-chat.js";
+import { makeTogetherInviteId, togetherInviteId } from "./lib/listen-together-core.js";
 import {
   createTogetherInviteBook,
   togetherInviteSpec,
@@ -848,11 +849,22 @@ export function apply(ctx) {
    * 面板上写着「和 ta 一起听」，她得先手动点一下「不听了」才退得出来、才邀得了下一次。
    *
    * 一起听本来就是两端同时在才算数：她这边没在放，ta 那边也重开过，这条就名存实亡。
-   * 所以每次 App 起来先清掉，想听就重新邀。清成 null 而不是标 declined，
+   * 所以每次 App 起来先把 joined 清掉，想听就重新邀。清成 null 而不是标 declined，
    * 是因为 declined 会被卡片说成「ta 这回没来」—— ta 明明来过。
+   *
+   * 2026-12-04 她追加：正在等回话的 invited 别一并扫掉——那是真实发生过的邀请，
+   * 重载一下就没了她找不回。所以 invited 还在有效期内就留着；过期的让 expireStaleTogether
+   * 作掉。不凭空造、也不复活旧的。
    */
   try {
-    if (musicPlayback.get()?.together) musicPlayback.set({ together: null });
+    const together = musicPlayback.get()?.together;
+    if (together?.state === "joined") musicPlayback.set({ together: null });
+    else if (together?.state === "invited") {
+      // 只有「真有效」的待回邀请才留：没记下对方或没记下时刻的，不清掉只会一直挂着。
+      const usable = Boolean(together.agentId) && Boolean(together.since);
+      if (!usable) musicPlayback.set({ together: null });
+      else expireStaleTogether();
+    }
   } catch { /* 读不到就当没有，不挡开机 */ }
   /** 今天每首放了几遍（2026-12-03）：退场门槛靠这本账说话。 */
   const musicPlays = createMusicPlays(ctx.dataDir);
@@ -1207,37 +1219,67 @@ export function apply(ctx) {
   }
 
   /**
+   * 邀请消息的统一落法（2026-12-04）：两个方向共用。
+   *
+   * 文本由结构化的 by/track/list 生成，note 只存进 musicInvite，不再另冒一个气泡；
+   * inviteId 与播放账上的那一格是同一个 token，界面拿它对暗号，旧卡就不会误接新一场。
+   */
+  function appendMusicInvite(agentId, { by = "user", track = null, listId = "", listName = "", note = "", inviteId = "" } = {}) {
+    const title = String(track?.title ?? "").trim();
+    if (!agentId || !track?.id || !title) return false;
+    try {
+      const fromList = String(listName ?? "").trim();
+      const line = by === "partner"
+        ? (fromList ? `邀你一起听《${title}》· ta 的《${fromList}》` : `邀你一起听《${title}》`)
+        : (fromList ? `邀请一起听《${title}》· 我的歌单《${fromList}》` : `邀请一起听《${title}》`);
+      store.appendMessage(agentId, {
+        role: by === "partner" ? "assistant" : "user",
+        kind: "music-invite",
+        text: line.slice(0, 200),
+        ...(by === "partner" ? { proactive: true } : {}),
+        musicInvite: {
+          by,
+          inviteId: String(inviteId ?? ""),
+          listId: String(listId ?? ""),
+          listName: String(listName ?? "").slice(0, 24),
+          track: {
+            id: String(track.id ?? ""),
+            title: title.slice(0, 120),
+            artists: String(track.artists ?? "").slice(0, 120),
+            cover: String(track.cover ?? ""),
+            durationMs: Number(track.durationMs) || 0,
+          },
+          ...(String(note ?? "").trim() ? { note: String(note).slice(0, 200) } : {}),
+        },
+      });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * 这位伙伴此刻在放什么，以及那首属于哪张歌单（2026-12-04）。
+   * 官方口是 partnerPlayingFor；这里只补上「所属歌单」，供邀请落账与展示用。
+   */
+  function currentPartnerTrack(agentId) {
+    const one = partnerPlayingFor(agentId);
+    if (!one?.id) return null;
+    const lists = musicLists.of(agentId);
+    const list = (Array.isArray(lists) ? lists : [])
+      .find((row) => (row?.tracks ?? []).some((track) => String(track.id) === String(one.id))) ?? null;
+    return { track: one, listId: list?.id ?? "", listName: list?.name ?? "" };
+  }
+
+  /**
    * ta 主动邀她：进聊天流，不能只在面板里亮一块牌——她可能根本没开面板。
    *
    * 宿主工具和聊天内工具都是这一份（2026-12-03）。
    */
-  async function sendTogetherInvite({ agentId, listId, listName, track, note }) {
-    const title = String(track?.title ?? "").trim();
-    const from = String(listName ?? "").trim();
-    // 默认句带上那张歌单的名字（2026-12-04）：只有歌名，她不知道 ta 是从哪张单里挑的。
-    const fallback = from
-      ? `来听这个，《${title}》，从《${from}》里挑的。`
-      : `来听这个，《${title}》，我歌单里的。`;
-    const line = String(note ?? "").trim() || fallback;
-    store.appendMessage(agentId, {
-      role: "assistant",
-      kind: "music-invite",
-      text: line.slice(0, 200),
-      proactive: true,
-      musicInvite: {
-        listId: String(listId ?? ""),
-        listName: String(listName ?? "").slice(0, 24),
-        track: {
-          id: String(track?.id ?? ""),
-          title: title.slice(0, 120),
-          artists: String(track?.artists ?? "").slice(0, 120),
-          cover: String(track?.cover ?? ""),
-          durationMs: Number(track?.durationMs) || 0,
-        },
-      },
-    });
-    diagnostics({ event: "music.together.invite.sent", agentId, trackId: String(track?.id ?? "") });
-    return true;
+  async function sendTogetherInvite({ agentId, listId = "", listName = "", track, note = "", inviteId = "" }) {
+    const ok = appendMusicInvite(agentId, { by: "partner", track, listId, listName, note, inviteId });
+    diagnostics({ event: "music.together.invite.sent", agentId, trackId: String(track?.id ?? ""), inviteId: String(inviteId ?? "") });
+    return ok;
   }
 
   /**
@@ -1261,9 +1303,10 @@ export function apply(ctx) {
    * ta 自己想起来邀她听歌（2026-12-04）。
    *
    * 她说了：邀不邀不该挂在她手上在不在放歌。所以这条路不看她，看 ta 自己：
-   * 给 ta 现在的时刻和手上的歌单，问一句「此刻想不想让她听哪一首」。
+   * 给 ta 现在的时刻和此刻在放的那首，问一句「此刻想不想让她听」。
+   * planner 只决定邀不邀，不挑歌——邀出去的就是此刻在放的那首。
    *
-   * 克制写在账本里（20 小时一次、一天一次、邀过的歌短期不重复），
+   * 克制写在账本里（20 小时一次、一天一次），
    * 外加三道门：她正在放歌时交给搭话那条路、已经有一场挂着不邀、主动出站的总门。
    */
   let togetherInviteTickPromise = null;
@@ -1291,8 +1334,6 @@ export function apply(ctx) {
 
     for (const partner of partners) {
       const agentId = partner.id;
-      const lists = musicLists.of(agentId).filter((list) => Array.isArray(list.tracks) && list.tracks.length);
-      if (!lists.length) continue;
 
       const book = togetherInviteBook.decide(agentId, { together, playing: herPlaying });
       if (!book.ok) continue;
@@ -1303,33 +1344,25 @@ export function apply(ctx) {
         continue;
       }
 
-      // 最近邀过的先挑掉，不然来来去去都是同一首。
-      const recent = new Set(togetherInviteBook.recentTracks(agentId).map((id) => String(id)));
-      const pool = lists.map((list) => ({
-        id: list.id,
-        name: list.name,
-        tracks: list.tracks.filter((track) => !recent.has(String(track.id))),
-      })).filter((list) => list.tracks.length);
-      const knownIds = pool.flatMap((list) => list.tracks.map((track) => String(track.id)));
-      if (!knownIds.length) continue;
-
       let lastUser = null;
       try {
         lastUser = [...store.getThread(agentId).messages].reverse().find((m) => m.role === "user") ?? null;
       } catch { lastUser = null; }
       const gapMinutes = lastUser?.at ? (Date.now() - Date.parse(lastUser.at)) / 60000 : null;
 
+      // planner 只决定「邀不邀」：邀的是 ta 此刻在放的那首，不挑。
+      const currentTrack = currentPartnerTrack(agentId);
       const spec = togetherInviteSpec({
         partnerName: partner.name ?? agentId,
-        lists: pool,
+        currentTrack,
         lastTalkMinutes: Number.isFinite(gapMinutes) ? gapMinutes : null,
         lastUserLine: lastUser?.text ?? "",
       });
 
-      let wanted = { invite: false, trackId: "", note: "" };
+      let wanted = { invite: false, note: "" };
       try {
         const raw = await askCheap(spec.systemPrompt, spec.userText, 400);
-        wanted = parseTogetherInviteReply(raw, { knownTrackIds: knownIds });
+        wanted = parseTogetherInviteReply(raw);
       } catch (error) {
         diagnostics({ event: "music.together.invite.plan.failed", agentId, error: describeError(error) });
         continue;
@@ -1345,30 +1378,34 @@ export function apply(ctx) {
         if (hasReplyInFlight(agentId) || threadStamp(agentId) !== stamp) return { ok: false, reason: "reply-in-flight" };
         const finalGate = autonomousGateNow(agentId, "proactive", { ignoreSleep: false });
         if (!finalGate.ok) return { ok: false, reason: finalGate.reason, gateBlocked: true };
+        // 邀的是此刻在放的那首：这里再取一次，避免拿模型那几秒前的旧歌去邀。
+        const playingNow = currentPartnerTrack(agentId);
+        if (!playingNow?.track?.id) return { ok: false, reason: "not-playing" };
 
         const result = await createTogetherChatTool({
           playback: musicPlayback,
           musicLists,
           sendInvite: sendTogetherInvite,
+          currentPlaying: currentPartnerTrack,
           musicQueue,
           plays: musicPlays,
           judge: { byTitle: judgeByTitle },
           now: () => new Date(),
           day: dayKey(new Date()),
           agentId,
-        })({ name: TOGETHER_TOOL_NAME, arguments: { action: "invite", trackId: wanted.trackId, reply: wanted.note } });
+        })({ name: TOGETHER_TOOL_NAME, arguments: { action: "invite", reply: wanted.note } });
         if (result.isError) return { ok: false, reason: String(result.text ?? "").slice(0, 80) };
-        togetherInviteBook.markSent(agentId, wanted.trackId);
-        return { ok: true };
+        togetherInviteBook.markSent(agentId, playingNow.track.id);
+        return { ok: true, trackId: playingNow.track.id };
       }));
 
       diagnostics({
         event: sent.ok ? "music.together.invite.auto.sent" : "music.together.invite.auto.failed",
         agentId,
-        trackId: wanted.trackId,
+        trackId: sent.ok ? String(sent.trackId ?? "") : "",
         reason: sent.ok ? "" : String(sent.reason ?? ""),
       });
-      if (sent.ok) return { ok: true, agentId, trackId: wanted.trackId };
+      if (sent.ok) return { ok: true, agentId, trackId: sent.trackId };
     }
 
     return { ok: true, reason: "none" };
@@ -1380,6 +1417,7 @@ export function apply(ctx) {
     registerListenTogetherTool(ctx, {
       playback: musicPlayback,
       musicLists,
+      currentPlaying: currentPartnerTrack,
       sendInvite: sendTogetherInvite,
     });
   } catch { ctx.logger?.error?.("[chahuahui] 一起听工具注册失败，其余功能继续装载"); }
@@ -10662,6 +10700,8 @@ export function apply(ctx) {
             playback: musicPlayback,
             musicLists,
             sendInvite: sendTogetherInvite,
+            // 邀的是 ta 此刻在放的那首：官方口是 partnerPlayingFor，这里补上所属歌单。
+            currentPlaying: currentPartnerTrack,
             // 切歌与退场要的东西：队列、今天第几遍的账、判断是不是改编舞曲的那套。
             musicQueue,
             plays: musicPlays,
@@ -13136,41 +13176,12 @@ export function apply(ctx) {
        * 以前她那边只在面板上闪一句三秒的提示，翻回聊天什么都找不到。
        * 现在和 ta 邀她一样挂一张卡，只是这张写的是「等 ta 回话」。
        */
-      function appendUserInvite(agentId, { listId = "", listName = "", track } = {}) {
+      function appendUserInvite(agentId, { listId = "", listName = "", track, inviteId = "" } = {}) {
         if (!agentId || !track?.id) return false;
-        try {
-          /*
-           * 系统条也写清是哪张歌单（2026-12-04）。
-           * 她原话：“邀请的消息应该得加一个这次邀请的列表标题是啥吧”——以前只写歌名，
-           * 她不知道这一场听的是自己哪张单，卡片小字被截了就更看不出来。
-           */
-          const fromList = String(listName ?? "").trim();
-          const inviteLine = fromList
-            ? `邀请一起听《${String(track.title ?? "").slice(0, 80)}》· 我的歌单《${fromList}》`
-            : `邀请一起听《${String(track.title ?? "").slice(0, 80)}》`;
-          store.appendMessage(agentId, {
-            role: "user",
-            kind: "music-invite",
-            text: inviteLine,
-            musicInvite: {
-              by: "user",
-              listId: String(listId ?? ""),
-              listName: String(listName ?? "").slice(0, 24),
-              track: {
-                id: String(track.id ?? ""),
-                title: String(track.title ?? "").slice(0, 120),
-                artists: String(track.artists ?? "").slice(0, 120),
-                cover: String(track.cover ?? ""),
-                durationMs: Number(track.durationMs) || 0,
-              },
-            },
-          });
-          diagnostics({ event: "music.together.invite.user", agentId, trackId: String(track.id) });
-          return true;
-        } catch (error) {
-          diagnostics({ event: "music.together.invite.user.failed", agentId, error: describeError(error) });
-          return false;
-        }
+        const ok = appendMusicInvite(agentId, { by: "user", track, listId, listName, inviteId });
+        if (ok) diagnostics({ event: "music.together.invite.user", agentId, trackId: String(track.id), inviteId: String(inviteId ?? "") });
+        else diagnostics({ event: "music.together.invite.user.failed", agentId, trackId: String(track?.id ?? "") });
+        return ok;
       }
 
       app.get("/music/lists", async (c) => {
@@ -13566,7 +13577,8 @@ export function apply(ctx) {
         const body = await c.req.json().catch(() => ({}));
         const action = String(body?.action ?? "");
         const agentId = String(body?.agentId ?? "").trim();
-        const current = musicPlayback.get();
+        // 先把过期邀请作掉，再判活跃：过期那场不算挡路，也不许被接受。
+        const current = expireStaleTogether();
 
         if (action === "end") {
           const next = musicPlayback.set({ together: null });
@@ -13597,20 +13609,25 @@ export function apply(ctx) {
 
         if (action === "invite") {
           /*
-           * 邀请可以指定听哪张歌单（2026-12-03）。
-           * 以前只能邀「现在放的那首」，而她可能就想让 ta 听另一张。
-           * 选了歌单就从那张开：她正在听的那首属于它，就从那首开始，否则从第一首。
+           * 邀的是「此刻在放的那首」（2026-12-04 她定的）：不挑歌单、不挑歌，
+           * 也不拿歌单第一首顶。服务器只认记录下来的当前队列/在放的那首；
+           * 她这边点的是哪首由前端报上来，但权威是服务器这份账。
            */
-          const wantedList = String(body?.listId ?? "").trim();
+          const live = current.together;
+          if (live && (live.state === "invited" || live.state === "joined")) {
+            return c.json({ ok: false, error: { message: "现在正有一个一起听在进行或等回话，先结束它再邀" } }, 409);
+          }
+          const listening = herListeningNow();
           const queueNow = musicQueue.get();
-          const picked = wantedList ? musicLists.get(wantedList) : null;
-          if (wantedList && !picked) return c.json({ ok: false, error: { message: "没找到这张歌单" } }, 404);
-          const queue = picked
-            ? musicQueue.fromList(picked, queueNow?.current?.id, { shuffle: body?.shuffle === true })
-            : queueNow;
-          if (!queue?.current) return c.json({ ok: false, error: { message: "这张歌单里没有能放的歌" } }, 400);
-          const track = queue.current;
-          const list = queue?.source?.listId ? musicLists.get(queue.source.listId) : null;
+          const track = queueNow.current;
+          const expectedTrack = String(body?.trackId ?? "").trim();
+          if (!listening.playing || !track || listening.trackId !== String(track.id)
+            || (expectedTrack && expectedTrack !== String(track.id))) {
+            return c.json({ ok: false, error: { message: "这会儿的歌曲还没对上，等放起来再邀" } }, 409);
+          }
+          const listId = String(queueNow.source?.listId ?? "");
+          const listName = String(queueNow.source?.name ?? "");
+          const inviteId = makeTogetherInviteId();
           const next = musicPlayback.set({
             together: {
               agentId,
@@ -13618,51 +13635,72 @@ export function apply(ctx) {
               since: new Date().toISOString(),
               reply: "",
               by: "user",
-              listId: String(queue?.source?.listId ?? ""),
-              trackId: String(queue?.current?.id ?? ""),
+              listId,
+              trackId: String(track.id),
+              inviteId,
             },
           });
-          /*
-           * 她发起的那一场也要落进消息流（2026-12-03）。
-           * 以前只在面板上闪一句「等 ta 回一句」，三秒就没了：她翻回聊天根本找不到这件事，
-           * ta 回了也看不出是哪一场。现在跟 ta 邀她一样挂一张卡，只是这张写的是「等 ta 回话」。
-           */
-          appendUserInvite(agentId, {
-            listId: String(queue?.source?.listId ?? ""),
-            listName: String(list?.name ?? ""),
-            track,
-          });
-          // 把队列一并回给她：选的是另一张歌单时，她这边也得真的放那张（2026-12-03）。
-          return c.json({ ok: true, playback: next, queue, switched: Boolean(picked) });
+          appendUserInvite(agentId, { listId, listName, track, inviteId });
+          // 队列不动：她这会儿放什么，邀的就是什么。
+          return c.json({ ok: true, playback: next, queue: musicQueue.get() });
         }
 
         if (action === "accept" || action === "join" || action === "decline") {
-          if (!current.together || current.together.agentId !== agentId) {
+          const together = current.together;
+          if (!together || together.agentId !== agentId) {
             return c.json({ ok: false, error: { message: "这会儿没有待回的邀请" } }, 409);
           }
           // 她发起的那一场不归她答：那是等 ta 回话。
-          if (current.together.by !== "partner") {
+          if (together.by !== "partner") {
             return c.json({ ok: false, error: { message: "这一场是你在邀 ta，等她回话" } }, 409);
+          }
+          /*
+           * 旧卡对暗号（2026-12-04）：界面把手上的 inviteId 一起发来，服务器核对是不是同一场。
+           * 对不上就是旧卡，不许拿它去接新的一场（哪怕歌名一样）。
+           * 旧数据没有 inviteId，退回 since；连 since 都没有就只认「trackId 精确等于当前这场」。
+           */
+          const expectedId = String(body?.expectInviteId ?? "");
+          const expectedTrack = String(body?.expectTrackId ?? "");
+          const identity = togetherInviteId(together);
+          const sameInvite = together.inviteId
+            ? expectedId === identity
+            : expectedId ? expectedId === identity : Boolean(expectedTrack && expectedTrack === together.trackId);
+          if (!sameInvite) {
+            return c.json({ ok: false, error: { message: "这条邀请已经过去了" } }, 409);
+          }
+          // 已经接过了：幂等回成功，不重复切队列。
+          if (together.state === "joined") {
+            return c.json({ ok: true, playback: current, queue: musicQueue.get(), already: true });
+          }
+          if (together.state !== "invited") {
+            return c.json({ ok: false, error: { message: "这一场已经结束了" } }, 409);
           }
 
           if (action === "decline") {
             const next = musicPlayback.set({
-              together: { ...current.together, state: "declined", reply: String(body?.reply ?? "").slice(0, 200) },
+              together: { ...together, state: "declined", reply: String(body?.reply ?? "").slice(0, 200) },
             });
             return c.json({ ok: true, playback: next });
           }
 
-          // 接受了：把队列换成 ta 那份歌单，从 ta 挑的那首开始。
-          const list = musicLists.get(current.together.listId);
-          const queue = list ? musicQueue.fromList(list, current.together.trackId) : null;
+          /*
+           * 接受：放的就是当初冻结的那首，从记录的那份歌单里精确找回。
+           * 找不到就说清楚、不落 joined——不拿歌单第一首顶，也不悄悄换成别的。
+           */
+          const list = together.listId ? musicLists.get(together.listId) : null;
+          const inList = list ? (list.tracks ?? []).find((one) => String(one.id) === String(together.trackId)) : null;
+          if (!inList) {
+            return c.json({ ok: false, error: { message: "当初邀的那首已经找不到了，接不了" } }, 409);
+          }
+          const queue = musicQueue.fromList(list, inList.id);
           const next = musicPlayback.set({
-            together: { ...current.together, state: "joined" },
+            together: { ...together, state: "joined" },
             playing: true,
             progress: 0,
             lyricsLine: "",
             lyricsAt: 0,
           });
-          return c.json({ ok: true, playback: next, queue });
+          return c.json({ ok: true, playback: next, queue, track: queue.current });
         }
 
         return c.json({ ok: false, error: { message: "不认识这个动作" } }, 400);
