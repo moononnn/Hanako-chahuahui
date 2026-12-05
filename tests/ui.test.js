@@ -2721,9 +2721,8 @@ test("一起听两头都能开：谁发起听谁的，谁都能退（2026-12-02�
   assert.match(panel, /await startTrack\(track\)/);
 
   // 邀请走消息流，所以聊天里得有那张能点的卡
-  assert.match(panel, /if \(lastRow && m\.kind === "music-invite"\) \{/);
-  assert.match(panel, /applyMusicInviteSystemStyle\(lastRow, m\)/);
-  assert.match(panel, /renderMusicInviteCard\(lastRow, m\)/);
+  assert.match(panel, /const row = noticeBubble\(musicInviteNoteText\(m\)\)/);
+  assert.match(panel, /renderMusicInviteCard\(row, m\)/);
   assert.match(panel, /void acceptTogetherInvite\(\{ expectInviteId: expectedId, expectTrackId: track\.id \}\)/);
   assert.match(panelCss, /\.music-invite-card \{/);
   assert.match(panelCss, /\.music-invite-go \{/);
@@ -3114,20 +3113,31 @@ test("我邀 ta 听歌：落进消息流，不许只闪一句（2026-12-03）", 
   assert.match(panelCss, /\.music-invite-state/);
 });
 
-test("我发起的邀请走系统样式，不套像素气泡（2026-12-03）", () => {
-  // 她的原话：像这种的是不是应该改成系统专用的气泡样式？QQ 那边也是居中一条小字。
-  assert.match(panel, /if \(m\.kind === "music-invite"\) \{/);
-  assert.match(panel, /applyMusicInviteSystemStyle\(row, m\)/);
-  assert.match(panel, /function applyMusicInviteSystemStyle\(row, m\)/);
-  assert.match(panel, /row\.classList\.add\("invite-row"\)/);
-  assert.match(panelCss, /\.row\.me\.invite-row,[\s\S]{0,40}\.row\.ta\.invite-row \{ justify-content: center; \}/, "整行居中，不靠右");
-  assert.match(panelCss, /\.bubble\.is-invite-note,[\s\S]{0,120}font-family: inherit !important/, "系统提示不许用点阵字说话");
-  assert.match(panelCss, /background: var\(--paper-deep, #f2ece1\) !important/, "浅底、不要气泡壳");
+test("两个方向的邀请直接用系统通知，不先生成像素气泡", () => {
+  const start = panel.indexOf("    function renderMessage(m, opts = {}) {");
+  const end = panel.indexOf("\n    /**", start);
+  assert.ok(start >= 0 && end > start);
+  const seenIds = new Set();
+  const rows = [];
+  const render = new Function("seenIds", "el", "noticeBubble", "musicInviteNoteText", "renderMusicInviteCard", "markMessageSoundVisible", "bubble",
+    `${panel.slice(start, end)}\nreturn renderMessage;`)(
+    seenIds, { stream: { appendChild: (row) => rows.push(row) } },
+    (text) => ({ text, dataset: {}, classList: new Set(["notice"]) }),
+    (m) => m.musicInvite.track.title,
+    (row) => { row.hasCard = true; }, () => {},
+    () => assert.fail("邀请不应生成任何聊天气泡或皮肤层"),
+  );
+  for (const [id, role, by] of [["a", "user", "user"], ["b", "assistant", "partner"]]) {
+    assert.equal(render({ id, role, kind: "music-invite", musicInvite: { by, track: { id: "12", title: "长歌名".repeat(18) } } }), true);
+  }
+  assert.deepEqual(rows.map((row) => [row.dataset.messageId, [...row.classList], row.hasCard]), [
+    ["a", ["notice", "invite-row"], true], ["b", ["notice", "invite-row"], true],
+  ]);
+  assert.match(panelCss, /\.row\.notice\.invite-row \{[^}]+align-items: center/u);
+  assert.match(panelCss, /\.invite-row \.notice-bubble \{[^}]+overflow-wrap: anywhere/u);
 });
 
-test("邀请卡的两个毛病：心穿模、没封面一个白框（2026-12-03）", () => {
-  // 系统条不该带像素心：它是事件不是说话，而且那颗心会被下面的卡片压住一半。
-  assert.match(panelCss, /\[data-me-skin\] \.row\.me \.bubble\.is-invite-note::after,[\s\S]{0,80}\{ display: none !important/, "系统条不配像素心");
+test("邀请卡没有封面时用音符占位（2026-12-03）", () => {
   // 没封面摆音符，不要留空白框
   assert.match(panel, /cover\.classList\.add\("is-empty"\)/);
   assert.match(panelCss, /\.music-invite-cover\.is-empty \{ display: grid/);

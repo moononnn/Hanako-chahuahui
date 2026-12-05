@@ -6512,7 +6512,13 @@
     function renderMessage(m, opts = {}) {
       if (!m || (seenIds.has(m.id) && !opts.allowSeen)) return false;
       if (!seenIds.has(m.id)) seenIds.add(m.id);
-      if (m.kind === "poke" || m.kind === "action") {
+      if (m.kind === "music-invite" && m.musicInvite?.track?.id && !m.recalled) {
+        const row = noticeBubble(musicInviteNoteText(m));
+        row.classList.add("invite-row");
+        row.dataset.messageId = m.id;
+        renderMusicInviteCard(row, m);
+        el.stream.appendChild(row);
+      } else if (m.kind === "poke" || m.kind === "action") {
         renderAction(m);
       } else if (m.role === "user") {
         if (m.recalled) {
@@ -6563,15 +6569,6 @@
           }
           row = regular.row;
           col = regular.col;
-          /*
-           * 她发起的邀请（2026-12-03）：不套那套像素气泡，改成系统条。
-           * 气泡是说话用的壳，邀请是系统事件；QQ 那边也是居中一条小字，不是对方发的话。
-           * 文字由结构化的 by/track/list 重新生成（2026-12-04），卡片接着挂在它下面。
-           */
-          if (m.kind === "music-invite") {
-            applyMusicInviteSystemStyle(row, m);
-            renderMusicInviteCard(row, m);
-          }
         }
         // 只把真正需要注意的未读摆出来；已读不占聊天流的位置。
         const read = Boolean(opts.read);
@@ -6647,11 +6644,6 @@
         if (lastRow && opts.bindAssistantActions !== false
           && (m.role !== "assistant" || isLatestAssistantMessage(m))) bindMessageActions(lastRow, m);
         if (lastRow) renderMessageFeed(lastRow.querySelector(".msg-col"), m);
-        // ta 邀你听歌：气泡下面挂一张卡，能直接接下这一场（2026-12-02）。
-        if (lastRow && m.kind === "music-invite") {
-          applyMusicInviteSystemStyle(lastRow, m);
-          renderMusicInviteCard(lastRow, m);
-        }
       }
       markMessageSoundVisible(m);
       return true;
@@ -6674,20 +6666,6 @@
       return listName ? `${who}邀你一起听《${title}》· ta 的歌单《${listName}》` : `${who}邀你一起听《${title}》`;
     }
 
-    /** 邀请走系统条：两个方向共用同一套样式（2026-12-04）。 */
-    function applyMusicInviteSystemStyle(row, m) {
-      if (!row) return;
-      const bubble = row.querySelector(".bubble");
-      if (!bubble) return;
-      bubble.classList.add("is-invite-note");
-      row.classList.add("invite-row");
-      const note = musicInviteNoteText(m);
-      if (note) {
-        bubble.replaceChildren();
-        fillBubbleText(bubble, note);
-      }
-    }
-
     /** 这张卡在当下还能不能点（2026-12-04）：状态未知不先拦，已知不匹配才置灰。 */
     function musicInviteActionLabel(inviteId) {
       const together = musicPlayback?.together;
@@ -6708,9 +6686,8 @@
      * · 她邀 ta（by=user）：没有按钮，只摆一行状态——等 ta 回话 / ta 来了 / ta 没来。
      */
     function renderMusicInviteCard(row, m) {
-      const col = row?.querySelector(".msg-col");
       const track = m?.musicInvite?.track;
-      if (!col || !track?.id || !track?.title) return;
+      if (!row || !track?.id || !track?.title) return;
       const listName = String(m.musicInvite.listName ?? "");
       const byUser = m.musicInvite.by === "user";
 
@@ -6784,7 +6761,7 @@
         card.append(go);
       }
 
-      col.appendChild(card);
+      row.appendChild(card);
     }
 
     /** 她发起的邀请现在是什么状态。渲染时算一次，面板刷新时再回填。 */

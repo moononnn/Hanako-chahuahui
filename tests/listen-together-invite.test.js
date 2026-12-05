@@ -352,10 +352,9 @@ test("两个方向共用系统条与卡片，接受按钮只给收信的一方",
   const panel = fs.readFileSync(new URL("../ui/panel.html", import.meta.url), "utf8");
   const css = fs.readFileSync(new URL("../ui/assets/panel.css", import.meta.url), "utf8");
   assert.match(panel, /function musicInviteNoteText\(m\)/, "系统条文案从结构化数据生成");
-  assert.match(panel, /function applyMusicInviteSystemStyle\(row, m\)/);
-  assert.match(panel, /if \(m\.kind === "music-invite"\) \{/, "两个方向都走系统条");
+  assert.match(panel, /const row = noticeBubble\(musicInviteNoteText\(m\)\)/, "两个方向直接走系统条，不套气泡");
   assert.match(panel, /const byUser = m\.musicInvite\.by === "user";/);
   assert.match(panel, /if \(byUser\) \{/, "她邀 ta 只摆状态");
   assert.match(panel, /music-invite-note/, "ta 当时说的那句留在卡里，不另冒气泡");
-  assert.match(css, /\.row\.me\.invite-row,[\s\S]{0,40}\.row\.ta\.invite-row/, "两个方向共用居中样式");
+  assert.match(css, /\.row\.notice\.invite-row \{[^}]+align-items: center/u, "两个方向共用居中样式");
 });
