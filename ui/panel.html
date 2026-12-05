@@ -85,14 +85,13 @@
       </button>
       <!-- 一起听的那一条（2026-12-05）：跟「ta 在听」同一个位置、各自独立。
            不是把那条藏起来换个名字：分别听和一起听是两件事，同时只该有一条。
-           两个并列控制：主按钮开播放器，小的「退出一起听」走同一个 leave。 -->
+           退出入口只留在这里，播放面板只显示状态。 -->
       <div class="chat-shared-bar" id="chat-shared" hidden>
         <span class="chat-shared-mark" aria-hidden="true">
           <svg viewBox="0 0 20 20"><path d="M4.6 13V10a5.4 5.4 0 0 1 10.8 0v3"></path><rect x="3.1" y="11.5" width="3.3" height="4.8" rx="1.5"></rect><rect x="13.6" y="11.5" width="3.3" height="4.8" rx="1.5"></rect></svg>
         </span>
         <span class="chat-shared-badge" id="chat-shared-badge">一起听</span>
         <span class="chat-shared-title" id="chat-shared-title"></span>
-        <button class="chat-shared-main" id="chat-shared-open" type="button">打开播放器</button>
         <button class="chat-shared-leave" id="chat-shared-leave" type="button">退出一起听</button>
       </div>
       <div class="appearance-popover" id="appearance-popover" hidden>
@@ -122,8 +121,7 @@
           </div>
         </div>
         <div class="music-stage-titlebar">
-          <span class="music-stage-eyebrow" id="music-stage-eyebrow">一起听歌</span>
-          <span class="music-stage-shared" id="music-stage-shared" hidden>一起听</span>
+          <span class="music-stage-eyebrow">播放器</span>
           <span class="picker-spacer"></span>
           <!-- 单曲直放（从别人的「在听」点进来、搜索结果里直接听）没进任何歌单时，
                给她一个入口把这首收进去（2026-12-04）。 -->
@@ -429,9 +427,7 @@
       chatShared: document.getElementById("chat-shared"),
       chatSharedBadge: document.getElementById("chat-shared-badge"),
       chatSharedTitle: document.getElementById("chat-shared-title"),
-      chatSharedOpen: document.getElementById("chat-shared-open"),
       chatSharedLeave: document.getElementById("chat-shared-leave"),
-      musicStageShared: document.getElementById("music-stage-shared"),
       musicStageAddToSet: document.getElementById("music-stage-addtoset"),
       settingsButton: document.getElementById("btn-settings"),
       favoritesButton: document.getElementById("btn-favorites"),
@@ -486,7 +482,6 @@
       musicDecline: document.getElementById("music-decline"),
       musicTogetherBar: document.getElementById("music-together-bar"),
       musicTogetherText: document.getElementById("music-together-text"),
-      musicStageEyebrow: document.getElementById("music-stage-eyebrow"),
       musicSearch: document.getElementById("music-search"),
       musicSearchGo: document.getElementById("music-search-go"),
       musicTabs: document.getElementById("music-tabs"),
@@ -1624,7 +1619,6 @@
      *   在一起听 → 主按钮变「不听了」，谁点都能退，不用对方批。
      */
     function paintMusicTogether() {
-      const tag = el.musicStageEyebrow;
       const together = musicPlayback?.together;
       const mine = current && together && together.agentId === current ? together : null;
       const state = mine?.state ?? "";
@@ -1634,11 +1628,6 @@
       try { refreshTogetherInviteCards(); } catch { /* 还没渲染出聊天流时忽略 */ }
       const joined = state === "joined";
       const mineSent = by !== "partner" && state === "invited";
-
-      if (tag) {
-        tag.textContent = joined ? "一起听" : theirs ? "ta 邀你听这首" : mineSent ? "等 ta 回话…" : "自己听";
-        tag.classList.toggle("is-live", joined || theirs);
-      }
 
       /*
        * 条带（2026-12-04，2026-12-05 分开两态）。
@@ -1655,7 +1644,7 @@
       const liveTitle = String((musicTrack || musicQueue?.tracks?.[Number(musicQueue?.index) ?? 0] || musicQueue?.current)?.title ?? "").trim();
       if (label) {
         label.textContent = joined
-          ? (liveTitle ? `和 ta 一起听《${liveTitle}》` : "和 ta 一起听")
+          ? ["一起听", musicPlayback?.playing === false ? "已暂停" : "", liveTitle ? `《${liveTitle}》` : ""].filter(Boolean).join(" · ")
           : theirs ? "ta 邀你听这首"
             : mineSent ? "等 ta 回话…"
               : "和 ta 一起听";
@@ -1664,20 +1653,9 @@
 
       const invite = el.musicInvite;
       if (invite) {
-        invite.textContent = joined ? "退出一起听"
-          : theirs ? "来听"
-            : mineSent ? "邀请已发出"
-              : "邀请 ta 一起听";
+        invite.textContent = theirs ? "来听" : mineSent ? "邀请已发出" : "邀请 ta 一起听";
         invite.disabled = mineSent;
-        // 「退出一起听」不是主推的动作，同一条带里降成描边款，但照样一按就散
-        invite.classList.toggle("is-away", joined);
-        // 没在放歌、手里又没歌单时，这条没什么可做，整条不占地方。
-        invite.hidden = !showBar;
-      }
-      // 当前歌名旁那颗「一起听」徽章：只在真在一起听时出现。
-      if (el.musicStageShared) {
-        el.musicStageShared.hidden = !joined;
-        if (joined) el.musicStageShared.textContent = musicPlayback?.playing === false ? "一起听 · 已暂停" : "一起听";
+        invite.hidden = joined || !showBar;
       }
 
       const decline = el.musicDecline;
@@ -3468,7 +3446,6 @@
     el.musicInvite.addEventListener("click", () => void onMusicInviteClick());
     el.musicDecline?.addEventListener("click", () => onMusicDeclineClick());
     el.chatMusic?.addEventListener("click", () => onClickChatMusic());
-    el.chatSharedOpen?.addEventListener("click", () => { if (current) openMusicStage(); });
     el.chatSharedLeave?.addEventListener("click", () => { void leaveListenTogether(); });
     // 收进歌单：窄条和面板共用一个入口，收的是此刻在放的那首（包括一起听时放的）。
     el.musicStageAddToSet?.addEventListener("click", () => { void addCurrentToMyLists({ anchor: el.musicStageAddToSet }); });

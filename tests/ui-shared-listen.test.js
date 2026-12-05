@@ -181,7 +181,7 @@ test("在一起听：标题下面出独立那条，分别听那条让开", () =>
   assert.equal(h.el.chatMusic.hidden, true, "在一起听时分别听那条不占位置");
   assert.match(h.el.chatSharedBadge.textContent, /一起听/);
   assert.ok(h.el.chatSharedLeave, "小的那颗退出按钮在");
-  assert.ok(h.el.chatSharedOpen, "主按钮在");
+  assert.doesNotMatch(panel, /id="chat-shared-open"/, "不再重复提供打开播放器");
 });
 
 test("在一起听：标题用真在放的那首，不用冻结的 together.trackId", () => {
@@ -233,19 +233,17 @@ test("自己听：分别听那条照旧，一起听那条不占位置", () => {
   assert.equal(h.el.chatShared.hidden, true);
 });
 
-test("播放器里：自己听是中性、在一起听是淡薄荷，按钮写清「退出一起听」", () => {
+test("播放器只用薄荷状态条显示一起听，退出只留在聊天顶栏", () => {
   const solo = sharedSetup();
   solo.api("paintMusicTogether")();
-  assert.match(solo.el.musicStageEyebrow.textContent, /自己听/);
   assert.equal(solo.el.musicTogetherBar.classList.contains("is-shared"), false);
-  assert.equal(solo.el.musicStageShared.hidden, true);
-
   const shared = sharedSetup();
   joined(shared);
-  assert.match(shared.el.musicStageEyebrow.textContent, /一起听/);
   assert.equal(shared.el.musicTogetherBar.classList.contains("is-shared"), true);
-  assert.equal(shared.el.musicInvite.textContent, "退出一起听");
-  assert.equal(shared.el.musicStageShared.hidden, false);
+  assert.match(shared.el.musicTogetherText.textContent, /^一起听/u);
+  assert.equal(shared.el.musicInvite.hidden, true);
+  assert.equal(shared.el.musicDecline.hidden, true);
+  assert.doesNotMatch(panel, /id="music-stage-shared"/);
 });
 
 test("收进歌单：窄条和面板都摆出来，收的是此刻在放的那首；没歌先取回来再挑", async () => {

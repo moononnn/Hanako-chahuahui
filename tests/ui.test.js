@@ -2756,10 +2756,10 @@ test("一起听：入口单独立一条，散场不分谁发起（2026-12-04）"
   assert.match(panel, /const showBar = joined \|\| theirs \|\| mineSent \|\| Boolean\(musicTrack\) \|\| musicLists\.length > 0;/);
   assert.match(panel, /if \(bar\) \{\s*bar\.hidden = !showBar;\s*bar\.classList\.toggle\("is-shared", joined\);\s*\}/);
   // 一起听时文字带歌名，她一眼知道在跟 ta 听哪首
-  assert.match(panel, /和 ta 一起听《\$\{liveTitle\}》/);
-  // 「不听了」降成描边款，不抢实心绿的位置
-  assert.match(panel, /invite\.classList\.toggle\("is-away", joined\)/);
-  assert.match(panelCss, /\.music-together-main\.is-away \{/);
+  assert.match(panel, /\["一起听", musicPlayback\?\.playing === false \? "已暂停" : "", liveTitle \? `《\$\{liveTitle\}》`/);
+  // 合听时播放器只显示状态，退出留在聊天栏。
+  assert.match(panel, /invite\.hidden = joined \|\| !showBar/);
+  assert.equal(panel.match(/>退出一起听<\/button>/gu)?.length, 1);
 
   // 后端：leave 必须排在「这一场是你在邀 ta」之前，已散过的再点也回成功
   const start = app.indexOf('app.post("/music/together"');

@@ -620,7 +620,7 @@ body.slot-embedded .slot-band-title {
   text-overflow: ellipsis;
   color: var(--primary-ink);
 }
-.chat-shared-main, .chat-shared-leave {
+.chat-shared-leave {
   flex: none;
   border: 0;
   font: inherit;
@@ -630,8 +630,6 @@ body.slot-embedded .slot-band-title {
   border-radius: 999px;
   padding: 5px 11px;
 }
-.chat-shared-main { background: var(--primary); color: #fff; }
-.chat-shared-main:hover { background: var(--primary-deep); }
 .chat-shared-leave {
   background: transparent;
   border: 1px solid rgba(93, 174, 142, .34);
@@ -2816,19 +2814,6 @@ body.ob-open { overflow: hidden; }
 }
 .music-together-bar[hidden] { display: none; }
 .music-together-bar.is-shared { background: var(--accent-soft); border-color: rgba(93, 174, 142, .34); }
-/* 当前歌名旁那颗「一起听」徽章（2026-12-05）：只在真在一起听时出现。 */
-.music-stage-shared {
-  flex: none;
-  padding: 1px 7px;
-  border-radius: 999px;
-  background: rgba(93, 174, 142, .16);
-  color: var(--primary-deep, var(--primary));
-  font-size: 10.5px;
-  font-weight: 600;
-  letter-spacing: .04em;
-  white-space: nowrap;
-}
-.music-stage-shared[hidden] { display: none; }
 .music-together-mark {
   flex: none;
   width: 22px;
@@ -2873,8 +2858,6 @@ body.ob-open { overflow: hidden; }
 }
 .music-together-main:hover { background: var(--primary-deep); }
 /* 「不听了」不是主推动作：同一条带里降成描边款，但照样一按就散 */
-.music-together-main.is-away { background: transparent; border-color: rgba(93, 174, 142, .34); color: var(--ink-soft); }
-.music-together-main.is-away:hover { background: rgba(93, 174, 142, .12); color: var(--primary-deep); }
 .music-together-main:disabled { opacity: .55; cursor: default; background: transparent; border-color: var(--line); color: var(--ink-soft); }
 .music-together-ghost {
   flex: none;
