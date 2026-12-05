@@ -430,7 +430,7 @@
         <article class="setting-card compact">
           <div class="setting-copy">
             <h3>节日祝福</h3>
-            <p id="festival-copy">节日那天，伙伴会主动来说一句。</p>
+            <p id="festival-copy">节日当天，伙伴会主动问候，或在聊天里自然提一句。</p>
           </div>
           <button class="switch" id="festival-switch" type="button" role="switch" aria-checked="false">
             <span class="track"><span></span></span><span class="switch-label">关闭</span>
@@ -1637,9 +1637,9 @@
       const immersionReady = daybookInstalled && Boolean(globalSettings.daybookEnabled);
       for (const [switchId, copyId, field, hintOn, readyWithoutDaybook] of [
         ["festival-switch", "festival-copy", "festivalGreetingEnabled",
-          "节日那天，伙伴会主动来说一句。只在你允许主动来找的伙伴里说，一人一条，各按各的性格。", true],
+          "节日当天，允许主动联系的伙伴可以先问候；还没说过的伙伴，会在当天聊天时顺带提一句。每位伙伴当天只问候一次。", true],
         ["weather-alert-switch", "weather-alert-copy", "weatherAlertEnabled",
-          "天气要变的时候，由一位伙伴提你一句。按亲密度挑一位，别的伙伴不重复。", ownWeatherReady],
+          "后台会单独检查预报。需要提醒时，由一位可以联系你的伙伴发消息，不等闲聊排期，也不计入闲聊额度。", ownWeatherReady],
       ]) {
         const button = document.getElementById(switchId);
         const on = globalSettings[field] !== false;
@@ -3540,7 +3540,7 @@
     // 节日与天气：茶话会自己认得节日；天气看自己填的地点。
     // 拾光记那条路只是补充，所以不再拿它当前提。
     for (const [switchId, field, onSay, offSay, needsLocation] of [
-      ["festival-switch", "festivalGreetingEnabled", "节日那天伙伴会来说一句", "已关闭，节日不再主动开口", false],
+      ["festival-switch", "festivalGreetingEnabled", "节日当天会收到一句问候", "已关闭，伙伴不会特意送节日问候", false],
       ["weather-alert-switch", "weatherAlertEnabled", "天气要变时会有伙伴提你一句", "已关闭，天气不再主动开口", true],
     ]) {
       document.getElementById(switchId).addEventListener("click", async () => {

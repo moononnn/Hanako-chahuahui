@@ -48,8 +48,6 @@ import {
 // 天气模块要的是「返回 JSON 的 fetcher」，宿主给的 fetch 回的是 Response。
 // 少套这一层，天气就永远读不出 current —— 表现就是「查不到」。
 import { createWeatherFetcher } from "./lib/weather.js";
-// 伙伴到底提没提这件事：宽松匹配，宁可当成提过，也不要重复扰民。
-import { didMentionWeatherEvent } from "./lib/weather-alert.js";
 // 地区下拉：省 / 市 / 区县三层，页面按层来取。
 import { regionOptions, lifeCityOptions } from "./lib/weather-regions.js";
 import { formatAdministrativeRegion, getAdministrativeRegion } from "./lib/administrative-divisions.js";
@@ -539,17 +537,15 @@ import { groupsFromMessages, noteSentSource, planSourceMix, recentMixGroups, sou
 import {
   claimWeatherOwner,
   dayOf as publicEventDayOf,
+  didMentionFestival,
   festivalOf,
   intimacyWeight,
   markWeatherReported,
   noteFestivalSent,
-  noteWeatherAttempt,
   pickWeatherEvent,
   readPublicAlerts,
   shouldSendFestival,
   weatherEventReported,
-  weatherPendingFor,
-  weatherRetryExhausted,
 } from "./lib/public-events.js";
 import {
   correctionsFor,
@@ -7405,18 +7401,8 @@ export function apply(ctx) {
     return { agentId, key, text: todoNudgeText(todos, { userName: USER_NAME }) };
   }
 
-  /**
-   * 公共事件（2026-10-24 定）：节日与天气这种「今天确实发生的事」，比普通由头更该开口。
-   *
-   *   节日：开了主动消息的伙伴各自说一句，一人一条。人情味来自差异，不来自统一口径。
-   *   天气：一件事只归一位。按亲密度加权抽，抽完当天定死，别人一概不提。
-   *
-   * 两种都不占每日额度，但都照旧睡着不说、照旧卡相邻间隔。
-   * 拾光记没装、快照读不到、开关关了，都当今天没这回事，聊天照常。
-   *
-   * @returns {{kind:string, reason:object, festival?:string, event?:object, day:string}|null}
-   */
-  async function resolvePublicEventFor(agentId, { now = new Date(), partners = [], blocked = false } = {}) {
+  /** 节日问候仍沿用伙伴的主动联系节奏；普通聊天另外兜底。 */
+  async function resolveFestivalFor(agentId, { now = new Date(), blocked = false } = {}) {
     if (blocked || !agentId) return null;
     const globalSettings = store.getGlobalSettings();
     if (globalSettings.publicEventsEnabled === false) return null;
@@ -7427,19 +7413,19 @@ export function apply(ctx) {
     if (globalSettings.festivalGreetingEnabled !== false) {
       // 茶话会自己的节日表先看：今天是几号、什么节，不用等别人摊出来。
       const ownFestival = ownFestivalOf(now);
-      if (ownFestival && shouldSendFestival({ festival: ownFestival, day, agentId, state: store.getGlobalRuntime() })) {
+      if (festivalGreetingPending(agentId, ownFestival, day)) {
         const hint = ownFestivalHasHint(ownFestival) ? takeFestivalHint(store, ownFestival) : "";
         diagnostics({ event: "public-event.festival", agentId, festival: ownFestival, source: "own" });
-        return { kind: "festival", festival: ownFestival, day, reason: { kind: "festival", contextText: hint } };
+        return { kind: "festival", festival: ownFestival, day, reason: { kind: "festival", festival: ownFestival, contextText: hint } };
       }
       // 自己的节日表今天没有，再看拾光记那天账本里有没有。
-      if (daybookOn()) {
+      if (!ownFestival && daybookOn()) {
         try {
           const snapshot = await readDaybook(ctx);
-          const festival = festivalOf(snapshot);
-          if (festival && shouldSendFestival({ festival, day, agentId, state: store.getGlobalRuntime() })) {
+          const festival = snapshot?.today?.date === day ? festivalOf(snapshot) : "";
+          if (festivalGreetingPending(agentId, festival, day)) {
             diagnostics({ event: "public-event.festival", agentId, festival });
-            return { kind: "festival", festival, day, reason: { kind: "festival", contextText: "" } };
+            return { kind: "festival", festival, day, reason: { kind: "festival", festival, contextText: "" } };
           }
         } catch (error) {
           diagnostics({ event: "public-event.festival.failed", agentId, error: describeError(error) });
@@ -7447,41 +7433,78 @@ export function apply(ctx) {
       }
     }
 
-    // 天气：抽一位负责人，抽到谁就是谁，别人这一轮不碰。
-    if (globalSettings.weatherAlertEnabled !== false) {
-      try {
-        // 茶话会自己的天气先算一遍；自己这边没有，再问拾光记（那边有预报，算得更细）。
-        const ownEvents = await ownWeatherEvents({
-          store,
-          fetcher: weatherJsonFetcher(),
-          now,
-        });
-        const alerts = ownEvents.length ? null : await readPublicAlerts(ctx);
-        const source = ownEvents.length ? { reason: "ok", events: ownEvents } : alerts;
-        const isReported = (key) => weatherEventReported(store.getGlobalRuntime(), key);
-        let event = pickWeatherEvent(source, now, { isReported });
-        // 这件事已经提过两次都没接住：记成提过了，不再追着念。
-        if (event && weatherRetryExhausted(store.getGlobalRuntime(), event.key)) {
-          store.setGlobalRuntime(markWeatherReported(store.getGlobalRuntime(), { eventKey: event.key, at: now }));
-          diagnostics({ event: "public-event.weather.give-up", agentId, key: event.key });
-          event = pickWeatherEvent(source, now, { isReported });
-        }
-        if (!event) return null;
-        const weights = {};
-        for (const row of partners) {
-          weights[row.id] = intimacyWeight(effectiveRelationship(store.getKnowing(row.id)));
-        }
-        const before = store.getGlobalRuntime();
-        const claimed = claimWeatherOwner({ day, eventKey: event.key, partners, weights, state: before, now });
-        if (claimed.state !== before) store.setGlobalRuntime(claimed.state);
-        if (!weatherPendingFor({ day, eventKey: event.key, agentId, state: store.getGlobalRuntime() })) return null;
-        diagnostics({ event: "public-event.weather", agentId, key: event.key, owner: claimed.ownerId, reused: claimed.reused });
-        return { kind: "weather", event, day, reason: { kind: "weather", contextText: event.facts.join("；") } };
-      } catch (error) {
-        diagnostics({ event: "public-event.weather.failed", agentId, error: describeError(error) });
-      }
-    }
     return null;
+  }
+
+  function weatherReminderEnabled(settings) {
+    return settings.rhythmProactiveEnabled === true && settings.publicEventsEnabled !== false
+      && settings.weatherAlertEnabled !== false && settings.weatherEnabled !== false;
+  }
+
+  /** 每轮先查天气；预报和提醒都不等闲聊落点、素材、额度或相邻间隔。 */
+  async function runWeatherReminder(partners, now) {
+    const settings = store.getGlobalSettings();
+    if (!weatherReminderEnabled(settings)) return null;
+    const locationKey = ({ weatherLocation, weatherArea }) => JSON.stringify([weatherLocation, weatherArea]);
+    const ownEvents = await ownWeatherEvents({
+      store, fetcher: weatherJsonFetcher(), now,
+      onForecastError: (error) => diagnostics({ event: "public-event.weather.forecast-failed", error: describeError(error) }),
+    });
+    const source = ownEvents.length ? { reason: "ok", events: ownEvents } : await readPublicAlerts(ctx);
+    const eligible = (agentId) => isSettled(agentId) && !hasReplyInFlight(agentId)
+      && !hasUnseenUserMessage(store.getThread(agentId).messages)
+      && autonomousGateNow(agentId, "proactive", { weatherReminder: true }).ok;
+    const candidates = partners.filter(({ id }) => !autonomousLanes.has(id) && eligible(id));
+    if (!candidates.length) return null;
+    const pick = (at, runtime) => {
+      // 不让多个普通变化每五分钟刷一条；严重天气不用等普通天气的间隔。
+      const last = Date.parse(runtime.publicEvents?.weather?.sentAt ?? "") || 0;
+      const duringGap = last && at.getTime() - last < 20 * 60_000;
+      const currentSource = duringGap && source?.reason === "ok"
+        ? { ...source, events: source.events.filter((row) => row?.kind === "severe") }
+        : source;
+      return pickWeatherEvent(currentSource, at, { isReported: (key) => weatherEventReported(runtime, key) });
+    };
+    const before = store.getGlobalRuntime();
+    const event = pick(new Date(), before);
+    if (!event) return null;
+    const old = before.publicEvents?.weather;
+    const matchingOwner = old?.eventKey === event.key && candidates.some(({ id }) => id === old.ownerId);
+    const { ownerId: agentId } = matchingOwner ? old : claimWeatherOwner({
+      day: publicEventDayOf(), eventKey: event.key, partners: candidates,
+      weights: Object.fromEntries(candidates.map(({ id }) => [id, intimacyWeight(effectiveRelationship(store.getKnowing(id)))])),
+      now,
+    });
+    if (!agentId) return null;
+    return withAutonomousLane(agentId, () => withGlobalAutonomousLane(() => {
+      const sentAt = new Date();
+      const runtime = store.getGlobalRuntime();
+      const currentSettings = store.getGlobalSettings();
+      if (!weatherReminderEnabled(currentSettings) || locationKey(currentSettings) !== locationKey(settings)
+        || publicEventDayOf(sentAt) !== publicEventDayOf(now) || !eligible(agentId)) return null;
+      const currentEvent = pick(sentAt, runtime);
+      if (currentEvent?.key !== event.key) return null;
+      const facts = currentEvent.facts.filter((fact) => fact !== "天气转坏");
+      const text = `看了眼预报，${(facts.length ? facts : currentEvent.facts).join("，")}。`;
+      const stored = appendPartnerMessage(agentId, {
+        role: "assistant", text, bubbles: [text], proactive: true, form: "word", proactiveKind: "proactive",
+        proactiveContext: { kind: "reason", reason: { kind: "weather", candidates: [] } },
+      });
+      if (!stored) return null;
+      // 保留旧版最后一次成功记录，再记新事件：换事件或跨过零点也不会重发。
+      const previous = runtime.publicEvents?.weather;
+      const withPrevious = previous?.eventKey && previous.sentAt
+        ? markWeatherReported(runtime, { eventKey: previous.eventKey, at: sentAt }) : runtime;
+      const marked = markWeatherReported(withPrevious, { eventKey: event.key, at: sentAt });
+      const noted = noteSent({ state: store.getProactiveState(agentId), globalState: marked, now: sentAt }, { freeOfQuota: true });
+      store.setProactiveState(agentId, noted.state);
+      const publicEvents = noted.globalState.publicEvents;
+      store.setGlobalRuntime({ ...noted.globalState, publicEvents: { ...publicEvents, weather: {
+        ...publicEvents.weather, day: publicEventDayOf(sentAt), eventKey: event.key, ownerId: agentId, sentAt: sentAt.toISOString(),
+      } } });
+      diagnostics({ event: "public-event.weather.sent", agentId, key: event.key });
+      return { agentId, action: "weather", key: event.key };
+    }));
   }
 
   let proactiveTickPromise = null;
@@ -7524,6 +7547,12 @@ export function apply(ctx) {
     const globalSettings = store.getGlobalSettings();
     const now = new Date();
     const report = [];
+    try {
+      const weather = await runWeatherReminder(partners, now);
+      if (weather) report.push(weather);
+    } catch (error) {
+      diagnostics({ event: "public-event.weather.failed", error: describeError(error) });
+    }
     /** 一轮 tick 最多自省一位，别一次叫一群模型 */
     let reviewedThisTick = false;
     let exploredThisTick = false;
@@ -7802,9 +7831,8 @@ export function apply(ctx) {
       const contactPolicy = contactPolicyFor(agentId, now, "proactive");
       // 公共事件（2026-10-24）：节日与天气这种今天确实发生的事，优先于普通由头。
       // 这一轮已经带着到点待办、等回音、睡前收尾、新闻视频时就不插队。
-      let publicEvent = await resolvePublicEventFor(agentId, {
+      let publicEvent = await resolveFestivalFor(agentId, {
         now,
-        partners,
         blocked: Boolean(todoHere || followup || farewellSend || candidateVideo || candidateNews),
       });
       // 这轮是不是由到点待办托着：由的话，日上限和相邻间隔都不算在它头上（2026-10-09）。
@@ -8346,6 +8374,9 @@ export function apply(ctx) {
           morningFirst,
           todoNudge: carriedTodo ? todoNudge.text : "",
           publicEvent,
+          stillCurrent: publicEvent?.kind === "festival" ? () => !hasReplyInFlight(agentId)
+            && threadStamp(agentId) === stamp && publicEventDayOf() === publicEvent.day
+            && festivalGreetingPending(agentId, publicEvent.festival, publicEvent.day) : null,
         });
         if (!delivered.ok) return delivered;
         const sentAt = new Date();
@@ -8355,19 +8386,11 @@ export function apply(ctx) {
         );
         store.setProactiveState(agentId, noted.state);
         store.setGlobalRuntime(noted.globalState);
-        // 公共事件说出口才算数：节日一人一条、天气一件事一个人，都在这里落账。
-        if (publicEvent?.kind === "festival") {
+        // 主动问候确实提到了节日，才与正常聊天共用这笔账。
+        if (publicEvent?.kind === "festival" && didMentionFestival(visibleTextOf(delivered.bubbles ?? []), publicEvent.festival)) {
           store.setGlobalRuntime(noteFestivalSent(store.getGlobalRuntime(), {
             festival: publicEvent.festival, day: publicEvent.day, agentId, at: sentAt,
           }));
-        } else if (publicEvent?.kind === "weather") {
-          // 说到点子上（提到了雨、伞、降温这些词）才算这件事说完；没提到就记一次待补报，最多两次。
-          const sentText = visibleTextOf(delivered.bubbles ?? []);
-          const mentioned = didMentionWeatherEvent(sentText, publicEvent.event);
-          store.setGlobalRuntime(noteWeatherAttempt(store.getGlobalRuntime(), {
-            day: publicEvent.day, eventKey: publicEvent.event.key, agentId, mentioned, at: sentAt,
-          }));
-          diagnostics({ event: "public-event.weather.attempt", agentId, key: publicEvent.event.key, mentioned });
         }
         return { ...delivered, sentAt, carriedTodo };
       }));
@@ -10237,6 +10260,15 @@ export function apply(ctx) {
    * 生成一份回复并落库。同步那条路（她在场）和异步那条路都用它。
    * 只管生成与入账，节奏、提醒那些外面各自接。
    */
+  function festivalGreetingPending(agentId, festival, day) {
+    const settings = store.getGlobalSettings();
+    if (settings.publicEventsEnabled === false || settings.festivalGreetingEnabled === false
+      || !shouldSendFestival({ festival, day, agentId, state: store.getGlobalRuntime() })) return false;
+    // 旧版本的自然聊天没记过这笔账，升级当天也别把已说过的节日再说一遍。
+    return !store.getThread(agentId).messages.some((row) => row.role === "assistant" && !row.recalled
+      && isSpeechMessage(row) && didMentionFestival(row.text, festival) && publicEventDayOf(row.at) === day);
+  }
+
   async function composeReply(agentId, { repliedTo = null, mayPass = false, currentMessageId = null, excludeMessageId = null, replaceMessageId = null, isCurrent = null, onCapture = null, signal = null } = {}) {
     signal?.throwIfAborted();
     if (focusCompanion.active()?.companionId === agentId) return { ok: false, reason: 'silent', generationMs: 0 };
@@ -10348,6 +10380,8 @@ export function apply(ctx) {
     const previousAssistantText = followupGap >= 0 && followupGap <= 10 * 60_000 ? previousAssistant?.text : "";
     let daybookText = "";
     let festivalText = "";
+    const festivalNow = new Date();
+    const festivalDay = publicEventDayOf(festivalNow);
     const daybookTopics = daybookOn()
       ? daybookQueryTopics(latestUser?.text, { previousAssistantText })
       : [];
@@ -10373,7 +10407,7 @@ export function apply(ctx) {
       const own = await buildOwnDayContext({
         store,
         fetcher: weatherJsonFetcher(),
-        now: new Date(),
+        now: festivalNow,
         userName: USER_NAME,
         // 同一片天冷却期内不重复摆：上一次是什么时候提的，ta 自己那份账里。
         lastWeatherState: {
@@ -10437,8 +10471,13 @@ export function apply(ctx) {
     // 拾光记那份可能还是旧的「窗外：」，新写法是「她那边的窗外：」——两种都得能摘掉。
     if (ownWeather?.line) mergedDaybook = mergedDaybook.replace(/^(?:.*那边的)?窗外：.*$/m, "");
     mergedDaybook = mergedDaybook.replace(/\n{3,}/g, "\n\n").trim();
-    // 节日那一段优先；没有节日才轮到节气；两个都空才用拾光记自己那份。
-    daybookText = [ownDayText, mergedDaybook, ownFestivalText || ownSolarTermText || festivalText].filter(Boolean).join("\n\n");
+    // 优先用茶话会日历，拾光记快照只接受同一天。问候与日常情境的去重账分开。
+    const replyFestival = ownFestival || (daybookSnapshot?.today?.date === festivalDay ? festivalOf(daybookSnapshot) : "");
+    const shouldGreetInReply = !replaceMessageId && festivalGreetingPending(agentId, replyFestival, festivalDay);
+    const festivalCue = shouldGreetInReply
+      ? `${ownFestivalText || festivalText}\n这一轮先回正题，再明确提到${replyFestival}，轻轻一句就好。`
+      : "";
+    daybookText = [ownDayText, mergedDaybook, festivalCue || ownSolarTermText].filter(Boolean).join("\n\n");
     const targetIndex = windowed.findLastIndex((row) => row.id === replyTargetId);
     const throughTarget = targetIndex >= 0 ? windowed.slice(0, targetIndex + 1) : [];
     const currentRows = throughTarget.slice(throughTarget.findLastIndex((row) => row.role === "assistant" && !row.recalled) + 1)
@@ -11376,6 +11415,20 @@ export function apply(ctx) {
         return { ok: false, reason: "silent", generationMs };
       }
     }
+    // 只在真正出站时补一句，避免模型漏说；撤回、过时、未成功发送的稿都不记账。
+    const outgoingAt = new Date();
+    const greetNow = shouldGreetInReply && publicEventDayOf(outgoingAt) === festivalDay
+      && festivalGreetingPending(agentId, replyFestival, festivalDay);
+    if (greetNow && !didMentionFestival(visibleTextOf(bubbles), replyFestival)) {
+      const greeting = `对了，今天是${replyFestival}，愿你过得舒心呀。`;
+      const lastText = bubbles.findLastIndex((piece) => !isStickerBubble(piece));
+      // 合成过语音时独立成泡，避免客户端把已念的原句连同补句再显示一次。
+      if (!preparedVoice?.ok && lastText >= 0 && bubbles.length >= (store.getPref(agentId).maxBubbles ?? 6)) {
+        bubbles[lastText] += `\n${greeting}`;
+      } else {
+        bubbles.splice(lastText + 1, 0, greeting);
+      }
+    }
     const reply = {
       role: "assistant",
       text: visibleTextOf(bubbles) || (replyAttachment ? "[图片]" : ""),
@@ -11390,6 +11443,9 @@ export function apply(ctx) {
     };
     const stored = appendPartnerMessage(agentId, reply, preparedVoice, replaceMessageId);
     if (!stored) return { ok: false, reason: "message-missing", generationMs };
+    if (greetNow) {
+      store.setGlobalRuntime(noteFestivalSent(store.getGlobalRuntime(), { festival: replyFestival, day: festivalDay, agentId, at: outgoingAt }));
+    }
     // 顺手点一下：她这句里有我接住的东西，回完话顺手在她那条上点一下。
     // 改稿重发的旧轮不重复点；额度、已读、同一条不重复都由 commitFeedLike 挡。
     if (feedMarker.found && !replaceMessageId) commitFeedLike(agentId, replyTargetId);
@@ -11637,7 +11693,7 @@ export function apply(ctx) {
     });
   }
 
-  function autonomousGateNow(agentId, kind = "proactive", { ignoreSleep = false, todoReminder = false, freeOfQuota = false, imageChannel = false } = {}) {
+  function autonomousGateNow(agentId, kind = "proactive", { ignoreSleep = false, todoReminder = false, freeOfQuota = false, imageChannel = false, weatherReminder = false } = {}) {
     if (focusCompanion.active()) return { ok: false, reason: 'focus', now: new Date() };
     const now = new Date();
     const settings = store.getPartnerSettings(agentId);
@@ -11655,6 +11711,7 @@ export function apply(ctx) {
         todoReminder,
         freeOfQuota,
         imageChannel,
+        weatherReminder,
       }),
       contactPolicy,
       now,
@@ -15719,7 +15776,8 @@ export function apply(ctx) {
 
       if (DEV_TOOLS) app.post("/proactive/tick", async (c) => {
         try {
-          return c.json({ ok: true, result: await runProactiveTick({ force: true }) });
+          const body = await c.req.json().catch(() => null);
+          return c.json({ ok: true, result: await runProactiveTick({ force: body?.force !== false }) });
         } catch (error) {
           return c.json({ ok: false, error: describeError(error) }, 500);
         }

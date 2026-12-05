@@ -151,11 +151,10 @@ test("index保留await调用与开关门禁，检测接线不再探旧插件文�
   assert.ok(source.includes("daybookInstalled: await shiguangjiInstalled()"));
   assert.ok(source.includes("daybookOn() ? await readDaybook(ctx) : null") || source.includes("await readDaybookVerbose(ctx)"));
   assert.ok(source.includes("buildFestivalResponseText(daybookSnapshot, { userName: USER_NAME })"), "普通回复应从当前快照生成节日回应引导");
-  // 节日回应不进按天去重那笔账：它跟着自己那份节日走，自己的没有才用拾光记那份。
-  assert.ok(
-    /daybookText = \[ownDayText, mergedDaybook, ownFestivalText \|\| ownSolarTermText \|\| festivalText\]\.filter\(Boolean\)\.join\("\\n\\n"\)/.test(source),
-    "节日回应不应被日常背景的按天去重吞掉；节日缺席时由节气那一层补位",
-  );
+  assert.ok(source.includes('daybookSnapshot?.today?.date === festivalDay ? festivalOf(daybookSnapshot)'),
+    "回退到拾光记节日时须确认快照是当日");
+  assert.ok(source.includes('daybookText = [ownDayText, mergedDaybook, festivalCue || ownSolarTermText]'),
+    "节日问候独立于日常情境去重；没有问候时保留节气背景");
   assert.ok(source.includes("buildOwnDayContext("), "普通回复应先拼茶话会自己那一份（天气与节日不借拾光记）");
   assert.ok(
     source.includes("ownSolarTermText = own.solarTermText || \"\""),
