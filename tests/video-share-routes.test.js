@@ -318,6 +318,26 @@ for (const change of ["global-off", "partner-off", "video-partner-off", "total-l
   });
 }
 
+test("一起听期间不发送候选视频，留着散场后分享", { skip: SKIP_DEV }, async (t) => {
+  const app = await boot(t);
+  await app.request("POST", "/music/playback", { json: { together: { agentId: AGENT, state: "joined", since: now() } } });
+  app.models.answer(() => true, "半岛铁盒用石膏浇筑，泡沫板做模具，这做法挺有趣");
+  await app.request("POST", "/proactive/tick", { json: {} });
+  const store = disk(app);
+  assert.equal(store.getVideoBook(AGENT).shares.length, 0);
+  assert.equal(store.getVideoBook(AGENT).pending.length, 1);
+  assert.equal(store.getVideoBook(AGENT).pending[0].offeredAt, null);
+  assert.equal(reopenThread(app.dataDir, AGENT).some((row) => row.videoId), false);
+});
+
+test("视频生成中开始一起听，旧稿不发送也不扣名额", { skip: SKIP_DEV }, async (t) => {
+  const app = await boot(t);
+  await sendVideo(app, "半岛铁盒用石膏浇筑，泡沫板做模具，这做法挺有趣", () =>
+    app.request("POST", "/music/playback", { json: { together: { agentId: AGENT, state: "joined", since: now() } } }));
+  assert.equal(disk(app).getVideoBook(AGENT).shares.length, 0);
+  assert.equal(disk(app).getVideoBook(AGENT).pending[0]?.offeredAt, null);
+});
+
 test("模型没写链接也由系统补上分享文案，仍算分享成功", { skip: SKIP_DEV }, async (t) => {
   const app = await boot(t);
   await sendVideo(app, "这个半岛铁盒做得真有意思。");

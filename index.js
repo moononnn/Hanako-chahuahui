@@ -1095,6 +1095,11 @@ export function apply(ctx) {
     return `${parts.join("，")}。`;
   }
 
+  function isListeningTogetherWith(agentId) {
+    const together = musicPlayback.get()?.together;
+    return together?.state === "joined" && together.agentId === agentId;
+  }
+
   const imageReferences = createImageReferences(ctx.dataDir);
   let imageQuota = null;
   let imageQuotaError = null;
@@ -5720,6 +5725,7 @@ export function apply(ctx) {
         return { ok: false, reason: "video-login-notice-stale" };
       }
     }
+    if (video && isListeningTogetherWith(agentId)) return { ok: false, reason: "video-together-active" };
     const shareableVideo = interestContent && video && videoPartnerEnabled(agentId) && videoQuota() ? video : null;
     // 新闻排在观察式前面（2026-10-20）：它一天最多两条、有冷却，而观察式已经限了每日一条。
     // 这样“有话想说”的名额优先给外面正在发生的事，种子和探索发现留在账上等下一次。
@@ -6440,7 +6446,7 @@ export function apply(ctx) {
     // 先完成可能等待网络的登录复核，再同步核门禁并落消息，避免await后放出旧稿。
     const finalVideoLogin = videoLoginNotice ? await videoLoginManager.status() : null;
     if ((shareableVideo || videoLoginNotice) && (!videoPartnerEnabled(agentId)
-      || (shareableVideo && !videoQuota()) || store.getGlobalSettings().rhythmProactiveEnabled !== true
+      || (shareableVideo && (!videoQuota() || isListeningTogetherWith(agentId))) || store.getGlobalSettings().rhythmProactiveEnabled !== true
       || store.getPartnerSettings(agentId).proactiveEnabled === false || !autonomousGateNow(agentId, "proactive").ok
       || focusCompanion.active() || threadStamp(agentId) !== videoStamp || hasReplyInFlight(agentId)
       || (shareableVideo && !store.getVideoBook(agentId).pending.some((row) => row.id === shareableVideo.id && row.context === shareableVideo.context))
@@ -7538,7 +7544,8 @@ export function apply(ctx) {
         devForceInterest === agentId ? null :
         // __CHAHUAHUI_DEV_ONLY_END__
         followup
-      ) || !videoPartnerEnabled(agentId) || !videoQuota(now) ? null : nextVideoCandidate(store.getVideoBook(agentId), now);
+      ) || isListeningTogetherWith(agentId) || !videoPartnerEnabled(agentId) || !videoQuota(now)
+        ? null : nextVideoCandidate(store.getVideoBook(agentId), now);
       const seedCandidate = followup?.read
         ? null
         : pickSeed(seedBook, {
