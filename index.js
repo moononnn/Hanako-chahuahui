@@ -247,7 +247,7 @@ import {
 } from "./lib/music-taste.js";
 import { createMusicPlayback, DEFAULT_PLAYBACK, playbackLine } from "./lib/music-playback.js";
 import { createPartnerPlaying } from "./lib/partner-playing.js";
-import { createMusicDropby } from "./lib/music-dropby.js";
+import { createMusicDropby, pickTogetherCandidates } from "./lib/music-dropby.js";
 import { createMusicQueue } from "./lib/music-queue.js";
 import { createMusicSolo, captureSoloSnapshot, restoreSoloQueue, queueIsSessionQueue } from "./lib/music-solo.js";
 import { createMusicCache } from "./lib/music-cache.js";
@@ -5735,7 +5735,7 @@ export function apply(ctx) {
     ].join("\n");
   }
 
-  async function deliverProactive(agentId, { partnerName, topic, hobby, discovery, seed, video = null, news = null, videoLoginNotice = null, photoShare = null, photoContext = null, reason = null, reasonCandidates = [], exception, followup, wakeEcho, sceneEcho, kind = "proactive", activity = null, sleepStart = "", greetingOnly = false, morningFirst = false, todoNudge = "", publicEvent = null, musicDropby = null }) {
+  async function deliverProactive(agentId, { partnerName, topic, hobby, discovery, seed, video = null, news = null, videoLoginNotice = null, photoShare = null, photoContext = null, reason = null, reasonCandidates = [], exception, followup, wakeEcho, sceneEcho, kind = "proactive", activity = null, sleepStart = "", greetingOnly = false, morningFirst = false, todoNudge = "", publicEvent = null, musicDropby = null, stillCurrent = null }) {
     const photoStamp = threadStamp(agentId);
     const videoStamp = video || videoLoginNotice ? photoStamp : null;
     await loadUserName();
@@ -5976,7 +5976,8 @@ export function apply(ctx) {
                 adaptationText,
                 currentTimeText,
                 track: musicDropby?.track ?? null,
-                mode: musicDropby?.mode === "invite" ? "invite" : "chat",
+                mode: musicDropby?.mode === "invite" ? "invite" : musicDropby?.mode === "together" ? "together" : "chat",
+                candidates: Array.isArray(musicDropby?.candidates) ? musicDropby.candidates : [],
               })
             : proactiveSpec({ partnerName, userName: USER_NAME, personaText, hobby: shareableHobby, discovery: shareableDiscovery, seed: shareableSeed, interestHistory, video: shareableVideo, news: shareableNews, videoLoginNotice, memoryText, relationNote, adaptationText, searchContext, currentTimeText, followup, wakeEcho, sceneEcho, contextText, todoNudge, stickerText, userRhythmText: userRhythm, workfeedText, greetingOnly, morningFirst: morningFirstScene, askBudgetSpent: askSpent, reason: sendReason, introducedText, moodText: moodLineFor(agentId), bubbleText });
 
@@ -6514,6 +6515,14 @@ export function apply(ctx) {
       releaseVoiceGeneration(preparedVoice);
       return { ok: false, reason: "news-stale" };
     }
+    // 合听那条路的旧稿防线（2026-12-05）：模型跑得久，出站前再核一次这一场和这一首；
+    // 中间散了、停了或换了歌，这条就不发，也不记成「这场说过了」。
+    if (typeof stillCurrent === "function" && stillCurrent() === false) {
+      if (preparedImage.attachment) removeAttachment(preparedImage.attachment.id);
+      releaseVoiceGeneration(preparedVoice);
+      diagnostics({ event: "proactive.stale", agentId, kind, reason: "still-current" });
+      return { ok: false, reason: "stale" };
+    }
     // 这条是拿哪条由头开的口：落在已有的 proactiveContext 里，不另立一套 schema。
     // 有跟进语境时照旧用 proactiveContextFor 的那份，只多挂一个 reason；
     // 没有跟进语境但这一轮走了关系式由头，就只为记下这个 kind（回复那侧只认 kind / previousText）。
@@ -6722,19 +6731,121 @@ export function apply(ctx) {
    * 只是由头不一样：就是“听见她在听这首”这一件事。
    * 真发不发还看 lib/music-dropby.js 那本账：刚点开不说、一首只说一次、隔三小时、一天两条。
    */
-  async function deliverMusicDropby(agentId, { partnerName, track, mode, sleepStart = "" }) {
+  /**
+   * 合听这一场此刻的身份：谁这一场、哪一首、还在不在放。
+   *
+   * 认的是播放器实际上报的那一份（队列 + trackId + playing），不是邀请里冻结的
+   * trackId——那一首可能早被切走了，拿它去说话就是对着旧歌开口。
+   */
+  function togetherNowSnapshot(agentId) {
+    const playback = musicPlayback.get();
+    const together = playback.together ?? null;
+    const listening = herListeningNow();
+    const track = nowPlayingTrack(musicQueue.get(), playback);
+    const sessionId = togetherInviteId(together);
+    const base = {
+      ok: false, reason: "no-session", agentId, sessionId, trackId: "", track: null,
+      playing: false, progress: 0, together, candidates: [],
+    };
+    if (!together) return base;
+    if (together.state !== "joined") { base.reason = "not-joined"; return base; }
+    if (together.agentId !== agentId) { base.reason = "not-yours"; return base; }
+    if (!listening.playing) { base.reason = "not-playing"; return base; }
+    if (!track || String(playback.trackId) !== String(track.id)) { base.reason = "no-track"; return base; }
+    if (!sessionId) { base.reason = "no-session-id"; return base; }
+    base.ok = true;
+    base.reason = "";
+    base.trackId = String(track.id);
+    base.track = track;
+    base.playing = true;
+    base.progress = Number(playback.progress) || 0;
+    base.sessionId = sessionId;
+    base.candidates = pickTogetherCandidates({
+      track,
+      partnerLists: musicLists.of(agentId),
+      herLists: musicLists.of(""),
+    });
+    return base;
+  }
+
+  /** 出站前/落笔前核一次：还是这一场、还是这一首、还在放。 */
+  function verifyTogetherDelivery(agentId, session) {
+    const snapshot = togetherNowSnapshot(agentId);
+    const ok = snapshot.ok
+      && String(session?.sessionId ?? "") === snapshot.sessionId
+      && String(session?.trackId ?? "") === snapshot.trackId;
+    return { ok, reason: ok ? "" : "stale", snapshot };
+  }
+
+  /**
+   * 合听时就着此刻这一首搭一句（2026-12-05）。
+   *
+   * 跟独听那条「路过搭一句」分开：只在 joined 这一场里说，一场只说一次，
+   * 账在 lib/music-dropby.js 自己那本里，不串独听的冷却和额度。
+   */
+  async function runTogetherMusicDropby(agentId) {
+    const snapshot = togetherNowSnapshot(agentId);
+    if (!snapshot.ok) return { ok: true, reason: snapshot.reason, together: true };
+    const decision = musicDropby.decideTogether({
+      together: snapshot.together,
+      trackId: snapshot.trackId,
+      playing: snapshot.playing,
+      sessionId: snapshot.sessionId,
+      progress: snapshot.progress,
+    });
+    if (!decision.ok) return { ok: true, reason: decision.reason, together: true };
+    let partnerName = agentId;
+    try {
+      const rows = await listPartners();
+      const partner = rows.find((one) => one.id === agentId);
+      if (partner?.name) partnerName = partner.name;
+    } catch { /* 拿不到名字就先用 id，不妨碍这一句 */ }
+    const settings = store.getPartnerSettings(agentId);
+    const sent = await deliverMusicDropby(agentId, {
+      partnerName,
+      track: {
+        trackId: snapshot.trackId,
+        title: snapshot.track.title,
+        artists: snapshot.track.artists,
+        album: snapshot.track.album ?? "",
+      },
+      mode: "together",
+      candidates: snapshot.candidates,
+      session: { sessionId: snapshot.sessionId, trackId: snapshot.trackId },
+      sleepStart: formatSleep(settings.sleep),
+    });
+    return sent.ok
+      ? { ok: true, sentAt: sent.sentAt, agentId, mode: "together" }
+      : { ...sent, together: true };
+  }
+
+  async function deliverMusicDropby(agentId, { partnerName, track, mode, sleepStart = "", candidates = [], session = null }) {
     const stamp = threadStamp(agentId);
+    const togetherLane = mode === "together" && Boolean(session);
     return withAutonomousLane(agentId, () => withGlobalAutonomousLane(async () => {
       if (hasReplyInFlight(agentId) || threadStamp(agentId) !== stamp) return { ok: false, reason: "reply-in-flight" };
+      // 模型之前先核一次：这一场还是这一场，这首还是此刻在放的那首。
+      const preflight = togetherLane ? verifyTogetherDelivery(agentId, session) : null;
+      if (preflight && !preflight.ok) return { ok: false, reason: preflight.reason || "stale" };
       const finalGate = autonomousGateNow(agentId, "proactive", { ignoreSleep: true });
       if (!finalGate.ok) return { ok: false, reason: finalGate.reason, gateBlocked: true };
       const delivered = await deliverProactive(agentId, {
         partnerName,
         kind: "music",
-        musicDropby: { track, mode },
+        musicDropby: { track, mode, candidates },
         sleepStart,
+        ...(preflight ? { stillCurrent: () => verifyTogetherDelivery(agentId, session).ok } : {}),
       });
-      if (!delivered.ok) return delivered;
+      if (!delivered.ok) {
+        // 没发成的那次不该吃掉额度；安静的这一次也不许立刻重来。
+        if (togetherLane) musicDropby.markTogetherQuiet(session.sessionId ?? "", session.trackId ?? "");
+        return delivered;
+      }
+      if (togetherLane) {
+        // 成功落笔就记到原场次；落笔后的切歌不能抹掉已经发送的消息。
+        musicDropby.markTogetherSent(session.sessionId, session.trackId);
+        return { ok: true, sentAt: new Date(), mode: "together" };
+      }
       // 真发出去了才记这一笔：没发成的那次不该吃掉额度。
       musicDropby.markSent(track?.trackId ?? track?.id ?? "");
       return { ok: true, sentAt: new Date() };
@@ -6755,6 +6866,11 @@ export function apply(ctx) {
 
   async function runMusicDropbyTickInternal() {
     if (focusCompanion.active()) return { ok: true, reason: "focus" };
+    // 已经在一起听时走合听那条路（2026-12-05）：一场只说一次，账独立。
+    const activeTogether = musicPlayback.get()?.together ?? null;
+    if (activeTogether?.state === "joined" && activeTogether.agentId) {
+      return runTogetherMusicDropby(activeTogether.agentId);
+    }
     const seen = musicDropby.current();
     // 「换过这首歌」不等于「还在放」（2026-12-04）：她停了或已经切去别的歌，就不该再凑上来搭话。
     const now = herListeningNow();
@@ -15604,6 +15720,15 @@ export function apply(ctx) {
       if (DEV_TOOLS) app.post("/proactive/tick", async (c) => {
         try {
           return c.json({ ok: true, result: await runProactiveTick({ force: true }) });
+        } catch (error) {
+          return c.json({ ok: false, error: describeError(error) }, 500);
+        }
+      });
+
+      // 内测：立刻跑一次「她放歌时搭一句」的巡检，不必等五分钟（合听那条也在这里面）。
+      if (DEV_TOOLS) app.post("/music/dropby/tick", async (c) => {
+        try {
+          return c.json({ ok: true, result: await runMusicDropbyTick() });
         } catch (error) {
           return c.json({ ok: false, error: describeError(error) }, 500);
         }

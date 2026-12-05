@@ -15,7 +15,12 @@ import {
   DROPBY_COOLDOWN_MS,
   DROPBY_DAILY_CAP,
   DROPBY_WINDOW_MS,
+  TOGETHER_COOLDOWN_MS,
+  TOGETHER_MIN_PROGRESS_S,
+  TOGETHER_QUIET_MS,
   decideDropby,
+  decideTogetherDropby,
+  pickTogetherCandidates,
   createMusicDropby,
   dayOf,
 } from "../lib/music-dropby.js";
@@ -109,4 +114,115 @@ test("账本：同一首反复上报不刷新时间，真发了才记一次", ()
   book.saw({ id: "t4", title: "宿敌", artists: "许嵩" });
   clock = new Date(clock.getTime() + 60 * 1000);
   assert.equal(book.decide({ ownIds: [] }).reason, "daily-cap", "一天两条说到顶");
+});
+
+/* ── 合听时的主动搭话（2026-12-05）─────────────────────────────
+
+ * 独听那条「路过搭一句」在 joined/invited 明确不插嘴，合听另走一条路：
+ * 就着此刻真在放的那首说一句，一场只说一次，账独立于独听那本。
+ */
+
+const togetherBase = {
+  together: { agentId: "nova", state: "joined", since: NOW.toISOString(), inviteId: "sess-1" },
+  trackId: "t1",
+  playing: true,
+  sessionId: "sess-1",
+  progress: 120,
+  ownSessionId: "",
+  lastAt: "",
+  quietSessionId: "",
+  quietTrackId: "",
+  quietAt: "",
+  now: NOW,
+};
+
+test("基线：独听那条在 joined/invited 明确不插嘴（合听另走一条路）", () => {
+  assert.equal(decideDropby({ ...base, seen: seen(), together: { state: "joined", agentId: "nova" } }).reason, "together");
+  assert.equal(decideDropby({ ...base, seen: seen(), together: { state: "invited", agentId: "nova" } }).reason, "together");
+});
+
+test("合听搭话：刚点开的不说，听进去一点才说", () => {
+  assert.equal(decideTogetherDropby({ ...togetherBase, progress: 0 }).reason, "too-soon");
+  assert.equal(decideTogetherDropby({ ...togetherBase, progress: TOGETHER_MIN_PROGRESS_S - 1 }).reason, "too-soon");
+  assert.equal(decideTogetherDropby({ ...togetherBase, progress: TOGETHER_MIN_PROGRESS_S }).ok, true);
+});
+
+test("合听搭话：暂停、没歌、没场、不是这场的人都不说", () => {
+  assert.equal(decideTogetherDropby({ ...togetherBase, playing: false }).reason, "not-playing");
+  assert.equal(decideTogetherDropby({ ...togetherBase, trackId: "" }).reason, "no-track");
+  assert.equal(decideTogetherDropby({ ...togetherBase, sessionId: "" }).reason, "no-session");
+  assert.equal(decideTogetherDropby({ ...togetherBase, together: { ...togetherBase.together, state: "invited" } }).reason, "not-together");
+  assert.equal(decideTogetherDropby({ ...togetherBase, together: null }).reason, "not-together");
+});
+
+test("合听搭话：一场只说一次，跨场冷却，独听那本账不算", () => {
+  assert.equal(decideTogetherDropby({ ...togetherBase, ownSessionId: "sess-1" }).reason, "session-said");
+  assert.equal(decideTogetherDropby({ ...togetherBase, lastAt: new Date(NOW.getTime() - 60 * 1000).toISOString() }).reason, "cooldown");
+  assert.equal(decideTogetherDropby({
+    ...togetherBase,
+    lastAt: new Date(NOW.getTime() - TOGETHER_COOLDOWN_MS - 1000).toISOString(),
+  }).ok, true);
+  // 独听的 lastAt/said 跟这条无关：合听只读自己那本。
+  assert.equal(decideTogetherDropby({ ...togetherBase, lastAt: "" }).ok, true);
+});
+
+test("合听搭话：安静过的那一次有界，不盯着同一首问", () => {
+  const quiet = new Date(NOW.getTime() - 60 * 1000).toISOString();
+  assert.equal(decideTogetherDropby({ ...togetherBase, quietSessionId: "sess-1", quietTrackId: "t1", quietAt: quiet }).reason, "quiet");
+  assert.equal(decideTogetherDropby({ ...togetherBase, quietSessionId: "sess-1", quietTrackId: "t2", quietAt: quiet }).ok, true, "换了歌不算同一首");
+  assert.equal(decideTogetherDropby({
+    ...togetherBase, quietSessionId: "sess-1", quietTrackId: "t1",
+    quietAt: new Date(NOW.getTime() - TOGETHER_QUIET_MS - 1000).toISOString(),
+  }).ok, true, "过了安静窗还能再说");
+});
+
+test("合听候选：只挑 ta 自己歌单里同一位歌手的，排除此刻这首和她任何一张歌单里已有的", () => {
+  const track = { id: "11", title: "此刻", artists: "周杰伦", album: "范特西" };
+  const partnerLists = [{
+    id: "lst_a", name: "夜里开车", tracks: [
+      { id: "21", title: "夜曲", artists: "周杰伦", album: "十一月的萧邦" },
+      { id: "22", title: "晴天", artists: "周杰伦", album: "叶惠美" },
+      { id: "23", title: "消愁", artists: "毛不易", album: "平凡的一天" },
+      { id: "24", title: "双人份", artists: "周杰伦、费玉清", album: "啊" },
+    ],
+  }];
+  const herLists = [{
+    id: "lst_her", name: "我喜欢的", tracks: [
+      { id: "21", title: "夜曲", artists: "周杰伦", album: "十一月的萧邦" },
+    ],
+  }];
+  const picks = pickTogetherCandidates({ track, partnerLists, herLists, limit: 3 });
+  const ids = picks.map((row) => row.id);
+  assert.equal(ids.includes("11"), false, "此刻这首不算");
+  assert.equal(ids.includes("21"), false, "她任何一张歌单里已有的不算");
+  assert.equal(ids.includes("23"), false, "不同歌手不算");
+  assert.deepEqual(ids, ["22", "24"], "同歌手且不在她歌单里的，按歌单顺序取");
+  assert.equal(picks[0].album, "叶惠美");
+  assert.equal(picks[0].listName, "夜里开车");
+  assert.deepEqual(pickTogetherCandidates({ track: { id: "11", title: "此刻", artists: "" }, partnerLists, herLists }), [], "没有歌手名不猜");
+});
+
+test("合听账本：一场一次、安静一次都落盘，独听那本不动", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "chahuahui-together-dropby-"));
+  let clock = NOW;
+  const book = createMusicDropby(dir, { now: () => clock });
+  book.saw({ id: "t1", title: "夜曲", artists: "周杰伦" });
+  const args = () => ({
+    together: { agentId: "nova", state: "joined", since: NOW.toISOString(), inviteId: "sess-1" },
+    trackId: "t1",
+    playing: true,
+    sessionId: "sess-1",
+    progress: 120,
+  });
+  assert.equal(book.decideTogether(args()).ok, true);
+  book.markTogetherQuiet("sess-1", "t1");
+  assert.equal(book.decideTogether(args()).reason, "quiet");
+  clock = new Date(NOW.getTime() + TOGETHER_QUIET_MS + 1000);
+  assert.equal(book.decideTogether(args()).ok, true);
+  book.markTogetherSent("sess-1", "t1");
+  assert.equal(book.decideTogether(args()).reason, "session-said");
+  // 独听那本照旧：saw 还在，decide 不看合听账。
+  assert.equal(book.current()?.trackId, "t1");
+  clock = new Date(NOW.getTime() + 60 * 1000);
+  assert.equal(book.decide({ ownIds: ["t1"] }).mode, "invite", "独听账不看合听账");
 });
