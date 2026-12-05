@@ -15,6 +15,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import { bootChahuahui } from "./helpers/app-harness.js";
 import { createStore } from "../lib/store.js";
+import { CHAT_SCENE } from "../lib/prompt.js";
 
 const AGENT = "nova";
 
@@ -44,7 +45,7 @@ async function boot(t, { liked = null } = {}) {
 async function sayAndReply(t, app, { text, reply }) {
   const result = await app.request("POST", "/turns", { json: { agentId: AGENT, watching: true, text, clientMessageId: `m_${Date.now()}_${Math.random().toString(36).slice(2, 8)}` } });
   assert.equal(result.status, 200);
-  const call = await app.models.waitForCallWhere(request => request.systemPrompt.includes("手机聊天"), "普通聊天请求");
+  const call = await app.models.waitForCallWhere(request => request.systemPrompt.includes(CHAT_SCENE), "普通聊天请求");
   const prompt = call.request.systemPrompt;
   app.models.release(call, reply);
   for (let tries = 0; tries < 200; tries += 1) {

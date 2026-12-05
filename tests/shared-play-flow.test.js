@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 
 import { bootChahuahui, reopenThread } from "./helpers/app-harness.js";
 import { DAILY_SYSTEM, PROFILE_SYSTEM, SEGMENT_SYSTEM } from "../lib/summarize.js";
+import { CHAT_SCENE } from "../lib/prompt.js";
 
 // 有的用例要手动催一次主动巡检：这条路由是内测口子，正式包里会被剥掉。
 // 那几则只能按形态 skip，不拿 404 当失败；其他断言照跑。
@@ -422,7 +423,7 @@ test("停掉保留墓碑：不再当表情用，旧 learn 回放也活不回来"
   const beforeIdle = app.models.calls.length;
   await turn(app, { text: "随便聊聊", clientMessageId: "sp_stop_3" });
   await waitRow(app, (row) => row.role === "assistant" && row.text.includes("我在呢"));
-  const idlePrompt = app.models.calls.slice(beforeIdle).find((call) => call.request.systemPrompt.includes("手机聊天"))?.request.systemPrompt;
+  const idlePrompt = app.models.calls.slice(beforeIdle).find((call) => call.request.systemPrompt.includes(CHAT_SCENE))?.request.systemPrompt;
   assert.ok(idlePrompt);
   assert.doesNotMatch(idlePrompt, /共享小玩法|纸袋暗号/);
   // 停掉之后那张图不再能当表情甩出去

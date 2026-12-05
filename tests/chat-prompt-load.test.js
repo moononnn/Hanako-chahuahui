@@ -4,6 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { bootChahuahui } from "./helpers/app-harness.js";
 import { workLifeDay } from "../lib/workfeed.js";
+import { CHAT_SCENE } from "../lib/prompt.js";
 
 async function capturePrompt(t, text) {
   const agentId = "nova";
@@ -31,7 +32,7 @@ async function capturePrompt(t, text) {
   const result = await app.request("POST", "/turns", { json: { agentId, watching: true, text, clientMessageId: "m_chat_prompt_load_01" } });
   assert.equal(result.status, 200);
   assert.ok(result.body.turnId);
-  const call = await app.models.waitForCallWhere(request => request.systemPrompt.includes("手机聊天"), "普通聊天请求");
+  const call = await app.models.waitForCallWhere(request => request.systemPrompt.includes(CHAT_SCENE), "普通聊天请求");
   try {
     const prompt = call.request.systemPrompt;
     const fingerprint = { chars: prompt.length, provider: call.request.provider, model: call.request.model };

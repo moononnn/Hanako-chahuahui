@@ -1,3 +1,10 @@
+## 聊天请求的识别改用场景常量（2026-12-05）
+
+- 来处：`ec299ac` 把 `lib/prompt.js` 的 `CHAT_HOUSE_STYLE` 改成以 `CHAT_SCENE` 开头（「茶话会是你在 Hana 之外用来聊天的那部手机」），三个用例还在按旧措词 `includes("手机聊天")` 认「普通聊天请求」。从那一刻起 `tests/chat-prompt-load.test.js`（3 项）、`tests/partner-feed-reply.test.js`、`tests/shared-play-flow.test.js` 各挂一条以上，报「等待普通聊天请求的模型调用超时」。功能没坏，是测试和提示词措词硬绑。
+- 改：三处改用 `import { CHAT_SCENE } from "../lib/prompt.js"`，按 `systemPrompt.includes(CHAT_SCENE)` 认；以后提示词改措词不会再连带测试。
+- 验证：三个文件单独跑 → 26 项全过；全量 `node --test --test-concurrency=1 --test-timeout=60000 "tests/**/*.test.js"` → 237 个文件、3845 项（3841 通过、4 跳过、0 失败）。
+- 未验：无（纯测试识别方式）。
+
 ## 没在听歌却被说成在听（2026-12-04）
 
 - 来处：她下午把《大裂缝》加进队列听过一段就停了，晚上 20:13 伙伴回她一句「话说你这会儿在听陈粒的《大裂缝》？」。她说自己根本没在听，这不是模型胡编。
