@@ -9,7 +9,7 @@ const day = "2026-06-10";
 const key = `${day}#rain`;
 const partners = [{ id: "nova", name: "甲" }, { id: "peer", name: "乙" }];
 
-async function fixture(t, { quiet = false, globalOff = false, off = [], prior = false, failure = false } = {}) {
+async function fixture(t, { quiet = false, globalOff = false, off = [], prior = false, failure = false, draft = "" } = {}) {
   t.mock.timers.enable({ apis: ["Date"], now: new Date(2026, 5, 10, 13, 0) });
   let forecastCalls = 0;
   const app = await bootChahuahui({ partners, seed(store, ctx) {
@@ -36,7 +36,7 @@ async function fixture(t, { quiet = false, globalOff = false, off = [], prior = 
       };
     };
   } });
-  app.models.answer(() => true, "测试用后台回复");
+  app.models.answer(() => true, draft || "测试用后台回复");
   t.after(() => fs.rmSync(app.dataDir, { recursive: true, force: true }));
   return {
     app,
@@ -57,11 +57,22 @@ test("天气专线：没到闲聊落点、刚发过且没闲聊额度，仍由�
   await f.tick();
   assert.equal(f.forecastCalls(), 1, "一次查预报，后续复用新缓存");
   assert.deepEqual(f.all().map((row) => row.who), ["peer"]);
-  assert.match(f.all()[0].text, /降水.*90%/);
+  assert.match(f.all()[0].text, /可能会下雨.*带把伞/);
+  assert.doesNotMatch(f.all()[0].text, /90%|测试用后台回复/);
   assert.equal(f.all()[0].proactiveContext?.reason?.kind, "weather");
   assert.ok(f.app.emittedAppEvents.some(({ type, payload }) => type === "partner-message-arrived" && payload.messageId === f.all()[0].id));
   assert.equal(f.runtime().sentToday.count, 100);
   assert.ok(f.runtime().publicEvents.weather.reported.includes(key));
+});
+
+test("天气专线：伙伴用自己的口吻，预报数字只作为写作依据", { skip: !dev }, async (t) => {
+  const draft = "今天下午可能要下雨哦，出门莫忘了摸把伞哈。";
+  const f = await fixture(t, { draft });
+  await f.tick();
+  assert.equal(f.all()[0]?.text, draft);
+  const weather = f.app.models.calls.filter(({ request }) => request.systemPrompt?.includes("天气提醒：私聊里的顺口一句"));
+  assert.equal(weather.length, 1);
+  assert.match(weather[0].request.messages[0].content, /90%/);
 });
 
 test("天气专线：安静时段查预报但不发，解静默仍有时效就能提醒", { skip: !dev }, async (t) => {

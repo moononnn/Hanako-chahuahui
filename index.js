@@ -48,6 +48,7 @@ import {
 // 天气模块要的是「返回 JSON 的 fetcher」，宿主给的 fetch 回的是 Response。
 // 少套这一层，天气就永远读不出 current —— 表现就是「查不到」。
 import { createWeatherFetcher } from "./lib/weather.js";
+import { usableWeatherReminder, weatherReminderFallback } from "./lib/weather-alert.js";
 // 地区下拉：省 / 市 / 区县三层，页面按层来取。
 import { regionOptions, lifeCityOptions } from "./lib/weather-regions.js";
 import { formatAdministrativeRegion, getAdministrativeRegion } from "./lib/administrative-divisions.js";
@@ -7441,6 +7442,29 @@ export function apply(ctx) {
       && settings.weatherAlertEnabled !== false && settings.weatherEnabled !== false;
   }
 
+  async function draftWeatherReminder(agentId, partnerName, event, signal) {
+    await loadUserName();
+    const knowing = store.getKnowing(agentId);
+    const [persona, catalog, agentRef] = await Promise.all([getPersona(agentId), ctx.models.list(), agentDefaultModel(agentId)]);
+    const choice = resolveModelChoice(catalog, { partnerRef: store.getPartnerSettings(agentId).model,
+      globalRef: store.getGlobalSettings().model, agentRef });
+    const result = await generateReply(ctx, {
+      systemPrompt: [renderPersona(persona, { partnerName, userName: USER_NAME, nameFallback: true }),
+        buildKnowingText({ disclosure: disclosureRatio(effectiveRelationship(knowing)), personality: knowing.personality,
+          recognition: knowing.recognition, palette: knowing.palette, userName: USER_NAME }),
+        relationshipNote(effectiveRelationship(knowing), knowing.relationSeed),
+        "【天气提醒：私聊里的顺口一句】用你的口气提个醒，像给熟人发消息。能自然接一句实际用得上的关心，也可以只提天气；不要硬续旧话题、硬问一句或堆叠安全提示。",
+        "只说这一件预报，保留给定的时段和天气变化。预报说可能，别写成已发生；不要假装亲眼看见，也别编对方行程、衣物或其他细节。不要报数字、念概率表、贴链接或用表情标记。只输出聊天正文，一两句够了。",
+      ].filter(Boolean).join("\n\n"),
+      messages: [{ role: "user", content: `预报给你的事实（不是对方发言）：\n时段：${event.slot || event.dayLabel || "接下来"}\n${event.facts.join("；")}` }],
+      catalog, modelRef: choice ? { provider: choice.provider, model: choice.model } : null,
+      diagnostics, maxTokens: 900, signal, retryDelaysMs: [], allowUtilityFallback: false,
+      usageTag: { agentId, kind: "proactive" },
+    });
+    const text = stripTimeHeader(cleanVoice(result.text, "voice"));
+    return usableWeatherReminder(text, event) ? text : "";
+  }
+
   /** 每轮先查天气；预报和提醒都不等闲聊落点、素材、额度或相邻间隔。 */
   async function runWeatherReminder(partners, now) {
     const settings = store.getGlobalSettings();
@@ -7476,6 +7500,14 @@ export function apply(ctx) {
       now,
     });
     if (!agentId) return null;
+    const partnerName = candidates.find(({ id }) => id === agentId)?.name || "伙伴";
+    // 只为实际需要提醒的这一件生成一句；模型慢或走题时，短提醒仍能送达。
+    let draft = "";
+    try {
+      draft = await withTimeout(draftWeatherReminder(agentId, partnerName, event, AbortSignal.timeout(8_000)), 8_000);
+    } catch (error) {
+      diagnostics({ event: "public-event.weather.draft-failed", agentId, error: describeError(error) });
+    }
     return withAutonomousLane(agentId, () => withGlobalAutonomousLane(() => {
       const sentAt = new Date();
       const runtime = store.getGlobalRuntime();
@@ -7484,8 +7516,7 @@ export function apply(ctx) {
         || publicEventDayOf(sentAt) !== publicEventDayOf(now) || !eligible(agentId)) return null;
       const currentEvent = pick(sentAt, runtime);
       if (currentEvent?.key !== event.key) return null;
-      const facts = currentEvent.facts.filter((fact) => fact !== "天气转坏");
-      const text = `看了眼预报，${(facts.length ? facts : currentEvent.facts).join("，")}。`;
+      const text = usableWeatherReminder(draft, currentEvent) ? draft : weatherReminderFallback(currentEvent);
       const stored = appendPartnerMessage(agentId, {
         role: "assistant", text, bubbles: [text], proactive: true, form: "word", proactiveKind: "proactive",
         proactiveContext: { kind: "reason", reason: { kind: "weather", candidates: [] } },
@@ -7502,7 +7533,7 @@ export function apply(ctx) {
       store.setGlobalRuntime({ ...noted.globalState, publicEvents: { ...publicEvents, weather: {
         ...publicEvents.weather, day: publicEventDayOf(sentAt), eventKey: event.key, ownerId: agentId, sentAt: sentAt.toISOString(),
       } } });
-      diagnostics({ event: "public-event.weather.sent", agentId, key: event.key });
+      diagnostics({ event: "public-event.weather.sent", agentId, key: event.key, drafted: text === draft });
       return { agentId, action: "weather", key: event.key };
     }));
   }
