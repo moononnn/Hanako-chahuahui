@@ -78,7 +78,7 @@ test("点歌使用带授权的同源媒体地址，不等整首下载", () => {
   assert.match(play, /music\/prepare/u);
   assert.match(play, /musicIsPreview = source\.full === false/u);
   const paint = panel.slice(panel.indexOf("    function paintMusicBar("), panel.indexOf("    function reportMusicPlayback("));
-  assert.match(paint, /musicBarTitle\.textContent = musicIsPreview \? `试听 · \$\{trackTitle\}` : trackTitle/u);
+  assert.match(paint, /setMarqueeText\(el\.musicBarTitle, musicIsPreview \? `试听 · \$\{trackTitle\}` : trackTitle, \{ always: true \}\)/u);
   assert.match(play, /audio\.src = musicMediaUrl\(source\.playbackId\)/u);
   assert.doesNotMatch(play, /\.blob\(|createObjectURL/u);
 });
@@ -2754,9 +2754,9 @@ test("一起听：入口单独立一条，散场不分谁发起（2026-12-04）"
   assert.match(panelCss, /\.music-together-bar \{/, "条带得有自己的样式");
   assert.match(panelCss, /\.music-stage\.compact \.music-together-bar \{ display: none; \}/, "收面板时整条让位");
   assert.match(panel, /const showBar = joined \|\| theirs \|\| mineSent \|\| Boolean\(musicTrack\) \|\| musicLists\.length > 0;/);
-  assert.match(panel, /if \(bar\) bar\.hidden = !showBar;/);
+  assert.match(panel, /if \(bar\) \{\s*bar\.hidden = !showBar;\s*bar\.classList\.toggle\("is-shared", joined\);\s*\}/);
   // 一起听时文字带歌名，她一眼知道在跟 ta 听哪首
-  assert.match(panel, /和 ta 一起听《\$\{title\}》/);
+  assert.match(panel, /和 ta 一起听《\$\{liveTitle\}》/);
   // 「不听了」降成描边款，不抢实心绿的位置
   assert.match(panel, /invite\.classList\.toggle\("is-away", joined\)/);
   assert.match(panelCss, /\.music-together-main\.is-away \{/);

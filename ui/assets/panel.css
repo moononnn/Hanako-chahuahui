@@ -570,6 +570,75 @@ body.slot-embedded .slot-band-title {
   white-space: nowrap;
 }
 .chat-head .spacer { flex: 1 1 auto; }
+/*
+ * 「一起听」那条（2026-12-05）：跟「ta 在听」同一个位置、各自独立。
+ * 淡薄荷底、一双耳机的小圆标、「一起听」小徽章，加两个并列控制。
+ * 不动画、不渐变；窄窗口下标题省略，按钮尺寸不动。
+ */
+.chat-shared-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  padding: 6px 16px;
+  border-bottom: 1px solid var(--line-soft);
+  position: relative;
+  z-index: 4;
+  background: var(--accent-soft);
+  color: var(--primary-ink);
+  font-size: 12px;
+  line-height: 17px;
+}
+.chat-shared-bar[hidden] { display: none; }
+.chat-shared-mark {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--primary-deep, var(--primary));
+}
+.chat-shared-mark svg { width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.chat-shared-badge {
+  flex: none;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(93, 174, 142, .16);
+  color: var(--primary-deep, var(--primary));
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .04em;
+  white-space: nowrap;
+}
+.chat-shared-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--primary-ink);
+}
+.chat-shared-main, .chat-shared-leave {
+  flex: none;
+  border: 0;
+  font: inherit;
+  font-size: 11.5px;
+  line-height: 1;
+  cursor: pointer;
+  border-radius: 999px;
+  padding: 5px 11px;
+}
+.chat-shared-main { background: var(--primary); color: #fff; }
+.chat-shared-main:hover { background: var(--primary-deep); }
+.chat-shared-leave {
+  background: transparent;
+  border: 1px solid rgba(93, 174, 142, .34);
+  color: var(--ink-soft);
+}
+.chat-shared-leave:hover { background: rgba(93, 174, 142, .12); color: var(--primary-deep); }
+
 .head-tool {
   flex: none; width: 30px; height: 30px; padding: 6px; border: 0; border-radius: var(--r-sm);
   color: var(--ink-soft); background: transparent; display: grid; place-items: center; cursor: pointer;
@@ -2588,6 +2657,8 @@ body.ob-open { overflow: hidden; }
 
 .music-bar-ctrl { flex: none; display: flex; align-items: center; gap: 1px; }
 .music-bar-ctrl .music-ctrl { width: 24px; }
+/* is-icon 会设 display:inline-flex，把 [hidden] 顶掉；这一颗要能藏起来。 */
+.music-bar-add[hidden] { display: none; }
 /* 窄条整条都能点：封面、歌名、空白处都是展开。不另设一个「展开按钮」。 */
 .music-bar-body, .music-bar-cover { cursor: pointer; }
 .music-ctrl {
@@ -2739,10 +2810,25 @@ body.ob-open { overflow: hidden; }
   margin: 0 12px 6px;
   padding: 6px 7px 6px 10px;
   border-radius: 11px;
-  background: var(--accent-soft);
-  border: 1px solid rgba(93, 174, 142, .2);
+  /* 自己听时中性纸底；在一起听时由 .is-shared 换成淡薄荷（2026-12-05） */
+  background: var(--paper);
+  border: 1px solid var(--line-soft);
 }
 .music-together-bar[hidden] { display: none; }
+.music-together-bar.is-shared { background: var(--accent-soft); border-color: rgba(93, 174, 142, .34); }
+/* 当前歌名旁那颗「一起听」徽章（2026-12-05）：只在真在一起听时出现。 */
+.music-stage-shared {
+  flex: none;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(93, 174, 142, .16);
+  color: var(--primary-deep, var(--primary));
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: .04em;
+  white-space: nowrap;
+}
+.music-stage-shared[hidden] { display: none; }
 .music-together-mark {
   flex: none;
   width: 22px;
@@ -3331,7 +3417,8 @@ body.ob-open { overflow: hidden; }
 .music-row-title.is-marquee,
 .music-stage-title.is-marquee,
 .music-stage-sub.is-marquee,
-.chat-music-text.is-marquee {
+.chat-music-text.is-marquee,
+.music-bar-title.is-marquee {
   text-overflow: clip;
   position: relative;
   /* 同上：overflow: hidden 是滚动容器，里面装着超宽的那行字，能被横向推走。
@@ -3345,7 +3432,8 @@ body.ob-open { overflow: hidden; }
 .music-row-title.is-marquee::after,
 .music-stage-title.is-marquee::after,
 .music-stage-sub.is-marquee::after,
-.chat-music-text.is-marquee::after {
+.chat-music-text.is-marquee::after,
+.music-bar-title.is-marquee::after {
   content: "";
   position: absolute;
   top: 0;

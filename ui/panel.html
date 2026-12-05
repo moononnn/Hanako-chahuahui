@@ -83,6 +83,18 @@
         <svg class="chat-music-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M7.6 14.4V5.3l7-1.4v9.1"></path><circle cx="6" cy="14.6" r="1.7"></circle><circle cx="13" cy="13.1" r="1.7"></circle></svg>
         <span class="chat-music-text" id="chat-music-text"></span>
       </button>
+      <!-- 一起听的那一条（2026-12-05）：跟「ta 在听」同一个位置、各自独立。
+           不是把那条藏起来换个名字：分别听和一起听是两件事，同时只该有一条。
+           两个并列控制：主按钮开播放器，小的「退出一起听」走同一个 leave。 -->
+      <div class="chat-shared-bar" id="chat-shared" hidden>
+        <span class="chat-shared-mark" aria-hidden="true">
+          <svg viewBox="0 0 20 20"><path d="M4.6 13V10a5.4 5.4 0 0 1 10.8 0v3"></path><rect x="3.1" y="11.5" width="3.3" height="4.8" rx="1.5"></rect><rect x="13.6" y="11.5" width="3.3" height="4.8" rx="1.5"></rect></svg>
+        </span>
+        <span class="chat-shared-badge" id="chat-shared-badge">一起听</span>
+        <span class="chat-shared-title" id="chat-shared-title"></span>
+        <button class="chat-shared-main" id="chat-shared-open" type="button">打开播放器</button>
+        <button class="chat-shared-leave" id="chat-shared-leave" type="button">退出一起听</button>
+      </div>
       <div class="appearance-popover" id="appearance-popover" hidden>
         <div class="appearance-head"><strong>聊天背景</strong><button class="appearance-close" id="appearance-close" type="button" aria-label="关闭">×</button></div>
         <div class="appearance-preview" id="appearance-preview"><span>选一张背景，看看聊天里的效果</span></div>
@@ -111,10 +123,11 @@
         </div>
         <div class="music-stage-titlebar">
           <span class="music-stage-eyebrow" id="music-stage-eyebrow">一起听歌</span>
+          <span class="music-stage-shared" id="music-stage-shared" hidden>一起听</span>
           <span class="picker-spacer"></span>
           <!-- 单曲直放（从别人的「在听」点进来、搜索结果里直接听）没进任何歌单时，
                给她一个入口把这首收进去（2026-12-04）。 -->
-          <button class="sticker-tool" id="music-stage-addtoset" type="button" hidden>加入歌单</button>
+          <button class="sticker-tool" id="music-stage-addtoset" type="button" hidden>加入我的歌单</button>
         </div>
         <!-- 一起听的那一条（2026-12-04）：以前只是标题行里一行小字，她找不着。
              现在单独一条常驻在播放区上方，带图标和实心按钮，收面板时跟着收。 -->
@@ -287,6 +300,9 @@
             <div class="music-bar-track" id="music-bar-track"><i id="music-bar-fill"></i></div>
           </div>
           <div class="music-bar-ctrl">
+            <button class="music-ctrl is-icon" id="music-bar-add" type="button" title="加入我的歌单" aria-label="加入我的歌单" hidden>
+              <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4.5v11M4.5 10h11"/></svg>
+            </button>
             <button class="music-ctrl is-icon" id="music-bar-mode" type="button" title="列表循环" aria-label="播放模式"></button>
             <button class="music-ctrl is-icon" id="music-bar-vol" type="button" title="音量" aria-label="音量"></button>
             <div class="music-vol-inline" id="music-vol-bar" aria-hidden="true">
@@ -410,6 +426,12 @@
       chatStateBadge: document.getElementById("chat-state-badge"),
       chatMusic: document.getElementById("chat-music"),
       chatMusicText: document.getElementById("chat-music-text"),
+      chatShared: document.getElementById("chat-shared"),
+      chatSharedBadge: document.getElementById("chat-shared-badge"),
+      chatSharedTitle: document.getElementById("chat-shared-title"),
+      chatSharedOpen: document.getElementById("chat-shared-open"),
+      chatSharedLeave: document.getElementById("chat-shared-leave"),
+      musicStageShared: document.getElementById("music-stage-shared"),
       musicStageAddToSet: document.getElementById("music-stage-addtoset"),
       settingsButton: document.getElementById("btn-settings"),
       favoritesButton: document.getElementById("btn-favorites"),
@@ -491,6 +513,7 @@
       musicCoverBtn: document.getElementById("music-cover-btn"),
       musicCoverImg: document.getElementById("music-cover-img"),
       musicBarTitle: document.getElementById("music-bar-title"),
+      musicBarAdd: document.getElementById("music-bar-add"),
       musicBarTime: document.getElementById("music-bar-time"),
       musicBarLyric: document.getElementById("music-bar-lyric"),
       musicBarFill: document.getElementById("music-bar-fill"),
@@ -1303,6 +1326,8 @@
       paintMusicRowStates();
       paintSearchPlayMarks();
       paintChatMusic();
+      // 窄条上那颗「加入我的歌单」得在面板关着时也摆出来（2026-12-05）。
+      paintAddToSet();
       syncMusicChrome();
     }
 
@@ -1372,7 +1397,7 @@
       }
 
       const trackTitle = musicTrack.artists ? `${musicTrack.title} · ${musicTrack.artists}` : musicTrack.title;
-      el.musicBarTitle.textContent = musicIsPreview ? `试听 · ${trackTitle}` : trackTitle;
+      setMarqueeText(el.musicBarTitle, musicIsPreview ? `试听 · ${trackTitle}` : trackTitle, { always: true });
       if (musicTrack.cover) {
         el.musicCoverImg.src = musicTrack.cover;
         el.musicCoverImg.hidden = false;
@@ -1611,28 +1636,26 @@
       const mineSent = by !== "partner" && state === "invited";
 
       if (tag) {
-        tag.textContent = joined ? "和 ta 一起听"
-          : theirs ? "ta 邀你听这首"
-            : mineSent ? "等 ta 回话…"
-              : "一起听歌";
+        tag.textContent = joined ? "一起听" : theirs ? "ta 邀你听这首" : mineSent ? "等 ta 回话…" : "自己听";
         tag.classList.toggle("is-live", joined || theirs);
       }
 
       /*
-       * 条带（2026-12-04）。
-       *
-       * 来处：她嫌入口太小——只在标题行有一个 11.5px 小字，找不着。
-       * 现在单独一条常驻在播放区上头，带耳机图标和实心按钮；
-       * 收面板（compact）时跟着收，不在浏览列表时多占一行。
+       * 条带（2026-12-04，2026-12-05 分开两态）。
+       * 自己听时是中性纸底；在一起听时换成淡薄荷，跟当前歌名旁那颗徽章对上。
        */
       const bar = el.musicTogetherBar;
       const label = el.musicTogetherText;
       const showBar = joined || theirs || mineSent || Boolean(musicTrack) || musicLists.length > 0;
-      if (bar) bar.hidden = !showBar;
+      if (bar) {
+        bar.hidden = !showBar;
+        bar.classList.toggle("is-shared", joined);
+      }
+      // 在一起听时标题用真在放的那首，不用冻结的 together.trackId。
+      const liveTitle = String((musicTrack || musicQueue?.tracks?.[Number(musicQueue?.index) ?? 0] || musicQueue?.current)?.title ?? "").trim();
       if (label) {
-        const title = String(musicTrack?.title ?? "").trim();
         label.textContent = joined
-          ? (title ? `和 ta 一起听《${title}》` : "和 ta 一起听")
+          ? (liveTitle ? `和 ta 一起听《${liveTitle}》` : "和 ta 一起听")
           : theirs ? "ta 邀你听这首"
             : mineSent ? "等 ta 回话…"
               : "和 ta 一起听";
@@ -1641,15 +1664,20 @@
 
       const invite = el.musicInvite;
       if (invite) {
-        invite.textContent = joined ? "不听了"
+        invite.textContent = joined ? "退出一起听"
           : theirs ? "来听"
             : mineSent ? "邀请已发出"
               : "邀请 ta 一起听";
         invite.disabled = mineSent;
-        // 「不听了」不是主推的动作，别占实心绿的位置（2026-12-04）。
+        // 「退出一起听」不是主推的动作，同一条带里降成描边款，但照样一按就散
         invite.classList.toggle("is-away", joined);
         // 没在放歌、手里又没歌单时，这条没什么可做，整条不占地方。
         invite.hidden = !showBar;
+      }
+      // 当前歌名旁那颗「一起听」徽章：只在真在一起听时出现。
+      if (el.musicStageShared) {
+        el.musicStageShared.hidden = !joined;
+        if (joined) el.musicStageShared.textContent = musicPlayback?.playing === false ? "一起听 · 已暂停" : "一起听";
       }
 
       const decline = el.musicDecline;
@@ -1693,38 +1721,73 @@
       const playing = partner?.playing ?? null;
       const together = musicPlayback?.together;
       const joined = Boolean(current && together && together.agentId === current && together.state === "joined");
-      // 已经在一起听时这条就不占地方：那一场说的是同一件事，多一条只会打架。
+      // 分别听时才摆这条；在一起听有单独那条（2026-12-05），两条同时只留一条。
       // ta 不在听（关着）时整条也不出（2026-12-04 第二版：谁也不会 24 小时开着音箱）。
       const show = Boolean(current && playing?.id && !joined);
       box.hidden = !show;
-      if (!show) { chatMusicTrack = null; return; }
-      chatMusicTrack = {
-        id: String(playing.id),
-        // 这两格必须带上（2026-12-04 实操踩到的）：缺 source，B 站那条 `bv:` 会被后端
-        // 当成一首网易云、id 对不上直接丢掉，点「我也要听」就什么都没放起来。
-        source: playing.source === "bilibili" ? "bilibili" : "netease",
-        album: String(playing.album ?? ""),
-        biliPage: Number(playing.biliPage) || 0,
-        title: String(playing.title ?? ""),
-        artists: String(playing.artists ?? ""),
-        cover: String(playing.cover ?? ""),
-        durationMs: Number(playing.durationMs) || 0,
-      };
-      const mineNow = Boolean(musicTrack && musicTrack.id === chatMusicTrack.id && musicReady);
-      const who = partner?.name || "ta";
-      const shownTitle = playingTitleText(chatMusicTrack.title);
-      // 一行滚动的字（2026-12-04）：放不下就自己走，不用鼠标停。
-      setMarqueeText(el.chatMusicText, `在听《${shownTitle}》`, { always: true });
-      // 刚显出来那一帧还量不到宽（hidden 时 clientWidth 是 0），显出来后再量一次。
-      armMarquees(box);
-      /*
-       * 提示走自绘的 data-tip（2026-12-04）：以前用原生 title，鼠标一停就弹出那个
-       * 灰黑方角的系统框，盖在气泡上很难看。项目里已经有 300 毫秒才出的小提示了。
-       */
-      box.removeAttribute("title");
-      box.dataset.tip = mineNow
-        ? `${who}也在听《${shownTitle}》，点一下看看`
-        : `${who}在听《${shownTitle}》，点一下你也听`;
+      if (!show) {
+        chatMusicTrack = null;
+      } else {
+        chatMusicTrack = {
+          id: String(playing.id),
+          // 这两格必须带上（2026-12-04 实操踩到的）：缺 source，B 站那条 `bv:` 会被后端
+          // 当成一首网易云、id 对不上直接丢掉，点「我也要听」就什么都没放起来。
+          source: playing.source === "bilibili" ? "bilibili" : "netease",
+          album: String(playing.album ?? ""),
+          biliPage: Number(playing.biliPage) || 0,
+          title: String(playing.title ?? ""),
+          artists: String(playing.artists ?? ""),
+          cover: String(playing.cover ?? ""),
+          durationMs: Number(playing.durationMs) || 0,
+        };
+        const mineNow = Boolean(musicTrack && musicTrack.id === chatMusicTrack.id && musicReady);
+        const who = partner?.name || "ta";
+        const shownTitle = playingTitleText(chatMusicTrack.title);
+        // 一行滚动的字（2026-12-04）：放不下就自己走，不用鼠标停。
+        setMarqueeText(el.chatMusicText, `在听《${shownTitle}》`, { always: true });
+        // 刚显出来那一帧还量不到宽（hidden 时 clientWidth 是 0），显出来后再量一次。
+        armMarquees(box);
+        /*
+         * 提示走自绘的 data-tip（2026-12-04）：以前用原生 title，鼠标一停就弹出那个
+         * 灰黑方角的系统框，盖在气泡上很难看。项目里已经有 300 毫秒才出的小提示了。
+         */
+        box.removeAttribute("title");
+        box.dataset.tip = mineNow
+          ? `${who}也在听《${shownTitle}》，点一下看看`
+          : `${who}在听《${shownTitle}》，点一下你也听`;
+      }
+      paintChatShared();
+    }
+
+    /**
+     * 标题下面那条「一起听」（2026-12-05）。
+     *
+     * 跟「ta 在听」是两件事：那条只说 ta 自己，这条只说你们俩。同一个位置，同时只一条。
+     * 标题用真在放的那首（musicTrack，或者权威队列的 current）——不用冻结的 together.trackId，
+     * 也不拿伙伴那份「在听」冒充。不知道就只用「一起听」这个通称。
+     */
+    function paintChatShared() {
+      const box = el.chatShared;
+      if (!box) return;
+      const together = musicPlayback?.together;
+      const joined = Boolean(current && together && together.agentId === current && together.state === "joined");
+      const wasHidden = box.hidden;
+      box.hidden = !joined;
+      if (!joined) return;
+      const live = musicTrack || musicQueue?.tracks?.[Number(musicQueue?.index) ?? 0] || musicQueue?.current || null;
+      const title = String(live?.title ?? "").trim();
+      const paused = musicPlayback?.playing === false;
+      if (el.chatSharedTitle) el.chatSharedTitle.textContent = title ? `《${title}》` : "一起听";
+      if (el.chatSharedBadge) {
+        el.chatSharedBadge.textContent = paused ? "一起听 · 已暂停" : "一起听";
+        el.chatSharedBadge.title = title ? `${title}（一起听）` : "一起听";
+      }
+      box.title = title ? `一起听《${title}》` : "一起听";
+      // 刚冒出来时先问一次（在节流内），省得干等下一个轮询。
+      if (wasHidden && Date.now() - lastTogetherPollAt > 12000) {
+        lastTogetherPollAt = Date.now();
+        void refreshMusicTogether();
+      }
     }
 
     function onClickChatMusic() {
@@ -1742,14 +1805,29 @@
     /**
      * 面板里给单曲直放留一个「加入歌单」的门（2026-12-04）。
      *
-     * 从别人的「在听」点进来、或者搜索结果里直接听，本来不进任何歌单——她说了不默认进，
-     * 但得给入口，否则这首放完就找不回来了。
+     * 从别人的「在听」点进来、搜索结果里直接听，或者一起听时放的 ta 那份歌单——
+     * 都照样能把此刻在放这首收进她自己的清单（2026-12-05）。不默认进，但给入口。
      */
     function paintAddToSet() {
       const btn = el.musicStageAddToSet;
-      if (!btn) return;
-      const loose = Boolean(musicTrack) && !musicQueue.source.listId;
-      btn.hidden = !loose;
+      if (btn) btn.hidden = !musicTrack;
+      if (el.musicBarAdd) el.musicBarAdd.hidden = !musicTrack;
+    }
+
+    /**
+     * 把此刻在放的那首收进她自己的歌单（2026-12-05）。窄条和面板共用。
+     *
+     * 只挑「我的」歌单；窄条先点开、面板还没加载过歌单时，先把歌单取回来再挑。
+     * 不碰队列与播放，也不自动存——她得自己挑。
+     */
+    async function addCurrentToMyLists({ anchor = null } = {}) {
+      const track = musicTrack;
+      if (!track) { setStatus("这会儿没有在放的歌"); return; }
+      try {
+        if (!myLists().length) await loadMusicLists();
+      } catch { /* 取不到歌单就只报错，不假装成功 */ }
+      if (!myLists().length) { setStatus("你还没有自己的歌单，先建一张"); return; }
+      openListPickFor(track, { anchor });
     }
 
     /** 主按钮按当下状态分三路：退、接、还是发邀请。 */
@@ -2816,10 +2894,10 @@
       const boxes = [];
       // 传进来的可能就是这个盒子本身（播放器那两行），querySelectorAll 只找后代，会漏掉它
       if (typeof root.matches === "function"
-        && root.matches(".music-row-title, .music-stage-title, .music-stage-sub, .chat-music-text")) {
+        && root.matches(".music-row-title, .music-stage-title, .music-stage-sub, .chat-music-text, .music-bar-title")) {
         boxes.push(root);
       }
-      boxes.push(...root.querySelectorAll(".music-row-title, .music-stage-title, .music-stage-sub, .chat-music-text"));
+      boxes.push(...root.querySelectorAll(".music-row-title, .music-stage-title, .music-stage-sub, .chat-music-text, .music-bar-title"));
       for (const box of boxes) {
         const run = box.querySelector(".music-run");
         const first = run?.firstElementChild;
@@ -3390,9 +3468,11 @@
     el.musicInvite.addEventListener("click", () => void onMusicInviteClick());
     el.musicDecline?.addEventListener("click", () => onMusicDeclineClick());
     el.chatMusic?.addEventListener("click", () => onClickChatMusic());
-    el.musicStageAddToSet?.addEventListener("click", () => {
-      if (musicTrack) openListPickFor(musicTrack, { anchor: el.musicStageAddToSet });
-    });
+    el.chatSharedOpen?.addEventListener("click", () => { if (current) openMusicStage(); });
+    el.chatSharedLeave?.addEventListener("click", () => { void leaveListenTogether(); });
+    // 收进歌单：窄条和面板共用一个入口，收的是此刻在放的那首（包括一起听时放的）。
+    el.musicStageAddToSet?.addEventListener("click", () => { void addCurrentToMyLists({ anchor: el.musicStageAddToSet }); });
+    el.musicBarAdd?.addEventListener("click", () => { void addCurrentToMyLists({ anchor: el.musicBarAdd }); });
 
     // 面板宽窄变了，「放得下 / 放不下」的结论会不一样，重新量一遍（2026-12-02）。
     let marqueeResizeTimer = 0;
@@ -3403,6 +3483,7 @@
         armMarquees(el.musicResultsRows);
         armMarquees(el.musicStageTitle);
         armMarquees(el.musicStageSub);
+        armMarquees(el.musicBarTitle);
       }, 180);
     });
 
@@ -7504,8 +7585,13 @@
       try {
         const data = await api("GET", "music/queue");
         if (data?.playback) musicPlayback = data.playback;
-        // 队列已经换了、自己手里还是旧那首：跟着换（ta 切歌走的就是这条路）。
-        if (data?.queue?.current?.id && musicTrack?.id && data.queue.current.id !== musicTrack.id) {
+        /*
+         * 只有真在一起听才跟着换：只分别听、或者这一场是别人的，都不许因为
+         * 多了一次轮询就替她开声（2026-12-05）。
+         */
+        const joinedNow = Boolean(current && musicPlayback?.together
+          && musicPlayback.together.agentId === current && musicPlayback.together.state === "joined");
+        if (joinedNow && data?.queue?.current?.id && musicTrack?.id && data.queue.current.id !== musicTrack.id) {
           followExternalTrack(data.queue);
         }
         paintMusicTogether();
@@ -7521,8 +7607,8 @@
           if (current) await appendNew(current);
           reportRead();
           await refreshTodoProposals();
-          // 音乐面板开着的时候顺手看一眼一起听：12 秒一次，跟聊天轮询分开算。
-          if (!el.musicStage.hidden && Date.now() - lastTogetherPollAt > 12000) {
+          // 聊天开着就查一起听，不能等状态条先出现才刷新；面板关着也能发现新状态。
+          if ((current || !el.musicStage.hidden) && Date.now() - lastTogetherPollAt > 12000) {
             lastTogetherPollAt = Date.now();
             await refreshMusicTogether();
           }
