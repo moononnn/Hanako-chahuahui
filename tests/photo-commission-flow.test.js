@@ -224,6 +224,35 @@ test("她催图、模型没写标记：系统自己从池里拿一张发，不�
   assert.deepEqual(app.store.getPendingShares(AGENT), [], "发出去就出池子");
 });
 
+test("她催图、模型照旧写了生图标记：也先取存货，话和图不拆两条（2026-12-06）", async t => {
+  // 实机：回「再试试」，模型写了生图标记，照旧去拍，3 秒后 429，兜底又另发一条纯图。
+  const app = await boot(t, { always: true, answer: '再试一回 这回挂上了[生图:{"prompt":"成都的老街","self":false}]' });
+  // 前几轮就在说图：这样「再试试」才算催图。
+  app.store.appendMessage(AGENT, { role: "user", text: "你那个图我咋还没看到", at: (new Date(Date.now() - 6 * 60_000)).toISOString() });
+  app.store.appendMessage(AGENT, { role: "assistant", text: "图一直在后台没发出去", at: (new Date(Date.now() - 5 * 60_000)).toISOString() });
+  const stockId = "img_stock_followup";
+  const dir = path.join(app.dataDir, "v2", "attachments");
+  fs.mkdirSync(dir, { recursive: true });
+  const at = new Date(Date.now() - 4 * 3600_000).toISOString();
+  fs.writeFileSync(path.join(dir, `${stockId}.bin`), PNG);
+  fs.writeFileSync(path.join(dir, `${stockId}.json`), JSON.stringify({
+    id: stockId, agentId: AGENT, name: "城市插画", mimeType: "image/png", size: PNG.length,
+    at, hash: "hash_stock_followup", lastSeenAt: at, occurrences: 1, pendingDraft: true,
+    description: "成都雨后的老街，青石板反着光",
+  }));
+  app.store.savePendingShares(AGENT, [{
+    id: "pending_followup", kind: "photo", attachmentId: stockId, title: "街道动态",
+    description: "成都雨后的老街", sourceKind: "city-illustration", city: "成都市", createdAt: at,
+  }]);
+
+  const beforeId = reopenThread(app.dataDir, AGENT).filter((row) => row.role === "assistant").at(-1)?.id;
+  await app.request("POST", "/turns", { json: { agentId: AGENT, text: "再试试？", watching: true, clientMessageId: "stock_006" } });
+  const first = await waitFor(() => reopenThread(app.dataDir, AGENT).filter((row) => row.role === "assistant" && row.id !== beforeId).at(-1));
+  assert.ok(first, "这一轮要有回复");
+  assert.equal(first.attachment?.id, stockId, "图就该挂在这条话上，不另起一条 | " + app.diagnostics().map((row) => `${row.event}${row.reason ? ":" + row.reason : ""}${row.tried ? ":" + JSON.stringify(row.tried) : ""}`).join(", "));
+  assert.equal(app.mediaCalls.length, 0, "池里有货就不该再去拍");
+});
+
 test("池里也没货：不硬凑，就认栽（不自作主张发不相干的一张）", async t => {
   const app = await boot(t, { failMedia: true });
   await app.request("POST", "/turns", { json: { agentId: AGENT, text: "给我看看你手边的咖啡", watching: true, clientMessageId: "stock_002" } });
@@ -255,3 +284,4 @@ test("发图窗口：这一轮话题没东西可拍，就整段不给生图机�
   assert.doesNotMatch(system, /此刻能拍/, "不开窗就不摆候选");
   assert.ok(await waitFor(() => app.mediaCalls.length > 0), "她自己要发，就照发（自主性留着）");
 });
+

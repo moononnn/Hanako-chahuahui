@@ -11531,35 +11531,26 @@ export function apply(ctx) {
       }
     }
     // 有货先发货（2026-12-06）：池子是主图库，现拍是缺货时的备用入口。
-    // 这一轮她要看图、池里又有对得上这个话题的照片，就先发那张，不再花额度重画。
-    // 只认不露本人的照片：要拍自己时存货顶不了。
+    // 先按话题找贴题的；对不上、而她确实在催图，就拿最新一张。
+    // 以前只接“没生图标记”那一半，她催一句「再试试」，模型写了标记就照旧去拍，
+    // 拍失败才垫图，于是话和图被拆成两条。
+    const stockAskText = `${herRecentAsks}\n${String(currentText ?? "")}`;
+    // 她这轮是不是在催图。只看最新那一句，不拿前几轮的话充数：
+    // 实机 2026-12-06：她上轮说「再发一下」、这轮改口「你再试试」，
+    // 按旧口径连催两轮都算，图发了，它却在写「还是空着回来了」。
+    // 「再试试」这种话得看上下文：最近几条在说图，就算她又在催。
+    const askedNow = hasExplicitPhotoAsk(String(latestUser?.text ?? "")) || photoFollowupAsk;
     let stockPhotoUsed = false;
-    if (photoRequest && !photoRequest.self && !stickerRequest && !oldImagePrepared.ok) {
-      const stock = takeChatStockPhoto(agentId, { text: `${herRecentAsks}\n${String(currentText ?? "")}` });
+    // 要拍自己时存货顶不了：那得是本人出镜。
+    const stockSelfOnly = Boolean(photoRequest?.self);
+    if (!stickerRequest && !oldImagePrepared.ok && !stockSelfOnly && (photoRequest || askedNow)) {
+      const pick = (requireTopic) => takeChatStockPhoto(agentId, { text: stockAskText, requireTopic });
+      const stock = (photoRequest ? pick(true) : null) ?? (askedNow ? pick(false) : null);
       if (stock) {
         oldImagePrepared = stock;
         photoRequest = null;
         stockPhotoUsed = true;
-        diagnostics({ event: "chat.image.stock.used", agentId, attachmentId: stock.id });
-      }
-    }
-    // 她已经在催图，模型却一个生图标记都没写（这几轮它改成了干脆不提，免得又落空）。
-    // 池里还有照片就直接给一张，别再让她跑第四趟（2026-12-06）。
-    const stockAskText = `${herRecentAsks}\n${String(currentText ?? "")}`;
-    // 她这轮是不是在催图。只看最新那一句，不拿前几轮的话充数：
-    // 实机 2026-12-06：她上轮说「再发一下」、这轮改口「你再试试」，
-    // 按旧口径连催两轮都算，图发了，它却在写给「还是空着回来了」。
-    // 「再试试」这种话得看上下文：最近几条在说图，就算她又在催。
-    const askedNow = hasExplicitPhotoAsk(String(latestUser?.text ?? "")) || photoFollowupAsk;
-    if (!photoRequest && !stickerRequest && !oldImagePrepared.ok && askedNow) {
-      const stock = takeChatStockPhoto(agentId, {
-        text: stockAskText,
-        requireTopic: false,
-      });
-      if (stock) {
-        oldImagePrepared = stock;
-        stockPhotoUsed = true;
-        diagnostics({ event: "chat.image.stock.used", agentId, attachmentId: stock.id, reason: "asked" });
+        diagnostics({ event: "chat.image.stock.used", agentId, attachmentId: stock.id, reason: askedNow ? "asked" : "topic" });
       }
     }
     // 图已经由系统垫上了，正文却还在说「发不出去」：把那几句去掉，不自相矛盾（2026-12-06）。
