@@ -3466,6 +3466,19 @@ export function apply(ctx) {
   }
 
   /**
+   * 生图那条路最近是不是刚撞过墙（2026-12-06）。
+   *
+   * 额度打满、通道不通的时候，每轮都先去试一次、等三到六十秒失败，再垫存货：
+   * 她会先看到一句「再试一回」，过几秒才见到图。知道通道刚挂过，就直接从存货出，不等。
+   */
+  function imageChannelCoolingDown(agentId, now = Date.now()) {
+    try {
+      const at = Date.parse(String(store.getProactiveState(agentId).imageChannel?.failedAt ?? "")) || 0;
+      return Boolean(at) && now - at < 30 * 60_000;
+    } catch { return false; }
+  }
+
+  /**
    * 这一轮她要看图时，先从备稿池里找一张对得上话题的照片（2026-12-06）。
    * 池子是主图库，现拍是缺货才走的备用入口：以前反着来，池里躺着对题的图还去拍。
    * 对不上题就不给——宁可现拍，也别拿一张不相干的顶着。
@@ -4157,6 +4170,10 @@ export function apply(ctx) {
       }
       const changed = reference && imageReferences.view(agentId).currentId !== reference.id;
       if (!stillCurrent() || signal?.aborted || changed || store.getGlobalSettings().imageTier === "off" || store.getPartnerSettings(agentId).imageTier === "off") return { attachment: null, stale: true };
+      // 拍成了：通道恢复，把上次的失败记忆掉，下一轮该拍就拍。
+      if (store.getProactiveState(agentId).imageChannel) {
+        try { store.setProactiveState(agentId, { imageChannel: null }); } catch { /* 清不掉只影响下一轮要不要先垫存货 */ }
+      }
       if (streetScene && !fs.existsSync(streetScene.path)) return { attachment: null, stale: true };
       if (!detectImageType(result.bytes)) throw new Error("生成结果不是可用图片");
       // 二次质量检查（2026-11-23）：查在落盘前——被判坏的图不留在这台机器上。
@@ -4213,6 +4230,10 @@ export function apply(ctx) {
         }
       }
       diagnostics({ event: "chat.image.failed", agentId, outcome: error?.imageOutcome || "unknown", error: describeError(error) });
+      // 记一笔：这条通道这会儿拍不出来。接下来半小时里，发图直接走存货（2026-12-06）。
+      try {
+        store.setProactiveState(agentId, { imageChannel: { failedAt: new Date().toISOString(), reason: String(error?.message ?? "").slice(0, 120) } });
+      } catch { /* 记不上不影响这次失败本身 */ }
       return { attachment: null, fallback: "这张暂时没发出来，先聊着。" };
     }
   }
@@ -11543,14 +11564,17 @@ export function apply(ctx) {
     let stockPhotoUsed = false;
     // 要拍自己时存货顶不了：那得是本人出镜。
     const stockSelfOnly = Boolean(photoRequest?.self);
+    // 生图通道刚撞过墙（额度满、连不上）：这半小时里别再白等一次，直接拿存货。
+    const imageChannelDown = imageChannelCoolingDown(agentId);
     if (!stickerRequest && !oldImagePrepared.ok && !stockSelfOnly && (photoRequest || askedNow)) {
       const pick = (requireTopic) => takeChatStockPhoto(agentId, { text: stockAskText, requireTopic });
-      const stock = (photoRequest ? pick(true) : null) ?? (askedNow ? pick(false) : null);
+      const stock = (photoRequest && !imageChannelDown ? pick(true) : null)
+        ?? ((askedNow || imageChannelDown) ? pick(false) : null);
       if (stock) {
         oldImagePrepared = stock;
         photoRequest = null;
         stockPhotoUsed = true;
-        diagnostics({ event: "chat.image.stock.used", agentId, attachmentId: stock.id, reason: askedNow ? "asked" : "topic" });
+        diagnostics({ event: "chat.image.stock.used", agentId, attachmentId: stock.id, reason: imageChannelDown ? "channel-down" : askedNow ? "asked" : "topic" });
       }
     }
     // 图已经由系统垫上了，正文却还在说「发不出去」：把那几句去掉，不自相矛盾（2026-12-06）。
