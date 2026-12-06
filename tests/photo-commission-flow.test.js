@@ -18,14 +18,19 @@ import { bootChahuahui, reopenThread } from "./helpers/app-harness.js";
 const AGENT = "nova";
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jhAAAAABJRU5ErkJggg==", "base64");
 
-async function boot(t, { answer = '刚冲了杯咖啡[生图:{"prompt":"窗边的一杯咖啡，不出现人物","self":false}]', always = false } = {}) {
+async function boot(t, { answer = '刚冲了杯咖啡[生图:{"prompt":"窗边的一杯咖啡，不出现人物","self":false}]', always = false, failMedia = false } = {}) {
   const mediaCalls = [];
   const app = await bootChahuahui({ seed(store, ctx) {
     store.setGlobalSettings({ imageTier: "more" });
     store.setPartnerSettings(AGENT, { imageTier: "less" });
     const original = ctx.bus.request;
     ctx.bus.request = async (method, payload, ...rest) => {
-      if (method === "media:generate-image") { mediaCalls.push(payload); return { tasks: [{ taskId: "task_photo" }] }; }
+      if (method === "media:generate-image") {
+        mediaCalls.push(payload);
+        // 额度打满时宿主就是这个反应：提交即失败，一张都拿不到（2026-12-06 实机 429）。
+        if (failMedia) throw new Error("API error 429: The usage limit has been reached");
+        return { tasks: [{ taskId: "task_photo" }] };
+      }
       return original(method, payload, ...rest);
     };
     ctx.media = {
@@ -108,6 +113,48 @@ test("只写了标记、一个字没写：不硬塞台词，图随后单独到�
   const words = reopenThread(app.dataDir, AGENT).filter((row) => row.role === "assistant" && !row.attachment?.id);
   assert.equal(words.length, 0, "这一轮没有别的话，就不该冒出一句台词");
   assert.ok(app.diagnostics().some((row) => row.event === "chat.image.only"), "要说清这一轮是只发图");
+});
+
+test("生图这条路断了：手里备着照片就先垫一张，不让她干等（2026-12-06）", async t => {
+  // 实机连着两晚：那条写着「给你看一眼」，后台一张都拍不出来，那边就一直等。
+  const app = await boot(t, { failMedia: true, answer: '刚翻到一张成都的街景[生图:{"prompt":"成都雨后的老街，青石板反着光","self":false}]' });
+  // 池里早上就备了一张（同城、城市插画）。
+  const stockId = "img_stock_chengdu";
+  const dir = path.join(app.dataDir, "v2", "attachments");
+  fs.mkdirSync(dir, { recursive: true });
+  const at = new Date(Date.now() - 3 * 3600_000).toISOString();
+  fs.writeFileSync(path.join(dir, `${stockId}.bin`), PNG);
+  fs.writeFileSync(path.join(dir, `${stockId}.json`), JSON.stringify({
+    id: stockId, agentId: AGENT, name: "城市插画", mimeType: "image/png", size: PNG.length,
+    at, hash: "hash_stock_fixture", lastSeenAt: at, occurrences: 1, pendingDraft: true,
+    title: "伙伴分享的照片", description: "成都雨后的老街，青石板反着光",
+  }));
+  app.store.savePendingShares(AGENT, [{
+    id: "pending_fixture", kind: "photo", attachmentId: stockId, title: "街道动态", description: "成都雨后的老街，青石板反着光",
+    sourceKind: "city-illustration", city: "成都市", cityCode: "510104", createdAt: at,
+  }]);
+
+  await app.request("POST", "/turns", { json: { agentId: AGENT, text: "给我看看你手边那张街景", watching: true, clientMessageId: "stock_001" } });
+  assert.ok(await waitFor(() => app.mediaCalls.length > 0), "先照旧去拍一次 | " + app.diagnostics().map((row) => `${row.event}${row.reason ? ":" + row.reason : ""}`).join(", "));
+  const withPhoto = await waitFor(() => reopenThread(app.dataDir, AGENT).find((row) => row.role === "assistant" && row.attachment?.id));
+  assert.ok(withPhoto, "拍不出来也得把图给出去");
+  assert.equal(withPhoto.attachment?.id, stockId, "挂的是池里那张");
+  assert.match(String(withPhoto.attachment?.description ?? ""), /青石板/, "描述用那张图自己的，不拿拍摄意图充数");
+  assert.deepEqual(app.store.getPendingShares(AGENT), [], "发出去就出池子");
+  assert.equal(app.diagnostics().some((row) => row.event === "photo.commission.stock.used"), true);
+  assert.equal(app.diagnostics().some((row) => row.event === "photo.commission.stock.sent"), true);
+  const rows = app.commissions();
+  assert.equal(rows[0]?.status, "sent", "委托算送到了，不再挂失败");
+});
+
+test("池里也没货：不硬凑，就认栽（不自作主张发不相干的一张）", async t => {
+  const app = await boot(t, { failMedia: true });
+  await app.request("POST", "/turns", { json: { agentId: AGENT, text: "给我看看你手边的咖啡", watching: true, clientMessageId: "stock_002" } });
+  assert.ok(await waitFor(() => app.mediaCalls.length > 0));
+  const withPhoto = await waitFor(() => reopenThread(app.dataDir, AGENT).find((row) => row.role === "assistant" && row.attachment?.id), 1500);
+  assert.equal(withPhoto, null, "没存货就别充数");
+  await waitFor(() => app.commissions()[0]?.status === "failed");
+  assert.equal(app.commissions()[0]?.status, "failed");
 });
 
 test("候选式拍图：她只挑编号，画面由系统按候选表补齐", async t => {

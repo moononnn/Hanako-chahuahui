@@ -3466,6 +3466,36 @@ export function apply(ctx) {
   }
 
   /**
+   * 生图这条路断了的时候，从备稿池里拿一张顶上（2026-12-06）。
+   *
+   * 优先跟这一轮由头对得上的（同城、同来源），其次最新的那张。
+   * 用旧图那套 prepareOldImage 过一遍：最近刚发过、被撤回、停梗的都挡掉。
+   * 找不到就返回 null，让调用方照旧认栽，不硬凑。
+   */
+  function takeStockPhotoForPromise(agentId, row) {
+    try {
+      const rows = store.getPendingShares(agentId)
+        .filter((entry) => entry && entry.kind === "photo" && entry.attachmentId);
+      if (!rows.length) return null;
+      const scene = row?.meta?.photoScene ?? null;
+      const wantSource = String(scene?.source ?? "");
+      const wantCity = normalizeLifeCity(scene?.city ?? "");
+      const score = (entry) => (String(entry.sourceKind ?? "") === wantSource ? 2 : 0)
+        + (wantCity && normalizeLifeCity(entry.city ?? "") === wantCity ? 1 : 0);
+      const ranked = [...rows].sort((a, b) => score(b) - score(a)
+        || String(b.createdAt ?? "").localeCompare(String(a.createdAt ?? "")));
+      const messages = store.getThread(agentId).messages;
+      const pendingIds = new Map(rows.map((entry) => [String(entry.attachmentId), "photo"]));
+      for (const entry of ranked) {
+        const prepared = prepareOldImage(agentId, { id: String(entry.attachmentId), as: "image" }, { messages, pendingIds });
+        if (!prepared?.ok || !prepared.attachment) continue;
+        return { attachment: prepared.attachment, entry, meta: prepared.meta };
+      }
+      return null;
+    } catch { return null; }
+  }
+
+  /**
    * 备稿池里翻一张对得上这一轮题材的现成照片（2026-12-06）。
    *
    * 只认有明确由头的画面：城市插画、街景。普通资讯那张稿子各有各的标题，不算同一件事。
@@ -4271,7 +4301,7 @@ export function apply(ctx) {
     try {
       const scene = row.scene || null;
       const stickerScene = row.sticker && row.sticker.path ? row.sticker : null;
-      const prepared = await prepareChatImage(agentId, { prompt: row.prompt, self: row.self, outfit: row.outfit }, {
+      let prepared = await prepareChatImage(agentId, { prompt: row.prompt, self: row.self, outfit: row.outfit }, {
         purpose: stickerScene ? "sticker" : scene?.kind === "street" ? "street"
           : scene?.kind === "illustration" ? "illustration"
             : scene?.kind === "outfit" ? "outfit" : "commission",
@@ -4291,6 +4321,19 @@ export function apply(ctx) {
             ? "off" : store.getPartnerSettings(agentId).imageTier,
         }),
       });
+      let borrowed = null;
+      // 只给「不露面」的照片兑底：说好了拍自己，拿一张街景顶上去就是不说实话。
+      if (!prepared.attachment && !stickerScene && !row.self) {
+        // 生图这条路断了（额度、通道）：话已经说出口，图得给得出来（2026-12-06）。
+        // 实机连着两晚：这边写着「给你看一眼」，后台一张都拍不出来，那边就一直等。
+        // 手上备着照片就先拿一张顶上，挑最贴这一轮由头的那张；实在没有才认栽。
+        const why = prepared.fallback || "unavailable";
+        borrowed = takeStockPhotoForPromise(agentId, row);
+        if (borrowed) {
+          prepared = { attachment: borrowed.attachment, fallback: "", stale: false };
+          diagnostics({ event: "photo.commission.stock.used", agentId, id, attachmentId: borrowed.attachment.id, reason: why });
+        }
+      }
       if (!prepared.attachment) {
         failCommission(prepared.fallback || "unavailable");
         return;
@@ -4338,13 +4381,18 @@ export function apply(ctx) {
         text,
         bubbles,
         // 表情当气泡发，不挂附件；普通照片才挂。
-        ...(stickerScene ? {} : { attachment: { ...prepared.attachment, description: row.prompt } }),
+        // 顶上来的存货不是照着 row.prompt 画的：描述用那张图自己的，别把拍摄意图当画面。
+        ...(stickerScene ? {} : { attachment: { ...prepared.attachment, description: borrowed
+          ? String(borrowed.entry.description || borrowed.entry.title || row.prompt)
+          : row.prompt } }),
         proactive: true,
         form: "word",
         proactiveKind: meta?.proactiveKind || "photo-commission",
         // 这条一定是照片消息：即便当初没抽中照片机会、她自己要发的，也是照片。
         proactiveExpression: meta?.proactiveExpression || "photo",
-        ...(meta?.photoScene ? { photoScene: meta.photoScene } : { photoScene: { source: "commission", prompt: row.prompt } }),
+        ...(borrowed
+          ? { photoScene: { key: meta?.photoScene?.key ?? "", source: String(borrowed.entry.sourceKind ?? "stock"), city: String(borrowed.entry.city ?? "") } }
+          : meta?.photoScene ? { photoScene: meta.photoScene } : { photoScene: { source: "commission", prompt: row.prompt } }),
         ...(meta?.streetView ? { streetView: meta.streetView } : {}),
         ...(meta?.cityIllustration ? { cityIllustration: meta.cityIllustration } : {}),
       });
@@ -4354,6 +4402,12 @@ export function apply(ctx) {
         return;
       }
       settle("sent", { attachmentId: prepared.attachment.id });
+      // 顶上来的那张真发出去了：从备稿池里移走，不能再被下一轮当存货算一遍。
+      if (borrowed) {
+        store.savePendingShares(agentId, store.getPendingShares(agentId)
+          .filter((entry) => String(entry.attachmentId) !== String(borrowed.attachment.id)));
+        diagnostics({ event: "photo.commission.stock.sent", agentId, id, attachmentId: borrowed.attachment.id });
+      }
       // 街景自拍真的发出去了才记账（委托是在后台送到的，记账也得跟到这里）：
       // 一天最多一张，不记就等于没有冷却，会连着发。
       if (scene?.kind === "street" && scene.street) {
