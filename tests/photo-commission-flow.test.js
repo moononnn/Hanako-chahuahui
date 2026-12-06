@@ -197,7 +197,7 @@ test("生图这条路断了：手里备着照片就先垫一张，不让她干�
 
 test("她催图、模型没写标记：系统自己从池里拿一张发，不让她跑第四趟（2026-12-06）", async t => {
   // 实机：她连问三次「还是没收到」，模型干脆不提图了，只剩一句「我发不出去」。
-  const app = await boot(t, { always: true, answer: "第三次了 这回我认 图在我这儿就是出不去" });
+  const app = await boot(t, { always: true, answer: "再试一次嘛 还是空着回来了\n要不你给个话头 我形容给你听" });
   const stockId = "img_stock_asked";
   const dir = path.join(app.dataDir, "v2", "attachments");
   fs.mkdirSync(dir, { recursive: true });
@@ -216,6 +216,9 @@ test("她催图、模型没写标记：系统自己从池里拿一张发，不�
   await app.request("POST", "/turns", { json: { agentId: AGENT, text: "还是没收到哦，你这这次再发一下》", watching: true, clientMessageId: "stock_005" } });
   const withPhoto = await waitFor(() => reopenThread(app.dataDir, AGENT).find((row) => row.role === "assistant" && row.attachment?.id));
   assert.ok(withPhoto, "她已经在催了，池里还有图，就该给出去 | " + JSON.stringify(app.diagnostics().filter((row) => row.event === "chat.image.stock.check")) + " | " + app.diagnostics().map((row) => `${row.event}${row.reason ? ":" + row.reason : ""}`).join(", "));
+  // 图已经垫上了，正文就不能还挂着「发不出去」：那几句得划掉，其余原样留下。
+  assert.doesNotMatch(String(withPhoto.text ?? ""), /空着回来|发不出去/u, "不能图文打架");
+  assert.match(String(withPhoto.text ?? ""), /给个话头/u, "别的话不动");
   assert.equal(withPhoto.attachment?.id, stockId);
   assert.equal(app.mediaCalls.length, 0, "没写标记也不该自己偷偷去拍");
   assert.deepEqual(app.store.getPendingShares(AGENT), [], "发出去就出池子");

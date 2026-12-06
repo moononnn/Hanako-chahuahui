@@ -10831,13 +10831,17 @@ export function apply(ctx) {
     // 最近四条里有她一张，窗口就一直关着 —— 她越发图，伙伴越发不出图。
     const recentPhotoSent = [...threadMessages].reverse().slice(0, 4)
       .some((row) => row?.role === "assistant" && row?.attachment?.id && !row.recalled);
+    // 她接着图片这个话头又说「再试试」：算她在催，窗口得跟着开（2026-12-06）。
+    const photoFollowupAsk = [...threadMessages].reverse().slice(0, 6)
+      .some((row) => /(?:图|照片|拍|发不出|看一?看)/u.test(String(row?.text ?? "")))
+      && /(?:再|又)(?:试|来|弄|发)/u.test(String(latestUser?.text ?? ""));
     const photoWindowOpen = shouldOfferPhotoWindow({
       enabled: imageEnabled,
       userText: String(latestUser?.text ?? ""),
       assistantText: lastAssistantText,
       tier: partnerImageTier,
       recentPhoto: recentPhotoSent,
-      explicitAsk: hasExplicitPhotoAsk(latestUser?.text),
+      explicitAsk: hasExplicitPhotoAsk(latestUser?.text) || photoFollowupAsk,
     });
     // 候选画面：把「此刻真能拍的」摆好，她只挑编号，不必现场发明画面。
     const photoCandidates = photoWindowOpen
@@ -11530,8 +11534,12 @@ export function apply(ctx) {
     // 她已经在催图，模型却一个生图标记都没写（这几轮它改成了干脆不提，免得又落空）。
     // 池里还有照片就直接给一张，别再让她跑第四趟（2026-12-06）。
     const stockAskText = `${herRecentAsks}\n${String(currentText ?? "")}`;
-    if (!photoRequest && !stickerRequest && !oldImagePrepared.ok
-      && hasExplicitPhotoAsk(stockAskText)) {
+    // 她这轮是不是在催图。只看最新那一句，不拿前几轮的话充数：
+    // 实机 2026-12-06：她上轮说「再发一下」、这轮改口「你再试试」，
+    // 按旧口径连催两轮都算，图发了，它却在写给「还是空着回来了」。
+    // 「再试试」这种话得看上下文：最近几条在说图，就算她又在催。
+    const askedNow = hasExplicitPhotoAsk(String(latestUser?.text ?? "")) || photoFollowupAsk;
+    if (!photoRequest && !stickerRequest && !oldImagePrepared.ok && askedNow) {
       const stock = takeChatStockPhoto(agentId, {
         text: stockAskText,
         requireTopic: false,
@@ -11540,6 +11548,16 @@ export function apply(ctx) {
         oldImagePrepared = stock;
         stockPhotoUsed = true;
         diagnostics({ event: "chat.image.stock.used", agentId, attachmentId: stock.id, reason: "asked" });
+      }
+    }
+    // 图已经由系统垫上了，正文却还在说「发不出去」：把那几句去掉，不自相矛盾（2026-12-06）。
+    // 只动那几句否认图的话，其余原样保留。
+    if (stockPhotoUsed) {
+      const denyImage = /(?:发不出去|发不出|没发成|没发出来|空着回来|就是出不去|挂着也没成|拍不成|拍不出来|弄不出来)/u;
+      if (denyImage.test(cleanedText)) {
+        const kept = cleanedText.split(/\n+/).filter((line) => line.trim() && !denyImage.test(line));
+        cleanedText = kept.join("\n");
+        diagnostics({ event: "chat.image.stock.text-fixed", agentId, lines: kept.length });
       }
     }
     const preparedImage = stickerRequest
