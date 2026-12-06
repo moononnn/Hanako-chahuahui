@@ -307,6 +307,20 @@
     background: var(--primary, #5dae8e);
   }
   #chat .voice-unplayed-dot[hidden] { display: none; }
+  /* 纯图那条贴伙伴这侧（2026-12-06）：手机上也一样，不套壳、不居中，跟表情一个位置。 */
+  #chat .row .msg-col .bubble.bare-media {
+    margin-left: 0 !important;
+    margin-right: auto !important;
+    padding: 0 !important;
+    background: none !important;
+    border: 0 !important;
+    box-shadow: none !important;
+    min-inline-size: 0 !important;
+  }
+  #chat .row.me .msg-col .bubble.bare-media {
+    margin-left: auto !important;
+    margin-right: 0 !important;
+  }
   /* 图文同泡：图在上、字在下，共用一个气泡 */
   #chat .bubble.ch-media { padding: 6px; max-width: min(78vw, 300px); }
   #chat .bubble.ch-media .ch-img { max-width: 100%; margin: 0; }

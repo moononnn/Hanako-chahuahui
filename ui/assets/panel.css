@@ -1074,20 +1074,34 @@ body.slot-embedded .chat.has-bg .composer::before {
 .stream .row.ta .bubble:has(> .message-image:only-child)::after { content: none; display: none; }
 .stream .row .bubble.bubble.bare-media .message-image,
 .stream .row .bubble:has(> .message-image:only-child) .message-image { margin-top: 0; border-radius: 12px; }
-/* 纯图那条跟表情一样贴伙伴这侧（2026-12-06）：不加这句时，图在列里会飘到中间，
-   看着像系统消息。只动没有字的那条，图文同泡的不受影响。 */
-.stream .row.ta .msg-col > .msg-line > .bubble.bare-media,
-.stream .row.ta .msg-col > .msg-line > .bubble:has(> .message-image:only-child) {
-  align-self: flex-start;
-  margin-left: 0;
-  margin-right: auto;
+/* 纯图那条贴伙伴这侧（2026-12-06 定，晚些又改成强制）。
+   插画皮肤的壳是给文字用的：它给带图的气泡留了左右切片，图就跟着往里退，
+   看上去像飘在中间。这里直接用 !important 钉住，不管皮肤怎么写都不动位置。
+   后代选择器不用 > ：气泡的层级在几种消息里不一样，写死一层就会漏。 */
+.stream .row.ta .msg-col .bubble.bare-media,
+.stream .row.ta .msg-col .bubble:has(> .message-image:only-child) {
+  margin-left: 0 !important;
+  margin-right: auto !important;
+  align-self: flex-start !important;
 }
-.stream .row.me .msg-col > .msg-line > .bubble.bare-media,
-.stream .row.me .msg-col > .msg-line > .bubble:has(> .message-image:only-child) {
-  align-self: flex-end;
-  margin-left: auto;
-  margin-right: 0;
+.stream .row.me .msg-col .bubble.bare-media,
+.stream .row.me .msg-col .bubble:has(> .message-image:only-child) {
+  margin-left: auto !important;
+  margin-right: 0 !important;
+  align-self: flex-end !important;
 }
+.stream .row .msg-col .bubble.bare-media .message-image { margin-inline: 0; }
+/* 壳统统不要：图就是内容。插画皮肤的边、背景、最小宽度和左右切片都盖掉。 */
+.stream .row .msg-col .bubble.bare-media {
+  padding: 0 !important;
+  background: none !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  min-inline-size: 0 !important;
+  border-radius: 0 !important;
+}
+.stream .row .msg-col .bubble.bare-media::before,
+.stream .row .msg-col .bubble.bare-media::after { content: none !important; display: none !important; }
 .message-image {
   display: block;
   max-width: min(320px, 100%);
