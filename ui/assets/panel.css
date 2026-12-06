@@ -1074,6 +1074,20 @@ body.slot-embedded .chat.has-bg .composer::before {
 .stream .row.ta .bubble:has(> .message-image:only-child)::after { content: none; display: none; }
 .stream .row .bubble.bubble.bare-media .message-image,
 .stream .row .bubble:has(> .message-image:only-child) .message-image { margin-top: 0; border-radius: 12px; }
+/* 纯图那条跟表情一样贴伙伴这侧（2026-12-06）：不加这句时，图在列里会飘到中间，
+   看着像系统消息。只动没有字的那条，图文同泡的不受影响。 */
+.stream .row.ta .msg-col > .msg-line > .bubble.bare-media,
+.stream .row.ta .msg-col > .msg-line > .bubble:has(> .message-image:only-child) {
+  align-self: flex-start;
+  margin-left: 0;
+  margin-right: auto;
+}
+.stream .row.me .msg-col > .msg-line > .bubble.bare-media,
+.stream .row.me .msg-col > .msg-line > .bubble:has(> .message-image:only-child) {
+  align-self: flex-end;
+  margin-left: auto;
+  margin-right: 0;
+}
 .message-image {
   display: block;
   max-width: min(320px, 100%);
