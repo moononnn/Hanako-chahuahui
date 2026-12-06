@@ -3470,7 +3470,7 @@ export function apply(ctx) {
    * 池子是主图库，现拍是缺货才走的备用入口：以前反着来，池里躺着对题的图还去拍。
    * 对不上题就不给——宁可现拍，也别拿一张不相干的顶着。
    */
-  function takeChatStockPhoto(agentId, { text = "" } = {}) {
+  function takeChatStockPhoto(agentId, { text = "", requireTopic = true } = {}) {
     try {
       const rows = store.getPendingShares(agentId)
         .filter((entry) => entry && entry.kind === "photo" && entry.attachmentId);
@@ -3481,13 +3481,22 @@ export function apply(ctx) {
         getText: (row) => [row.title, row.description, row.visual, row.sourceTitle].filter(Boolean).join(" "),
         minScore: 3,
       }).sort((a, b) => b.score - a.score);
-      if (!ranked.length) return null;
+      // requireTopic=false：她已经在直接催图了，就别再挑题目，拿最新的那张。
+      const list = ranked.length
+        ? ranked
+        : (requireTopic ? [] : [...rows]
+          .sort((a, b) => String(b.createdAt ?? "").localeCompare(String(a.createdAt ?? "")))
+          .map((row) => ({ row })));
+      if (!list.length) return null;
       const messages = store.getThread(agentId).messages;
       const pendingIds = new Map(rows.map((entry) => [String(entry.attachmentId), "photo"]));
-      for (const { row } of ranked) {
+      const tried = [];
+      for (const { row } of list) {
         const prepared = prepareOldImage(agentId, { id: String(row.attachmentId), as: "image" }, { messages, pendingIds });
         if (prepared?.ok && prepared.attachment) return prepared;
+        tried.push(`${row.attachmentId}:${prepared?.reason ?? "unknown"}`);
       }
+      diagnostics({ event: "chat.image.stock.none", agentId, requireTopic, tried });
       return null;
     } catch { return null; }
   }
@@ -11516,6 +11525,21 @@ export function apply(ctx) {
         photoRequest = null;
         stockPhotoUsed = true;
         diagnostics({ event: "chat.image.stock.used", agentId, attachmentId: stock.id });
+      }
+    }
+    // 她已经在催图，模型却一个生图标记都没写（这几轮它改成了干脆不提，免得又落空）。
+    // 池里还有照片就直接给一张，别再让她跑第四趟（2026-12-06）。
+    const stockAskText = `${herRecentAsks}\n${String(currentText ?? "")}`;
+    if (!photoRequest && !stickerRequest && !oldImagePrepared.ok
+      && hasExplicitPhotoAsk(stockAskText)) {
+      const stock = takeChatStockPhoto(agentId, {
+        text: stockAskText,
+        requireTopic: false,
+      });
+      if (stock) {
+        oldImagePrepared = stock;
+        stockPhotoUsed = true;
+        diagnostics({ event: "chat.image.stock.used", agentId, attachmentId: stock.id, reason: "asked" });
       }
     }
     const preparedImage = stickerRequest

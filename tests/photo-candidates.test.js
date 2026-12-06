@@ -28,6 +28,14 @@ test("发图窗口：档位关着不窗口，刚发过图不窗口，她明确�
   assert.equal(hasExplicitPhotoAsk("给我发张照片看看"), true);
   assert.equal(hasExplicitPhotoAsk("哈哈哈笑死"), false);
   assert.equal(hasExplicitPhotoAsk("给我看看你手边的咖啡"), false, "没明说要图；这类靠话题关键词开窗");
+  // 催图（2026-12-06 实机：「还是没收到哦，你这这次再发一下》」）：一句里没有「图」字，
+  // 却是最直白的一次要图。以前认不得，窗口关着，那边只能回一句「我发不出去」。
+  assert.equal(hasExplicitPhotoAsk("还是没收到哦，你这这次再发一下》"), true);
+  assert.equal(hasExplicitPhotoAsk("再发一下嘛"), true);
+  assert.equal(hasExplicitPhotoAsk("我咋没看到"), true);
+  assert.equal(hasExplicitPhotoAsk("图嘞"), true);
+  assert.equal(hasExplicitPhotoAsk("今天加班到九点"), false);
+  assert.equal(hasExplicitPhotoAsk("再发一下那首歌的链接"), true, "宁可多开一次窗，也让模型自己决定发不发");
 });
 
 test("候选画面：只从聊天里真的出现过的东西里挑", () => {

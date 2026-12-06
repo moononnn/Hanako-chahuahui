@@ -195,6 +195,32 @@ test("生图这条路断了：手里备着照片就先垫一张，不让她干�
   assert.equal(rows[0]?.status, "sent", "委托算送到了，不再挂失败");
 });
 
+test("她催图、模型没写标记：系统自己从池里拿一张发，不让她跑第四趟（2026-12-06）", async t => {
+  // 实机：她连问三次「还是没收到」，模型干脆不提图了，只剩一句「我发不出去」。
+  const app = await boot(t, { always: true, answer: "第三次了 这回我认 图在我这儿就是出不去" });
+  const stockId = "img_stock_asked";
+  const dir = path.join(app.dataDir, "v2", "attachments");
+  fs.mkdirSync(dir, { recursive: true });
+  const at = new Date(Date.now() - 3600_000).toISOString();
+  fs.writeFileSync(path.join(dir, `${stockId}.bin`), PNG);
+  fs.writeFileSync(path.join(dir, `${stockId}.json`), JSON.stringify({
+    id: stockId, agentId: AGENT, name: "城市插画", mimeType: "image/png", size: PNG.length,
+    at, hash: "hash_stock_asked", lastSeenAt: at, occurrences: 1, pendingDraft: true,
+    description: "成都雨后的老街，青石板反着光",
+  }));
+  app.store.savePendingShares(AGENT, [{
+    id: "pending_asked", kind: "photo", attachmentId: stockId, title: "街道动态",
+    description: "成都雨后的老街", sourceKind: "city-illustration", city: "成都市", createdAt: at,
+  }]);
+
+  await app.request("POST", "/turns", { json: { agentId: AGENT, text: "还是没收到哦，你这这次再发一下》", watching: true, clientMessageId: "stock_005" } });
+  const withPhoto = await waitFor(() => reopenThread(app.dataDir, AGENT).find((row) => row.role === "assistant" && row.attachment?.id));
+  assert.ok(withPhoto, "她已经在催了，池里还有图，就该给出去 | " + JSON.stringify(app.diagnostics().filter((row) => row.event === "chat.image.stock.check")) + " | " + app.diagnostics().map((row) => `${row.event}${row.reason ? ":" + row.reason : ""}`).join(", "));
+  assert.equal(withPhoto.attachment?.id, stockId);
+  assert.equal(app.mediaCalls.length, 0, "没写标记也不该自己偷偷去拍");
+  assert.deepEqual(app.store.getPendingShares(AGENT), [], "发出去就出池子");
+});
+
 test("池里也没货：不硬凑，就认栽（不自作主张发不相干的一张）", async t => {
   const app = await boot(t, { failMedia: true });
   await app.request("POST", "/turns", { json: { agentId: AGENT, text: "给我看看你手边的咖啡", watching: true, clientMessageId: "stock_002" } });
