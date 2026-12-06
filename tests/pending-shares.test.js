@@ -366,6 +366,35 @@ test("后面合适的轮次可以把它发出去：走既有旧图挂载，队�
   assert.deepEqual(app.store.getPendingShares(AGENT), [], "发出去就不再留在队列里");
 });
 
+test("有同题材存货就先发货：这一轮不再花额度重画", OPTIONS, async t => {
+  const app = await boot(t);
+  await app.tick();
+  const [draft] = app.store.getPendingShares(AGENT);
+  assert.ok(draft, "先备出稿子");
+  assert.equal(app.mediaCalls.length, 1);
+  // 第二轮：没挑旧图编号，自己按意思要一张成都街景——正是池里那类画面。
+  app.setAnswer('[生图:{"prompt":"成都市井的巷子，湿漉漉的青石板","self":false}]给你看一眼，成都那边的巷子\n雨还没停 你那边冷不冷');
+  await app.tick(0.01);
+  assert.equal(app.mediaCalls.length, 1, "池里有同题材的稿子，就不再花额度");
+  const sent = reopenThread(app.dataDir, AGENT).filter((row) => row.proactive);
+  assert.equal(sent.length, 1, JSON.stringify({ texts: sent.map((row) => row.text), diag: app.diagnostics().slice(-8) }));
+  assert.equal(sent.at(-1).attachment?.id, draft.attachmentId, "挂的是池里那张");
+  assert.deepEqual(app.store.getPendingShares(AGENT), [], "发出去就出池子");
+  assert.ok(app.diagnostics().some((row) => row.event === "proactive.photo.stock.used"), JSON.stringify(app.diagnostics().slice(-8)));
+});
+
+test("池里没有对得上的封面：照旧现拍，不把不相干的一张充上", OPTIONS, async t => {
+  const app = await boot(t);
+  await app.tick();
+  assert.equal(app.store.getPendingShares(AGENT).length, 1);
+  // 换一座城再要画面：存货是旧城的，不能拿出来顶。
+  await app.request("PUT", "/settings/global", { json: { lifeCity: "杭州" } });
+  app.setAnswer('[生图:{"prompt":"杭州的运河边","self":false}]杭州那边的河你还记不记得');
+  await app.tick(0.01);
+  assert.ok(app.mediaCalls.length >= 2, "没货就照旧去拍");
+  assert.equal(app.diagnostics().some((row) => row.event === "proactive.photo.stock.used"), false, "旧城的稿不能当成这一轮的图");
+});
+
 test("城市变了：旧稿作废，不给也不发", OPTIONS, async t => {
   const app = await boot(t);
   await app.tick();

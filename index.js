@@ -3465,6 +3465,28 @@ export function apply(ctx) {
     };
   }
 
+  /**
+   * 备稿池里翻一张对得上这一轮题材的现成照片（2026-12-06）。
+   *
+   * 只认有明确由头的画面：城市插画、街景。普通资讯那张稿子各有各的标题，不算同一件事。
+   * 城市变了就不要——她刚换了城市，旧城的画拿出来就是错。
+   * 挑最新的那张；刚发过的由 prepareOldImage 的 recent-duplicate 拦，这里不重复判断。
+   */
+  function pickStockPhotoForShare(agentId, share) {
+    try {
+      const want = String(share?.source ?? "");
+      if (want !== "city-illustration" && want !== "street") return "";
+      const wantCity = normalizeLifeCity(share?.city ?? "");
+      const hit = store.getPendingShares(agentId)
+        .filter((row) => row && row.kind === "photo" && String(row.sourceKind ?? "") === want
+          && Boolean(row.attachmentId)
+          && (!wantCity || normalizeLifeCity(row.city ?? "") === wantCity)
+          && fs.existsSync(attachmentPath(row.attachmentId)))
+        .sort((a, b) => String(b.createdAt ?? "").localeCompare(String(a.createdAt ?? "")))[0];
+      return hit ? String(hit.attachmentId) : "";
+    } catch { return ""; }
+  }
+
   /** 扫一遗元数据，找这位伙伴发过的同一份文件。老图没有 hash，自然不命中。 */
   function findAttachmentByHash(hash, agentId, mimeType) {
     let names = [];
@@ -6241,7 +6263,7 @@ export function apply(ctx) {
     diagnostics({ event: "chat.oldimage.parsed", agentId, source: "proactive", status: oldImage.status });
     // 旧图这一关先过：坏协议、发不出去的旧图，整轮安全收手——
     // 不改徽章、不出声、不落库，也不发空头配文。
-    const oldImagePrepared = prepareOldImage(agentId, oldImage.request, { messages: store.getThread(agentId).messages, playBook: playContext.book, pendingIds: pendingShareIds });
+    let oldImagePrepared = prepareOldImage(agentId, oldImage.request, { messages: store.getThread(agentId).messages, playBook: playContext.book, pendingIds: pendingShareIds });
     if (oldImage.status === "invalid" || (oldImage.request && !oldImagePrepared.ok)) {
       diagnostics({ event: "proactive.oldimage.rejected", agentId, status: oldImage.status, reason: oldImagePrepared.reason ?? "invalid-protocol" });
       return { ok: false, reason: "silent" };
@@ -6309,6 +6331,30 @@ export function apply(ctx) {
       if (isRepeatedPhrasing(previousPhotos, chatPhoto.request.prompt, { now: Date.now() }).repeated) {
         diagnostics({ event: "proactive.photo.skipped", agentId, reason: "repeat-image" });
         return { ok: false, reason: "repeat-image" };
+      }
+    }
+    // 有货先发货（2026-12-06）：这一轮点名要某一类画面时，先看备稿池里有没有对得上的成品。
+    // 实机 21:05：池里明明躺着一张同城同题材的插画，却从头重画一张，正撞上生图额度 429，
+    // 先说了一句「给你看一眼」，图却没出来。有货就先发，缺货才现拍。
+    // 走旧图那条路才进得了聊天、出得了池子、记得上账，所以在 photoRequest 这里换掉它。
+    if (photoRequest && photoShare && (photoShare.source === "city-illustration" || photoShare.source === "street")) {
+      const stockId = pickStockPhotoForShare(agentId, {
+        ...photoShare,
+        city: String(cityIllustration?.city ?? streetView?.city ?? photoShare.city ?? ""),
+      });
+      if (stockId) {
+        const stock = prepareOldImage(agentId, { id: stockId, as: "image" }, {
+          messages: store.getThread(agentId).messages,
+          playBook: playContext.book,
+          pendingIds: pendingShareIds,
+        });
+        if (stock.ok) {
+          oldImagePrepared = stock;
+          photoRequest = null;
+          diagnostics({ event: "proactive.photo.stock.used", agentId, attachmentId: stockId, source: String(photoShare.source ?? "") });
+        } else {
+          diagnostics({ event: "proactive.photo.stock.rejected", agentId, attachmentId: stockId, reason: stock.reason ?? "" });
+        }
       }
     }
     const imageOnlyReply = (Boolean(photoRequest) || oldImagePrepared.ok) && !text && !marker.keyword;
