@@ -154,6 +154,29 @@ test("她问一句「弄好了不」：当场就该开工，不再回一句「�
   await waitFor(() => app.errand()?.doneAt, "欠条还完");
 });
 
+test("交给生图服务的最终提示词包含伙伴刚承诺的造型，细节优先于参考图", OPTIONS, async (t) => {
+  const app = await boot(t, { answer: "那就定了 歪着戴 帽檐往一边压\n眼睛也别全睁着 就半睁\n我再想想别的" });
+  await app.request("POST", "/turns", { json: { agentId: AGENT, text: "那个表情包弄好了不？", watching: true, clientMessageId: "errand_design" } });
+  const media = await waitFor(() => app.mediaCalls[0], "带设计的生图调用");
+  assert.match(media.input.prompt, /帽檐往一边压/);
+  assert.match(media.input.prompt, /半睁/);
+  assert.match(media.input.prompt, /优先于两张参考图/);
+  assert.doesNotMatch(media.input.prompt, /我再想想别的/);
+  assert.equal(media.input.referenceImages.length, 2);
+  await waitFor(() => app.errand()?.doneAt, "设计委托确实完成");
+});
+
+test("表情设计标记只交给这张表情，画面细节不漏进聊天", OPTIONS, async (t) => {
+  const app = await boot(t, { answer: '来，我给它换个感觉。\n[生图:{"prompt":"双手比心，脸颊加两个浅蓝星点","self":true}]' });
+  await app.request("POST", "/turns", { json: { agentId: AGENT, text: "表情包做出来了嘛？", watching: true, clientMessageId: "errand_design_tag" } });
+  const media = await waitFor(() => app.mediaCalls[0], "接收设计标记的生图调用");
+  assert.match(media.input.prompt, /双手比心，脸颊加两个浅蓝星点/);
+  assert.equal(media.input.referenceImages.length, 2);
+  await waitFor(() => app.errand()?.doneAt, "设计委托完成");
+  assert.equal(app.mediaCalls.length, 1);
+  assert.ok(reopenThread(app.dataDir, AGENT).every((row) => !String(row.text).includes("[生图:")));
+});
+
 test("聊过去很多句之后，欠条仍能找回当初那张参考", OPTIONS, async (t) => {
   const app = await boot(t);
   // 把她的图挤出「最近 12 条」：实机 20:18 就是撞在这里——图还在盘上，窗口早滑过去了。

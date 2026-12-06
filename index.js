@@ -603,7 +603,9 @@ import {
 // 生图委托（2026-11-27）：这一轮不等图，图在后台拍，好了再单独发一条。
 import {
   COMMISSION_CAP,
+  STICKER_DELIVERY_FALLBACK,
   commissionCaptionText,
+  stickerCommissionStatusText,
   stickerDeliveryText,
   stickerOpeningText,
   commissionOpeningText,
@@ -627,6 +629,7 @@ import {
   pickPendingShareSource,
   selectPendingShareCandidates,
   shouldStockOutreach,
+  stickerDesignFromReply,
   stickerDraftPrompt,
 } from "./lib/pending-shares.js";
 import { detectSelfStickerErrand, errandDone, errandGaveUp, errandOwedLine, errandRipe, errandTryFailed, normalizeErrand } from "./lib/self-sticker-errand.js";
@@ -3607,7 +3610,7 @@ export function apply(ctx) {
    * 画风被她那句「不照搬画风」准确避开，瓶子也被忽略。短、直、只说两张图各干什么。
    */
   function stickerPromptPrefix() {
-    return "参考图1的人物动作、神态和画风，给图2的人物做一个一样的表情包。";
+    return stickerDraftPrompt();
   }
 
   /**
@@ -4024,7 +4027,7 @@ export function apply(ctx) {
         ];
       const generationInput = {
         // 今日穿搭：普通自拍把当天这套缀在后面，同一场上下午画出来的衣服才对得上。
-        prompt: sticker || streetScene || illustration ? prefix : [prefix, request.prompt,
+        prompt: sticker ? request.prompt || prefix : streetScene || illustration ? prefix : [prefix, request.prompt,
           request.self ? outfitConsistencyHint(todayLookOf(agentId)) : ""].filter(Boolean).join("\n"),
         referencePaths, provider: choice.provider || undefined, model: choice.model || undefined,
       };
@@ -4191,6 +4194,29 @@ export function apply(ctx) {
     };
   }
 
+  async function draftStickerDeliveryLine(agentId, opening) {
+    const signal = AbortSignal.timeout(5_000);
+    const knowing = store.getKnowing(agentId);
+    const [persona, catalog, agentRef] = await Promise.all([getPersona(agentId), ctx.models.list(), agentDefaultModel(agentId)]);
+    const choice = resolveModelChoice(catalog, { partnerRef: store.getPartnerSettings(agentId).model,
+      globalRef: store.getGlobalSettings().model, agentRef });
+    const result = await generateReply(ctx, {
+      systemPrompt: [renderPersona(persona, { userName: USER_NAME, nameFallback: true }),
+        relationshipNote(effectiveRelationship(knowing), knowing.relationSeed),
+        "【自制表情交付配文】现在图片已经做出来，下一条会和你这句话一起发到聊天里。用自己的口气说一句短话，让她知道这是你做的那张。不要重念开工时说过的话，不要再说等做完；你还没核对成图，别描述它的颜色、衣物、动作或效果。只输出一句聊天正文，不写表情标记、链接或舞台动作。",
+      ].filter(Boolean).join("\n\n"),
+      messages: [{ role: "user", content: "【后台状态，非对方发言】这张自制表情已经生成，可以随配文送出。" }],
+      catalog, modelRef: choice ? { provider: choice.provider, model: choice.model } : null,
+      diagnostics, maxTokens: 900, signal, retryDelaysMs: [], allowUtilityFallback: false,
+      usageTag: { agentId, kind: "chat" },
+    });
+    const text = stripTimeHeader(cleanVoice(result.text, "voice"));
+    if (!text || text.length > 60 || /[\[\]<>【】\n]|https?:|还没|还在做|等.?(?:做|弄)好|我这就|歪|半睁|颜色|帽檐/u.test(text)
+      || !/好[啦咯了]|出来[啦咯了]|完[啦咯了]|成[啦咯了]|交差|这[一]?张/u.test(text)
+      || isRepeatedPhrasing([{ text: opening, at: new Date().toISOString() }], text, { now: Date.now() }).repeated) return "";
+    return text;
+  }
+
   /**
    * 后台把委托拍完。
    *
@@ -4208,6 +4234,17 @@ export function apply(ctx) {
       } catch (error) {
         diagnostics({ event: "photo.commission.settle.failed", agentId, id, error: describeError(error) });
       }
+    };
+    // 没送到就是没送到：记一次失败，欠条那样记一次尝试，别让账上一直挂着「在挂」。
+    const failCommission = (reason) => {
+      settle("failed");
+      // 欠她那张表情包没做成：试一次记一次，到上限就认栽（下次聊天里说清楚）。
+      const owedAt = String(row.meta?.stickerErrandAt ?? "");
+      if (owedAt) {
+        const owed = normalizeErrand(store.getProactiveState(agentId).selfStickerErrand);
+        if (owed && owed.at === owedAt) store.setProactiveState(agentId, { selfStickerErrand: errandTryFailed(owed) });
+      }
+      diagnostics({ event: "photo.commission.failed", agentId, id, reason });
     };
     try {
       const scene = row.scene || null;
@@ -4233,21 +4270,24 @@ export function apply(ctx) {
         }),
       });
       if (!prepared.attachment) {
-        settle("failed");
-        // 欠她那张表情包没做成：试一次记一次，到上限就认栽（下次聊天里说清楚）。
-        const owedAt = String(row.meta?.stickerErrandAt ?? "");
-        if (owedAt) {
-          const owed = normalizeErrand(store.getProactiveState(agentId).selfStickerErrand);
-          if (owed && owed.at === owedAt) store.setProactiveState(agentId, { selfStickerErrand: errandTryFailed(owed) });
-        }
-        diagnostics({ event: "photo.commission.failed", agentId, id, reason: prepared.fallback || "unavailable" });
+        failCommission(prepared.fallback || "unavailable");
         return;
       }
       const promise = hasImagePromise(row.caption);
       // 自制表情不是附件图：它走表情气泡，不该再挂一个「[图片]」占位，也不能一声不吧丢张图过去。
       // 实机（2026-12-02）：表情送到时 bubbles 是 ["[图片]", 表情]，界面上先闪一个空泡。
+      // 2026-12-06：图到了必须有一句交代，不能只丢一张图；没有现成的话就补一句最短的。
+      const stickerLine = stickerScene && !focusCompanion.active()
+        ? await withTimeout(draftStickerDeliveryLine(agentId, row.caption), 5_000) : "";
+      if (stickerScene && !commissionStillValid(store.getPhotoCommissions(agentId).find((entry) => entry.id === id), {
+        referenceId: imageReferences.view(agentId)?.currentId ?? "",
+        tier: store.getGlobalSettings().imageTier === "off" ? "off" : store.getPartnerSettings(agentId).imageTier,
+      })) {
+        failCommission("stale-before-delivery");
+        return;
+      }
       const text = stickerScene
-        ? stickerDeliveryText(row.caption)
+        ? (stickerLine || stickerDeliveryText(row.caption) || STICKER_DELIVERY_FALLBACK)
         : commissionCaptionText({ caption: row.caption, hasPromise: promise });
       // 有配文时，图就是这条消息的附件，不再单独占一个气泡；
       // 没配文才用 [图片] 占个位（前端按它渲染成图）。
@@ -4286,6 +4326,11 @@ export function apply(ctx) {
         ...(meta?.streetView ? { streetView: meta.streetView } : {}),
         ...(meta?.cityIllustration ? { cityIllustration: meta.cityIllustration } : {}),
       });
+      // 真的落进聊天才算送到：被专注伙伴拦下、写不进去，都不能记成已发送。
+      if (!stored) {
+        failCommission("not-stored");
+        return;
+      }
       settle("sent", { attachmentId: prepared.attachment.id });
       // 街景自拍真的发出去了才记账（委托是在后台送到的，记账也得跟到这里）：
       // 一天最多一张，不记就等于没有冷却，会连着发。
@@ -6326,7 +6371,8 @@ export function apply(ctx) {
     if (stickerErrandSource) {
       // 欠她那张表情包不靠模型想起来写标记：她点的这张，系统直接开工，模型只管配那句话。
       // 实机（2026-12-02 12:59）：主动那轮已抽中欠条，模型却只回了「我这张表情还没弄出来」，一张图都没做。
-      commissioned = await commissionPhoto(agentId, { prompt: stickerDraftPrompt(), self: true }, {
+      const design = stickerDesignFromReply(chatPhoto.request?.self ? chatPhoto.request.prompt : "", text) || photoShare.stickerDesign;
+      commissioned = await commissionPhoto(agentId, { prompt: stickerDraftPrompt(design), self: true }, {
         caption: String(text ?? "").trim(),
         sticker: stickerErrandSource,
         meta: {
@@ -8229,7 +8275,7 @@ export function apply(ctx) {
         diagnostics({ event: "proactive.sticker.errand.ready", agentId, owedAt: owedErrand.at, sourceKind: errandSource.kind });
       }
       let photoShare = errandReady
-        ? { key: `sticker-errand:${owedErrand.at}`, source: "sticker-errand", sticker: errandSource, errandAt: owedErrand.at }
+        ? { key: `sticker-errand:${owedErrand.at}`, source: "sticker-errand", sticker: errandSource, errandAt: owedErrand.at, stickerDesign: owedErrand.design }
         : (photoMoment || photoOpportunity || reasonPhoto || pickPhotoShare({
           enabled: photoEnabled,
           tier: settings.imageTier,
@@ -10689,6 +10735,16 @@ export function apply(ctx) {
     const owedErrand = normalizeErrand(store.getProactiveState(agentId).selfStickerErrand);
     const errandOwedText = errandOwedLine(owedErrand);
     if (errandOwedText) store.setProactiveState(agentId, { selfStickerErrand: { ...owedErrand, toldAt: new Date().toISOString() } });
+    // 自制表情的完成进度（2026-12-06）：她要看的是「答应过的那张到底到没到」。
+    // 只认账本里最近几张，且「已发送」必须能在当前聊天窗口里找出那个表情气泡才算数；
+    // 只进提示词，不写进聊天历史。
+    const visibleStickerIds = new Set();
+    for (const row of windowed) {
+      for (const piece of row?.bubbles ?? []) {
+        if (isStickerBubble(piece)) visibleStickerIds.add(stickerIdFromBubble(piece));
+      }
+    }
+    const stickerCommissionText = stickerCommissionStatusText(store.getPhotoCommissions(agentId), { visibleStickerIds });
     // 轮换：这一轮露过面的挪到队尾，下次就轮到别的。不另存时间戳，顺序就是账。
     if (chatPendingPick.rows.length) {
       const pickedIds = new Set(chatPendingPick.rows.map((row) => row.id));
@@ -11018,7 +11074,10 @@ export function apply(ctx) {
         if (!seesImages) await describeImagesForDegradedModel(agentId, messages, signal);
         try {
           const out = await generateReply(ctx, {
-            systemPrompt: [system, lifePlacesPrompt({ ...store.getGlobalSettings(), lifeCity: effectiveCityFor(agentId).city }), imagePromptText, imageFirstText, stickerLimitText, errandOwedText, focusText, feedbackPrompt].filter(Boolean).join('\n\n'),
+            systemPrompt: [system, lifePlacesPrompt({ ...store.getGlobalSettings(), lifeCity: effectiveCityFor(agentId).city }), imagePromptText, imageFirstText, stickerLimitText, errandOwedText,
+               imageEnabled && stickerSourceNow ? '【自制表情的设计交接】如果你要做她刚提的表情包，并说了具体造型，在末尾用唯一一个隐藏标记 [生图:{"prompt":"只写定好的视觉改动，例如帽檐向一侧压、双眼半睁","self":true}]。它是这张表情的画面要求，不会另拍一张照片；没定新细节就不写。' : "",
+               stickerCommissionText,
+               focusText, feedbackPrompt].filter(Boolean).join('\n\n'),
             messages: seesImages ? messagesWithBody : attachNativeImage(messages, agentId, { withBody: false }),
             diagnostics,
             // 图组/已有玩法留足标记空间；普通文字沿用原预算，不另开学习请求。
@@ -11259,8 +11318,9 @@ export function apply(ctx) {
         ? (imageSourceById(agentId, owedErrand.sourceId) ?? latestHerImageSource(agentId, { lookback: 400 }))
         : (wantsSelfSticker ? latestHerImageSource(agentId, { lookback: 200 }) : latestHerImageSource(agentId)))
       : null;
+    const stickerDesign = stickerDesignFromReply(chatPhoto.request?.self ? chatPhoto.request.prompt : "", cleanedText);
     // 这一轮已经要做表情了，就不能再拍一张照片：她要的是那张表情，不是两张图。
-    if (stickerRequest) photoRequest = null;
+    if (stickerRequest || (stickerSourceNow && errandAsk && stickerDesign)) photoRequest = null;
     if (stickerRequest) {
       const selfInitiated = (selfStickerDue || errandDueNow) && !wantsSelfSticker;
       if (selfInitiated) {
@@ -11290,6 +11350,7 @@ export function apply(ctx) {
           selfStickerErrand: {
             at: new Date().toISOString(),
             said: String(errandAsk).slice(0, 120),
+            design: stickerDesign,
             // 记住「照哪张」：跨轮兜现时她可能又发过别的图，不能换成后来那张。
             sourceId: String(stickerSourceNow?.id ?? ""),
             askedId: errandFromId,
@@ -11302,7 +11363,7 @@ export function apply(ctx) {
       }
     }
     const preparedImage = stickerRequest
-        ? await commissionPhoto(agentId, { prompt: stickerDraftPrompt(), self: true }, {
+        ? await commissionPhoto(agentId, { prompt: stickerDraftPrompt(stickerDesign || (errandDueNow ? owedErrand.design : "")), self: true }, {
           caption: cleanedText,
           sticker: stickerRequest,
           // 账上那张欠条跟这单绑在一起：真送到她手上才算还完，没成就算一次没做成。
