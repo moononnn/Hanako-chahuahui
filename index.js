@@ -112,7 +112,7 @@ import {
   splitForContext,
   selectReplyContext,
 } from "./lib/memory.js";
-import { boundMaterialRows, dailySpec, isProfileIdentitySafe, profileSpec, runSummary, segmentSpec } from "./lib/summarize.js";
+import { boundMaterialRows, dailySpec, dailyRevisionSpec, isProfileIdentitySafe, profileSpec, runSummary, segmentSpec } from "./lib/summarize.js";
 import { buildWorkfeedText, normalizeWorkEvent, recentWorkActivity, relatedWorkfeedText } from "./lib/workfeed.js";
 import { SELF_APPEARANCE_FILE, normalizeAppearance, selfAppearancePrompt, selfAppearanceVisionHint } from "./lib/self-appearance.js";
 import { createWorkBusy, noteWorkBusyEnd, noteWorkBusyStart, workBusyDelay, workBusyJustFinished, workBusyLevel, workBusyPrompt, workBusyRecentlyActive } from "./lib/work-busy.js";
@@ -5871,8 +5871,20 @@ export function apply(ctx) {
   async function rebuildLedgerDay(agentId, day) {
     const sourceStamp = memorySourceStamp(agentId);
     const rows = conversationMessages(store.getThread(agentId).messages).filter((row) => dayKey(row.at) === day);
-    if (!rows.length) return { updated: false, reason: "no-remaining-messages" };
-    const spec = dailySpec(rows, day, USER_NAME);
+    // 删过消息的那一天：旧账还挂在盘上，带着被删的那几条（2026-12-06）。
+    // 有旧账就在它上面删句子，其余原话保留；没有才从头写。
+    const prior = (store.readMemory(agentId).ledger ?? [])
+      .find((row) => String(row?.day ?? "") === String(day) && row?.revise) ?? null;
+    if (!rows.length && !prior) return { updated: false, reason: "no-remaining-messages" };
+    const spec = prior
+      ? dailyRevisionSpec({
+        day,
+        priorText: String(prior.text ?? ""),
+        removedTexts: Array.isArray(prior.revise?.removed) ? prior.revise.removed : [],
+        messages: rows,
+        userName: USER_NAME,
+      })
+      : dailySpec(rows, day, USER_NAME);
     noteSummaryInput(agentId, "daily", spec.stats);
     const result = await runSummary(memoryAsker(agentId), spec);
     if (!result.ok) {

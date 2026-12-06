@@ -5,6 +5,7 @@ import {
   boundMaterialRows,
   cleanSummary,
   dailySpec,
+  dailyRevisionSpec,
   isUsableSummary,
   profileSpec,
   isProfileIdentitySafe,
@@ -272,4 +273,21 @@ test("被长度截断的输出不算稿子", async () => {
   }, segmentSpec([msg("user", "在吗")]));
   assert.equal(result.ok, false);
   assert.equal(result.reason, "truncated");
+});
+
+test("删过消息的那天：修订稿拿旧账当底稿，只交代被删的那几条", () => {
+  const messages = [{ role: "user", text: "后面还在聊别的", at: "2026-10-19T04:00:00.000Z" }];
+  const spec = dailyRevisionSpec({
+    day: "2026-10-19",
+    priorText: "十九号那天的日记。去码头整点薯条。后面还在聊。",
+    removedTexts: ["去码头整点薯条"],
+    messages,
+    userName: "她",
+  });
+  assert.match(spec.systemPrompt, /只做一件事/u);
+  assert.match(spec.systemPrompt, /其余句子一字不改/u);
+  assert.match(spec.userText, /原来那篇日账/u);
+  assert.match(spec.userText, /去码头整点薯条/u);
+  assert.match(spec.userText, /不要据此重写/u);
+  assert.equal(spec.kind, "daily");
 });
