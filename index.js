@@ -3466,6 +3466,33 @@ export function apply(ctx) {
   }
 
   /**
+   * 这一轮她要看图时，先从备稿池里找一张对得上话题的照片（2026-12-06）。
+   * 池子是主图库，现拍是缺货才走的备用入口：以前反着来，池里躺着对题的图还去拍。
+   * 对不上题就不给——宁可现拍，也别拿一张不相干的顶着。
+   */
+  function takeChatStockPhoto(agentId, { text = "" } = {}) {
+    try {
+      const rows = store.getPendingShares(agentId)
+        .filter((entry) => entry && entry.kind === "photo" && entry.attachmentId);
+      if (!rows.length) return null;
+      // 中文没有空格，按词切分靠不住（实机：「你手边那杯咖啡还在不」跟整句比，一句也对不上）。
+      // 用已有的字面重合度打分：二字重合，天天见的虚词不当锚点。
+      const ranked = rankByOverlap(String(text ?? ""), rows, {
+        getText: (row) => [row.title, row.description, row.visual, row.sourceTitle].filter(Boolean).join(" "),
+        minScore: 3,
+      }).sort((a, b) => b.score - a.score);
+      if (!ranked.length) return null;
+      const messages = store.getThread(agentId).messages;
+      const pendingIds = new Map(rows.map((entry) => [String(entry.attachmentId), "photo"]));
+      for (const { row } of ranked) {
+        const prepared = prepareOldImage(agentId, { id: String(row.attachmentId), as: "image" }, { messages, pendingIds });
+        if (prepared?.ok && prepared.attachment) return prepared;
+      }
+      return null;
+    } catch { return null; }
+  }
+
+  /**
    * 生图这条路断了的时候，从备稿池里拿一张顶上（2026-12-06）。
    *
    * 优先跟这一轮由头对得上的（同城、同来源），其次最新的那张。
@@ -3496,24 +3523,37 @@ export function apply(ctx) {
   }
 
   /**
-   * 备稿池里翻一张对得上这一轮题材的现成照片（2026-12-06）。
+   * 备稿池里翻一张对得上这一轮的照片（2026-12-06）。
    *
-   * 只认有明确由头的画面：城市插画、街景。普通资讯那张稿子各有各的标题，不算同一件事。
-   * 城市变了就不要——她刚换了城市，旧城的画拿出来就是错。
-   * 挑最新的那张；刚发过的由 prepareOldImage 的 recent-duplicate 拦，这里不重复判断。
+   * 池子是主图库：主动想发图时先看这里，缺货才现拍。
+   * 对得上的意思有两层：城市插画、街景这种有明确来源的，看来源和城市；
+   * 其他情景照没有题材，就看手上话题词能不能落到那张图的标题或画面描述里。
+   * 一样都对不上就返回空，宁可现拍也不糊一张不相干的。
    */
   function pickStockPhotoForShare(agentId, share) {
     try {
       const want = String(share?.source ?? "");
-      if (want !== "city-illustration" && want !== "street") return "";
       const wantCity = normalizeLifeCity(share?.city ?? "");
+      const keyword = Array.isArray(share?.keyword) ? share.keyword.join(" ") : String(share?.keyword ?? "");
+      const themed = want === "city-illustration" || want === "street";
+      const photos = store.getPendingShares(agentId).filter((entry) => entry && entry.kind === "photo");
+      const byTopic = new Set(keyword.trim()
+        ? rankByOverlap(keyword, photos, {
+          getText: (row) => [row.title, row.description, row.visual, row.sourceTitle].filter(Boolean).join(" "),
+          minScore: 3,
+        }).sort((a, b) => b.score - a.score).slice(0, 2).map((hit) => String(hit.row.attachmentId))
+        : []);
+      const rank = (row) => (themed && String(row.sourceKind ?? "") === want ? 4 : 0)
+        + (wantCity && normalizeLifeCity(row.city ?? "") === wantCity ? 2 : 0)
+        + (byTopic.has(String(row.attachmentId)) ? 1 : 0);
       const hit = store.getPendingShares(agentId)
-        .filter((row) => row && row.kind === "photo" && String(row.sourceKind ?? "") === want
-          && Boolean(row.attachmentId)
-          && (!wantCity || normalizeLifeCity(row.city ?? "") === wantCity)
+        .filter((row) => row && row.kind === "photo" && Boolean(row.attachmentId)
           && fs.existsSync(attachmentPath(row.attachmentId)))
-        .sort((a, b) => String(b.createdAt ?? "").localeCompare(String(a.createdAt ?? "")))[0];
-      return hit ? String(hit.attachmentId) : "";
+        .map((row) => ({ row, score: rank(row) }))
+        .filter((entry) => entry.score > 0)
+        .sort((a, b) => b.score - a.score
+          || String(b.row.createdAt ?? "").localeCompare(String(a.row.createdAt ?? "")))[0];
+      return hit ? String(hit.row.attachmentId) : "";
     } catch { return ""; }
   }
 
@@ -6387,14 +6427,16 @@ export function apply(ctx) {
         return { ok: false, reason: "repeat-image" };
       }
     }
-    // 有货先发货（2026-12-06）：这一轮点名要某一类画面时，先看备稿池里有没有对得上的成品。
-    // 实机 21:05：池里明明躺着一张同城同题材的插画，却从头重画一张，正撞上生图额度 429，
-    // 先说了一句「给你看一眼」，图却没出来。有货就先发，缺货才现拍。
+    // 有货先发货（2026-12-06）：池子是主图库，现拍是缺货才走的备用入口。
+    // 这一轮要点图时，先看池里有没有对得上的；实机 21:05 就是池里躺着同城插画，
+    // 却从头重画一张，正撞上生图额度 429，先说了一句「给你看一眼」，图却没出来。
     // 走旧图那条路才进得了聊天、出得了池子、记得上账，所以在 photoRequest 这里换掉它。
-    if (photoRequest && photoShare && (photoShare.source === "city-illustration" || photoShare.source === "street")) {
+    // 要拍自己时不用存货顶：那得是本人出镜。
+    if (photoRequest && photoShare && !photoShare.selfOnly && photoShare.source !== "sticker-errand") {
       const stockId = pickStockPhotoForShare(agentId, {
         ...photoShare,
         city: String(cityIllustration?.city ?? streetView?.city ?? photoShare.city ?? ""),
+        keyword: proactiveKeyword,
       });
       if (stockId) {
         const stock = prepareOldImage(agentId, { id: stockId, as: "image" }, {
@@ -11300,7 +11342,8 @@ export function apply(ctx) {
         diagnostics({ event: "shared-play.updated", agentId, count: safe.length });
       }
     };
-    const oldImagePrepared = prepareOldImage(agentId, oldImage.request, { messages: store.getThread(agentId).messages, playBook: pendingPlayBook, allowRequestedOriginal: true });
+    const oldImagePreparedChat = prepareOldImage(agentId, oldImage.request, { messages: store.getThread(agentId).messages, playBook: pendingPlayBook, allowRequestedOriginal: true });
+    let oldImagePrepared = oldImagePreparedChat;
     if (oldImage.status === "invalid" || (oldImage.request && !oldImagePrepared.ok)) {
       diagnostics({ event: "chat.oldimage.rejected", agentId, status: oldImage.status, reason: oldImagePrepared.reason ?? "invalid-protocol" });
       // 理解纠正、停用及已有玩法的个人偏好不随坏图片回包丢失；新的共同猜测仍不提交。
@@ -11462,6 +11505,19 @@ export function apply(ctx) {
         diagnostics({ event: "chat.sticker.errand.duplicate", agentId });
       }
     }
+    // 有货先发货（2026-12-06）：池子是主图库，现拍是缺货时的备用入口。
+    // 这一轮她要看图、池里又有对得上这个话题的照片，就先发那张，不再花额度重画。
+    // 只认不露本人的照片：要拍自己时存货顶不了。
+    let stockPhotoUsed = false;
+    if (photoRequest && !photoRequest.self && !stickerRequest && !oldImagePrepared.ok) {
+      const stock = takeChatStockPhoto(agentId, { text: `${herRecentAsks}\n${String(currentText ?? "")}` });
+      if (stock) {
+        oldImagePrepared = stock;
+        photoRequest = null;
+        stockPhotoUsed = true;
+        diagnostics({ event: "chat.image.stock.used", agentId, attachmentId: stock.id });
+      }
+    }
     const preparedImage = stickerRequest
         ? await commissionPhoto(agentId, { prompt: stickerDraftPrompt(stickerDesign || (errandDueNow ? owedErrand.design : "")), self: true }, {
           caption: cleanedText,
@@ -11605,8 +11661,11 @@ export function apply(ctx) {
       return { ok: false, reason: "superseded", supersededBy: staleBeforeSave.newerMessageId, generationMs };
     }
     // 合成语音期间旧图也可能被撤回或取消收藏，出站前再核一次原件权限。
+    // 按实际要发的那张核（可能是存货垫上来的），不是模型当初写的那串。
     if (oldImagePrepared.ok) {
-      const currentImage = prepareOldImage(agentId, oldImage.request, { messages: store.getThread(agentId).messages, playBook: pendingPlayBook, allowRequestedOriginal: true });
+      const livePending = new Map(store.getPendingShares(agentId)
+        .map((entry) => [String(entry.attachmentId), String(entry.kind ?? "photo")]));
+      const currentImage = prepareOldImage(agentId, { id: oldImagePrepared.id, as: oldImagePrepared.as }, { messages: store.getThread(agentId).messages, playBook: pendingPlayBook, allowRequestedOriginal: true, pendingIds: livePending });
       if (!currentImage.ok) {
         releaseVoiceGeneration(preparedVoice);
         commitPlay("", playUpdates.filter((update) => ["stop", "revise", "prefer"].includes(update.op)));
@@ -11642,6 +11701,15 @@ export function apply(ctx) {
     };
     const stored = appendPartnerMessage(agentId, reply, preparedVoice, replaceMessageId);
     if (!stored) return { ok: false, reason: "message-missing", generationMs };
+    // 从池里拿出来的那张真进了聊天：解除草稿标记、出池子，之后当旧图复用（2026-12-06）。
+    if (stockPhotoUsed && oldImagePrepared.ok) {
+      const draftMeta = ownAttachmentMeta(agentId, oldImagePrepared.id);
+      if (draftMeta?.pendingDraft) {
+        writeJsonAtomic(path.join(attachmentsDir, `${draftMeta.id}.json`), { ...draftMeta, pendingDraft: false });
+      }
+      store.savePendingShares(agentId, store.getPendingShares(agentId).filter((row) => row.attachmentId !== oldImagePrepared.id));
+      diagnostics({ event: "pending-share.sent", agentId, attachmentId: oldImagePrepared.id, kind: "photo" });
+    }
     if (greetNow) {
       store.setGlobalRuntime(noteFestivalSent(store.getGlobalRuntime(), { festival: replyFestival, day: festivalDay, agentId, at: outgoingAt }));
     }

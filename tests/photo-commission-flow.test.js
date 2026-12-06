@@ -47,8 +47,7 @@ async function boot(t, { answer = '刚冲了杯咖啡[生图:{"prompt":"窗边�
   return { ...app, mediaCalls, diagnostics, commissions };
 }
 
-async function waitFor(predicate, timeoutMs = 8000) {
-  const deadline = Date.now() + timeoutMs;
+async function waitFor(predicate, timeoutMs = 8000) {  const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     const hit = predicate();
     if (hit) return hit;
@@ -113,6 +112,55 @@ test("只写了标记、一个字没写：不硬塞台词，图随后单独到�
   const words = reopenThread(app.dataDir, AGENT).filter((row) => row.role === "assistant" && !row.attachment?.id);
   assert.equal(words.length, 0, "这一轮没有别的话，就不该冒出一句台词");
   assert.ok(app.diagnostics().some((row) => row.event === "chat.image.only"), "要说清这一轮是只发图");
+});
+
+test("她想看图，池里有对得上话题的照片：直接发那张，不再花额度（2026-12-06）", async t => {
+  const app = await boot(t, { answer: '咖啡我这儿也有一张[生图:{"prompt":"窗边的一杯咖啡，不出现人物","self":false}]' });
+  const stockId = "img_stock_coffee";
+  const dir = path.join(app.dataDir, "v2", "attachments");
+  fs.mkdirSync(dir, { recursive: true });
+  const at = new Date(Date.now() - 2 * 3600_000).toISOString();
+  fs.writeFileSync(path.join(dir, `${stockId}.bin`), PNG);
+  fs.writeFileSync(path.join(dir, `${stockId}.json`), JSON.stringify({
+    id: stockId, agentId: AGENT, name: "聊天照片", mimeType: "image/png", size: PNG.length,
+    at, hash: "hash_stock_coffee", lastSeenAt: at, occurrences: 1, pendingDraft: true,
+    title: "伙伴分享的照片", description: "窗边一杯热黄汤的咖啡，杯口带点嬭",
+  }));
+  app.store.savePendingShares(AGENT, [{
+    id: "pending_coffee", kind: "photo", attachmentId: stockId, title: "窗边刷手机",
+    description: "窗边一杯热黄汤的咖啡", visual: "窗边一杯热黄汤的咖啡",
+    sourceKind: "cited", city: "成都", createdAt: at,
+  }]);
+
+  await app.request("POST", "/turns", { json: { agentId: AGENT, text: "你手边那杯咖啡还在不", watching: true, clientMessageId: "stock_003" } });
+  const withPhoto = await waitFor(() => reopenThread(app.dataDir, AGENT).find((row) => row.role === "assistant" && row.attachment?.id));
+  assert.ok(withPhoto, "图得给出来 | " + app.diagnostics().map((row) => `${row.event}${row.reason ? ":" + row.reason : ""}`).join(", ") + ` | media=${app.mediaCalls.length} pool=${app.store.getPendingShares(AGENT).length}`);
+  assert.equal(withPhoto.attachment?.id, stockId, "发的是池里那张");
+  assert.equal(app.mediaCalls.length, 0, "池里有对的就不花额度重画");
+  assert.deepEqual(app.store.getPendingShares(AGENT), [], "发出去就出池子");
+  assert.equal(app.diagnostics().some((row) => row.event === "chat.image.stock.used"), true);
+});
+
+test("她要看图，但池里没有对得上话题的：照旧去拍，不拿不相干的顶（2026-12-06）", async t => {
+  const app = await boot(t, { answer: '咖啡我这儿也有一张[生图:{"prompt":"窗边的一杯咖啡","self":false}]' });
+  const stockId = "img_stock_offtopic";
+  const dir = path.join(app.dataDir, "v2", "attachments");
+  fs.mkdirSync(dir, { recursive: true });
+  const at = new Date(Date.now() - 2 * 3600_000).toISOString();
+  fs.writeFileSync(path.join(dir, `${stockId}.bin`), PNG);
+  fs.writeFileSync(path.join(dir, `${stockId}.json`), JSON.stringify({
+    id: stockId, agentId: AGENT, name: "图片", mimeType: "image/png", size: PNG.length,
+    at, hash: "hash_stock_offtopic", lastSeenAt: at, occurrences: 1, pendingDraft: true, description: "片场里一张宣传海报",
+  }));
+  app.store.savePendingShares(AGENT, [{
+    id: "pending_offtopic", kind: "photo", attachmentId: stockId, title: "冯绍峰新电影口碑崩了",
+    description: "片场里张宣传海报", sourceKind: "cited", city: "成都", createdAt: at,
+  }]);
+
+  await app.request("POST", "/turns", { json: { agentId: AGENT, text: "你手边那杯咖啡还在不", watching: true, clientMessageId: "stock_004" } });
+  assert.ok(await waitFor(() => app.mediaCalls.length > 0), "对不上题就照旧去拍");
+  assert.equal(app.store.getPendingShares(AGENT).length, 1, "不相干的那张不准动");
+  assert.equal(app.diagnostics().some((row) => row.event === "chat.image.stock.used"), false);
 });
 
 test("生图这条路断了：手里备着照片就先垫一张，不让她干等（2026-12-06）", async t => {
