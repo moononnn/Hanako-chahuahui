@@ -1006,8 +1006,7 @@ export function apply(ctx) {
       : `把《${title}》${who}停在播放器里，这会儿没在放`;
   }
 
-  function musicContextText(agentId, partnerName = "") {
-    const playback = musicPlayback.get();
+  function musicContextText(agentId, partnerName = "", playback = musicPlayback.get()) {
     const together = playback.together && playback.together.agentId === agentId ? playback.together : null;
     const invited = togetherTrack(together);
     const queue = musicQueue.get();
@@ -1271,7 +1270,7 @@ export function apply(ctx) {
    * 文本由结构化的 by/track/list 生成，note 只存进 musicInvite，不再另冒一个气泡；
    * inviteId 与播放账上的那一格是同一个 token，界面拿它对暗号，旧卡就不会误接新一场。
    */
-  function appendMusicInvite(agentId, { by = "user", track = null, listId = "", listName = "", note = "", inviteId = "" } = {}) {
+  function appendMusicInvite(agentId, { by = "user", track = null, listId = "", listName = "", inviteId = "" } = {}) {
     const title = String(track?.title ?? "").trim();
     if (!agentId || !track?.id || !title) return false;
     try {
@@ -1279,7 +1278,7 @@ export function apply(ctx) {
       const line = by === "partner"
         ? (fromList ? `邀你一起听《${title}》· ta 的《${fromList}》` : `邀你一起听《${title}》`)
         : (fromList ? `邀请一起听《${title}》· 我的歌单《${fromList}》` : `邀请一起听《${title}》`);
-      store.appendMessage(agentId, {
+      return store.appendMessage(agentId, {
         role: by === "partner" ? "assistant" : "user",
         kind: "music-invite",
         text: line.slice(0, 200),
@@ -1296,12 +1295,10 @@ export function apply(ctx) {
             cover: String(track.cover ?? ""),
             durationMs: Number(track.durationMs) || 0,
           },
-          ...(String(note ?? "").trim() ? { note: String(note).slice(0, 200) } : {}),
         },
       });
-      return true;
     } catch {
-      return false;
+      return null;
     }
   }
 
@@ -1323,8 +1320,8 @@ export function apply(ctx) {
    *
    * 宿主工具和聊天内工具都是这一份（2026-12-03）。
    */
-  async function sendTogetherInvite({ agentId, listId = "", listName = "", track, note = "", inviteId = "" }) {
-    const ok = appendMusicInvite(agentId, { by: "partner", track, listId, listName, note, inviteId });
+  async function sendTogetherInvite({ agentId, listId = "", listName = "", track, inviteId = "" }) {
+    const ok = Boolean(appendMusicInvite(agentId, { by: "partner", track, listId, listName, inviteId }));
     diagnostics({ event: "music.together.invite.sent", agentId, trackId: String(track?.id ?? ""), inviteId: String(inviteId ?? "") });
     return ok;
   }
@@ -10740,6 +10737,10 @@ export function apply(ctx) {
     if (relationDefense.detected) {
       diagnostics({ event: "voice.relation", agentId, inject: relationDefense.inject, count: relationDefense.count });
     }
+    const shownPlayback = expireStaleTogether();
+    const shownTogether = shownPlayback?.together;
+    const shownIncomingInviteId = shownTogether?.agentId === agentId && shownTogether.by === "user"
+      && shownTogether.state === "invited" ? togetherInviteId(shownTogether) : "";
     const systemPromptBase = buildSystemPrompt({
       ruleProfile: agentId === compactReplyPilotId ? "compact-v1" : "legacy",
       partnerId: agentId,
@@ -10765,7 +10766,7 @@ export function apply(ctx) {
       // 心情日盘：一天一个底子，只作背景，不写在脸上。
       moodText: moodLineFor(agentId),
       // 她在听什么、听到哪句、有没有在邀 ta 一起听（2026-12-01）。
-      musicText: musicContextText(agentId, partner?.name ?? ""),
+      musicText: musicContextText(agentId, partner?.name ?? "", shownPlayback),
       // ta 自己这会儿在听什么（2026-12-04）：分别听，不是一起听。
       musicSelfText: selfMusicContextText(agentId),
       // 气泡：她知道两边现在各穿什么就够了；聊天这一侧不给换装的口子，
@@ -10948,6 +10949,12 @@ export function apply(ctx) {
         schema: TOGETHER_TOOL,
         available: () => !togetherWaiting(),
         execute: async (payload) => {
+          if (["accept", "decline"].includes(payload?.arguments?.action)) {
+            const live = expireStaleTogether()?.together;
+            if (!shownIncomingInviteId || live?.by !== "user" || live.agentId !== agentId || togetherInviteId(live) !== shownIncomingInviteId) {
+              return { text: "这一轮看到的邀请已经过去了，不要把它当成新的一场。", isError: true };
+            }
+          }
           const result = await createTogetherChatTool({
             playback: musicPlayback,
             musicLists,
@@ -11877,6 +11884,14 @@ export function apply(ctx) {
     return Boolean(scheduleReplyAt(agentId, Date.now(), "queued", queued[queued.length - 1].id));
   }
 
+  function isEndedIncomingInvite(agentId, message) {
+    if (message?.kind !== "music-invite" || message.musicInvite?.by !== "user") return false;
+    const live = expireStaleTogether()?.together;
+    if (live?.agentId !== agentId || live.by !== "user" || live.state !== "invited") return true;
+    return message.musicInvite.inviteId ? message.musicInvite.inviteId !== togetherInviteId(live)
+      : Boolean(live.inviteId || message.musicInvite.track?.id !== live.trackId);
+  }
+
   /** Hana 重启后，给还没接完的话重新挂回排期；已到点的下一轮立即处理。 */
   async function recoverPendingReplies() {
     let partners;
@@ -11932,7 +11947,8 @@ export function apply(ctx) {
         diagnostics({ event: "reply.recovered.action-target", agentId: partner.id, messageId: pendingTargetId });
       }
       const lastAssistant = messages.findLastIndex((row) => row?.role === "assistant" && isSpeechMessage(row));
-      const tail = messages.slice(lastAssistant + 1).filter((row) => row?.role === "user" && isSpeechMessage(row));
+      const tail = messages.slice(lastAssistant + 1).filter((row) => row?.role === "user" && isSpeechMessage(row)
+        && !isEndedIncomingInvite(partner.id, row));
       let dueAt = Date.parse(pending?.dueAt ?? "");
       let mode = pending?.mode ?? "recovered";
       // 兼容修复前已经挂住的消息：旧账本没有 pendingReply，只能认末尾未读的用户话。
@@ -12030,6 +12046,7 @@ export function apply(ctx) {
     let pending = store.getPendingReply(agentId);
     if (!pending || generation !== threadGeneration(agentId)) return { ok: false, reason: "stale" };
     const rows = store.getThread(agentId).messages;
+    const target = rows.find((row) => row.id === pending.messageId);
     const delivered = pending.messageId && rows.find((row) => row.role === "assistant" && !row.recalled && row.repliedTo === pending.messageId);
     if (delivered) {
       const finalized = finalizeWakeReply(pending, delivered.id, new Date(delivered.at));
@@ -12042,6 +12059,13 @@ export function apply(ctx) {
       if (latest) scheduleReplyAt(agentId, Date.now() + 500, "queued", latest.id);
       diagnostics({ event: "reply.already-delivered", agentId, messageId: pending.messageId });
       return { ok: true, alreadyDelivered: true };
+    }
+    if (isEndedIncomingInvite(agentId, target)) {
+      store.clearPendingReplyIf(agentId, pending.messageId);
+      const later = rows.slice(rows.indexOf(target) + 1).findLast((row) => row.role === "user" && !row.recalled && !row.readAt
+        && isSpeechMessage(row) && !isEndedIncomingInvite(agentId, row));
+      if (later) scheduleReplyAt(agentId, Date.now() + 500, "queued", later.id);
+      return { ok: false, reason: "invite-ended" };
     }
     if (replyComposer.has(agentId) || [...turns.values()].some((turn) => turn.agentId === agentId && ["pending", "generating"].includes(turn.status))) {
       // 正在退场的旧车道也仍独占；保留凭证短暂让位，不当成模型失败。
@@ -12076,7 +12100,7 @@ export function apply(ctx) {
     const made = await replyComposer.run(agentId,
       ({ signal }) => composeReply(agentId, {
         signal,
-        mayPass: true,
+        mayPass: target?.kind !== "music-invite",
         repliedTo: pending?.messageId ?? null,
         currentMessageId: pending?.messageId ?? null,
         isCurrent: () => threadGeneration(agentId) === generation,
@@ -13491,11 +13515,11 @@ export function apply(ctx) {
             const trackId = String(pending.trackId ?? "");
             const logged = store.getThread(pending.agentId).messages.some((m) =>
               m.kind === "music-invite" && m.musicInvite?.by === "user"
-              && String(m.musicInvite?.track?.id ?? "") === trackId);
+              && (pending.inviteId ? m.musicInvite.inviteId === pending.inviteId : String(m.musicInvite?.track?.id ?? "") === trackId));
             if (!logged && trackId) {
               const list = pending.listId ? musicLists.get(pending.listId) : null;
               const track = list?.tracks?.find((one) => String(one.id) === trackId) ?? null;
-              appendUserInvite(pending.agentId, { listId: pending.listId, listName: list?.name ?? "", track });
+              appendUserInvite(pending.agentId, { listId: pending.listId, listName: list?.name ?? "", track, inviteId: pending.inviteId });
             }
           }
         } catch { /* 补不上就算了，不能把读歌单搞挂 */ }
@@ -13598,12 +13622,13 @@ export function apply(ctx) {
       };
 
       app.get("/music/queue", (c) => {
+        const current = expireStaleTogether();
         // 旧版本漏下来的 ta 队列，在面板读队列这条运行路径上顺手修掉（2026-12-05）。
         const repaired = repairLeakedPartnerQueue();
         return c.json({
           ok: true,
           queue: repaired?.queue ?? musicQueue.get(),
-          playback: repaired?.playback ?? musicPlayback.get(),
+          playback: repaired?.playback ?? current,
           ...(repaired ? { repaired: true } : {}),
         });
       });
@@ -13936,33 +13961,45 @@ export function apply(ctx) {
               inviteId,
             },
           });
-          appendUserInvite(agentId, { listId, listName, track, inviteId });
+          const message = appendUserInvite(agentId, { listId, listName, track, inviteId });
+          if (!message) {
+            musicPlayback.set({ together: live ?? null });
+            return c.json({ ok: false, error: { message: "这条邀请没发进聊天，等会儿再试一下" } }, 409);
+          }
+          // 点邀请本身就是一次来信，沿用 ta 的作息与回复排期，不用另发一句催。
+          if (!hasReplyInFlight(agentId)) {
+            const now = new Date();
+            const settings = store.getPartnerSettings(agentId);
+            const plan = planReply({ phone: settings.phone, now, sleep: sleepWindows(settings.sleep, now) });
+            store.setPartnerSettings(agentId, { phone: plan.phone });
+            scheduleReply(agentId, { plan, messageId: message.id });
+          }
           // 队列不动：她这会儿放什么，邀的就是什么。
           return c.json({ ok: true, playback: next, queue: musicQueue.get() });
         }
 
         if (action === "accept" || action === "join" || action === "decline") {
           const together = current.together;
+          const expectedId = String(body?.expectInviteId ?? "");
+          const expectedTrack = String(body?.expectTrackId ?? "");
           if (!together || together.agentId !== agentId) {
-            return c.json({ ok: false, error: { message: "这会儿没有待回的邀请" } }, 409);
-          }
-          // 她发起的那一场不归她答：那是等 ta 回话。
-          if (together.by !== "partner") {
-            return c.json({ ok: false, error: { message: "这一场是你在邀 ta，等她回话" } }, 409);
+            return c.json({ ok: false, error: { message: expectedId || expectedTrack ? "这条邀请已经过去了" : "这会儿没有待回的邀请" } }, 409);
           }
           /*
            * 旧卡对暗号（2026-12-04）：界面把手上的 inviteId 一起发来，服务器核对是不是同一场。
            * 对不上就是旧卡，不许拿它去接新的一场（哪怕歌名一样）。
            * 旧数据没有 inviteId，退回 since；连 since 都没有就只认「trackId 精确等于当前这场」。
            */
-          const expectedId = String(body?.expectInviteId ?? "");
-          const expectedTrack = String(body?.expectTrackId ?? "");
           const identity = togetherInviteId(together);
           const sameInvite = together.inviteId
             ? expectedId === identity
             : expectedId ? expectedId === identity : Boolean(expectedTrack && expectedTrack === together.trackId);
           if (!sameInvite) {
             return c.json({ ok: false, error: { message: "这条邀请已经过去了" } }, 409);
+          }
+          // 只有确认是同一场，才判断这条邀请该由谁答。
+          if (together.by !== "partner") {
+            return c.json({ ok: false, error: { message: "这一场是你在邀 ta，等 ta 回话" } }, 409);
           }
           // 已经接过了：幂等回成功，不重复切队列。
           if (together.state === "joined") {
@@ -13997,6 +14034,9 @@ export function apply(ctx) {
           const next = musicPlayback.set({
             together: { ...together, state: "joined" },
             playing: true,
+            listId: list.id,
+            index: queue.index,
+            trackId: inList.id,
             progress: 0,
             lyricsLine: "",
             lyricsAt: 0,

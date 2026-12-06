@@ -48,11 +48,14 @@ class Node {
   getAttribute(k) { return this.attributes[k] ?? null; }
   removeAttribute(k) { delete this.attributes[k]; }
   appendChild(n) { n.remove(); this.children.push(n); n.parentElement = this; return n; }
+  append(...ns) { ns.forEach((n) => this.appendChild(n)); }
+  addEventListener() {}
   replaceChildren(...ns) { this.children = []; ns.forEach((n) => this.appendChild(n)); }
   remove() { if (this.parentElement) { const p = this.parentElement; p.children.splice(p.children.indexOf(this), 1); this.parentElement = null; } }
   querySelector(s) { return this.querySelectorAll(s)[0] || null; }
   querySelectorAll(s) {
-    const all = this.children.flatMap((n) => [n, ...n.querySelectorAll("*")]);
+    const descend = (node) => node.children.flatMap((n) => [n, ...descend(n)]);
+    const all = descend(this);
     return s.startsWith(".") ? all.filter((n) => s.slice(1).split(".").every((c) => n.classList.contains(c))) : [];
   }
 }
@@ -84,6 +87,7 @@ function harness(names) {
   }
   Object.assign(sandbox, {
     el,
+    document: { createElement: (tag) => new Node(tag) },
     musicReady: true,
     musicBarStowed: false,
     musicIsPreview: false,
@@ -299,4 +303,119 @@ test("窄条歌名：长标题也摆得下（交给跑马灯，不截死）", ()
   assert.ok(run, "长标题要交给跑马灯那套结构");
   assert.match(run.textContent, /一首特别特别长的歌名/u);
   assert.equal(h.el.musicBarTitle.textContent.length > 0, true);
+});
+
+/* ── 邀请卡的双向状态（2026-12-06）────────────────────────
+   卡片自己带着场次身份（inviteId），状态只认那一项，不认「此刻正好挂着的那场」。
+   这里跑 panel.html 里真实的函数，只补假 DOM 与假状态。 */
+
+const inviteHarness = (playback) => {
+  const h = harness([
+    "musicPlaybackLoaded",
+    "togetherInviteIdOf",
+    "togetherInviteSameAsLive",
+    "musicInviteActionLabel",
+    "togetherInviteStateText",
+    "renderMusicInviteCard",
+  ]);
+  h.state.musicPlayback = playback;
+  h.state.musicQueue = { tracks: [], index: 0, source: { listId: "" } };
+  h.state.partners = [{ id: "nova", name: "小花" }];
+  return h;
+};
+
+const partnerCard = (inviteId, trackId = "901") => ({ inviteId, track: { id: trackId } });
+const userCard = (inviteId, trackId = "2") => ({ musicInvite: { by: "user", inviteId, track: { id: trackId } } });
+
+test("邀请卡不再读旧附言字段", () => {
+  assert.doesNotMatch(panel, /m\.musicInvite\.note/, "旧卡的自由附言不能盖过实际曲目信息");
+});
+
+test("伙伴邀请卡按场次身份认：旧卡置灰，没快照不先拦", () => {
+  const live = { agentId: "nova", by: "partner", state: "invited", inviteId: "inv-new", trackId: "901" };
+  const loading = inviteHarness(null);
+  assert.equal(loading.api("musicInviteActionLabel")(partnerCard("inv-old")), "来听", "快照没拿到不先拦，交给服务器判");
+
+  const h = inviteHarness({ together: live });
+  assert.equal(h.api("musicInviteActionLabel")(partnerCard("inv-new")), "来听");
+  assert.equal(h.api("musicInviteActionLabel")(partnerCard("inv-old")), "已经过去了", "同一个人同一首也不是同一场");
+  assert.equal(h.api("musicInviteActionLabel")(partnerCard("")), "已经过去了", "旧卡没有稳定身份，不许拿新那场用");
+
+  const joined = inviteHarness({ together: { ...live, state: "joined" } });
+  assert.equal(joined.api("musicInviteActionLabel")(partnerCard("inv-new")), "正在听");
+
+  const mine = inviteHarness({ together: { ...live, by: "user" } });
+  assert.equal(mine.api("musicInviteActionLabel")(partnerCard("inv-new")), "已经过去了", "她在邀的那场，伙伴旧卡不作数");
+
+  const none = inviteHarness({ together: null });
+  assert.equal(none.api("musicInviteActionLabel")(partnerCard("inv-new")), "已经过去了", "没有场了，旧卡也作过去");
+});
+
+test("旧数据两边都没有 inviteId：只退回 trackId 精确相等", () => {
+  const h = inviteHarness({ together: { agentId: "nova", by: "partner", state: "invited", trackId: "901" } });
+  assert.equal(h.api("musicInviteActionLabel")(partnerCard("", "901")), "来听");
+  assert.equal(h.api("musicInviteActionLabel")(partnerCard("", "900")), "已经过去了");
+  assert.equal(h.api("musicInviteActionLabel")(partnerCard("inv-x", "901")), "已经过去了", "旧场对上有稳定身份的卡，不许拿时间戳冒充场次编号");
+});
+
+test("她发起的邀请卡按 token 回填状态，不串到别场", () => {
+  const loading = inviteHarness(null);
+  assert.equal(loading.api("togetherInviteStateText")(userCard("inv-1")), "等 ta 回话…", "快照没拿到不编结束");
+
+  const none = inviteHarness({ together: null });
+  assert.equal(none.api("togetherInviteStateText")(userCard("inv-1")), "这一场已经结束了");
+
+  const partner = inviteHarness({ together: { agentId: "nova", by: "partner", state: "invited", inviteId: "inv-p", trackId: "901" } });
+  assert.equal(partner.api("togetherInviteStateText")(userCard("inv-1")), "这一场已经结束了", "ta 那一场不是她那张卡");
+
+  const other = inviteHarness({ together: { agentId: "nova", by: "user", state: "invited", inviteId: "inv-other", trackId: "2" } });
+  assert.equal(other.api("togetherInviteStateText")(userCard("inv-1")), "这一场已经结束了", "卡片指的是别一场");
+
+  const waiting = inviteHarness({ together: { agentId: "nova", by: "user", state: "invited", inviteId: "inv-1", trackId: "2" } });
+  assert.equal(waiting.api("togetherInviteStateText")(userCard("inv-1")), "等 ta 回话…");
+
+  const switched = inviteHarness({ together: { agentId: "nova", by: "user", state: "invited", inviteId: "inv-1", trackId: "3" } });
+  switched.state.musicQueue = { tracks: [{ id: "3", title: "换的新歌" }], index: 0, source: { listId: "" } };
+  assert.equal(switched.api("togetherInviteStateText")(userCard("inv-1", "2")), "换成了《换的新歌》，还在等 ta");
+
+  const joined = inviteHarness({ together: { agentId: "nova", by: "user", state: "joined", inviteId: "inv-1", trackId: "2" } });
+  joined.state.musicQueue = { tracks: [{ id: "2", title: "一起听的那首" }], index: 0, source: { listId: "" } };
+  assert.equal(joined.api("togetherInviteStateText")(userCard("inv-1")), "ta 来了，在听《一起听的那首》");
+
+  const declined = inviteHarness({ together: { agentId: "nova", by: "user", state: "declined", inviteId: "inv-1", trackId: "2" } });
+  assert.equal(declined.api("togetherInviteStateText")(userCard("inv-1")), "ta 这回没来");
+
+  const legacy = inviteHarness({ together: { agentId: "nova", by: "user", state: "invited", trackId: "2" } });
+  assert.equal(legacy.api("togetherInviteStateText")(userCard("", "2")), "等 ta 回话…", "两边都没有 inviteId 才退回 trackId");
+  assert.equal(legacy.api("togetherInviteStateText")(userCard("", "3")), "这一场已经结束了");
+});
+
+test("伙伴邀请卡只摆真实曲目，不摆旧附言", () => {
+  const h = inviteHarness({ together: { agentId: "nova", by: "partner", state: "invited", inviteId: "inv-1", trackId: "901" } });
+  const row = new Node();
+  h.api("renderMusicInviteCard")(row, {
+    musicInvite: {
+      by: "partner",
+      inviteId: "inv-1",
+      listName: "ta 的歌单",
+      note: "模型随手写的另一首",
+      track: { id: "901", title: "真实曲目", artists: "某人", cover: "" },
+    },
+  });
+  const card = row.children[0];
+  assert.equal(card.querySelector(".music-invite-title").textContent, "真实曲目");
+  assert.equal(card.querySelector(".music-invite-sub").textContent, "某人 · 《ta 的歌单》");
+  assert.equal(card.querySelector(".music-invite-note"), null, "旧附言不再上卡");
+  const go = card.querySelector(".music-invite-go");
+  assert.equal(go.dataset.inviteId, "inv-1");
+  assert.equal(go.textContent, "来听");
+
+  const mine = inviteHarness({ together: { agentId: "nova", by: "user", state: "invited", inviteId: "inv-2", trackId: "2" } });
+  const row2 = new Node();
+  mine.api("renderMusicInviteCard")(row2, {
+    musicInvite: { by: "user", inviteId: "inv-2", listName: "我的歌单", track: { id: "2", title: "第二首", artists: "某人", cover: "" } },
+  });
+  const state = row2.children[0].querySelector(".music-invite-state");
+  assert.equal(state.dataset.inviteId, "inv-2", "状态节点带上场次身份，刷新时才不串场");
+  assert.equal(state.textContent, "等 ta 回话…");
 });

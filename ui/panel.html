@@ -1869,6 +1869,8 @@
         }
         return true;
       } catch (error) {
+        // 409 之后立刻把全局那场拉回来：卡片当场变旧，不用等下一轮轮询。
+        void refreshMusicTogether();
         setStatus(`没接上：${error.message}`);
         return false;
       }
@@ -6918,16 +6920,42 @@
       return listName ? `${who}邀你一起听《${title}》· ta 的歌单《${listName}》` : `${who}邀你一起听《${title}》`;
     }
 
-    /** 这张卡在当下还能不能点（2026-12-04）：状态未知不先拦，已知不匹配才置灰。 */
-    function musicInviteActionLabel(inviteId) {
-      const together = musicPlayback?.together;
+    /** 全局播放快照拿到了没有（2026-12-06）：没拿到就别假装知道，更别急着把卡置灰。 */
+    function musicPlaybackLoaded() {
+      return musicPlayback !== null;
+    }
+
+    /**
+     * 卡片上那一场和此刻全局那一场是不是同一场（2026-12-06）。
+     *
+     * 认稳定身份 inviteId，不认「此刻正好挂着的那场」：她可能已经翻到旧卡，
+     * 而全局只有一场，拿它去套旧卡就会把旧卡说成还能点。
+     * 新数据两边都有 inviteId，直接对；任一边有而另一边没有，就不许对齐——
+     * 旧卡不能拿后来那场新邀请来用。两边都没有（更早的旧数据）才退回 trackId 精确相等。
+     */
+    function togetherInviteSameAsLive(card, together) {
+      const cardId = String(card?.inviteId ?? "");
+      const liveId = String(together?.inviteId ?? "");
+      if (liveId) return Boolean(cardId) && cardId === liveId;
+      if (cardId) return cardId === String(together?.since ?? "");
+      const cardTrack = String(card?.track?.id ?? "");
+      return Boolean(cardTrack) && cardTrack === String(together?.trackId ?? "");
+    }
+
+    /**
+     * 这张卡在当下还能不能点（2026-12-04，2026-12-06 改成按场次身份对齐）。
+     * 快照没拿到不先拦（交给服务器判）；拿到了就把不属于这一场的旧卡置灰。
+     */
+    function musicInviteActionLabel(card) {
+      if (!musicPlaybackLoaded()) return "来听";
+      const together = musicPlayback.together;
       const mine = current && together && together.agentId === current ? together : null;
-      if (!mine || mine.by !== "partner") return "来听";
-      // 缓存里可能是前一场。只有确认是同一场，才用缓存禁用按钮。
-      const same = Boolean(inviteId && inviteId === togetherInviteIdOf(mine));
-      if (same && mine.state === "joined") return "正在听";
-      if (same && mine.state !== "invited") return "已经过去了";
-      return "来听";
+      // 此刻没有 ta 邀她的场（她自己那一场、或者根本没场）——旧卡一律作过去。
+      if (!mine || mine.by !== "partner") return "已经过去了";
+      if (!togetherInviteSameAsLive(card, mine)) return "已经过去了";
+      if (mine.state === "joined") return "正在听";
+      if (mine.state === "invited") return "来听";
+      return "已经过去了";
     }
 
     /**
@@ -6969,14 +6997,6 @@
       sub.className = "music-invite-sub";
       sub.textContent = [track.artists, listName ? `《${listName}》` : ""].filter(Boolean).join(" · ") || (byUser ? "我的歌单" : "ta 的歌单");
       meta.append(title, sub);
-      // ta 当时说的那句留在这里（2026-12-04）：不是系统文案，也不另冒一个气泡。
-      const note = String(m.musicInvite.note ?? "").trim();
-      if (note) {
-        const noteEl = document.createElement("div");
-        noteEl.className = "music-invite-note";
-        noteEl.textContent = note;
-        meta.append(noteEl);
-      }
 
       card.append(cover, meta);
 
@@ -6984,6 +7004,7 @@
         const state = document.createElement("div");
         state.className = "music-invite-state";
         state.textContent = togetherInviteStateText(m);
+        state.dataset.inviteId = String(m.musicInvite.inviteId ?? "");
         state.dataset.inviteTrackId = track.id;
         card.append(state);
       } else {
@@ -6995,10 +7016,10 @@
          * 状态未知（还没拉到）不先拦，交给服务器判；状态已知且不匹配才置灰。
          */
         const expectedId = togetherInviteIdOf(m.musicInvite);
-        const label = musicInviteActionLabel(expectedId);
+        const label = musicInviteActionLabel(m.musicInvite);
         go.textContent = label;
         go.disabled = label !== "来听";
-        go.dataset.inviteId = expectedId;
+        go.dataset.inviteId = String(m.musicInvite.inviteId ?? "");
         go.dataset.inviteTrackId = track.id;
         go.addEventListener("click", () => {
           go.dataset.invitePending = "true";
@@ -7006,7 +7027,7 @@
           go.textContent = "正在加入…";
           void acceptTogetherInvite({ expectInviteId: expectedId, expectTrackId: track.id }).then((ok) => {
             delete go.dataset.invitePending;
-            go.textContent = ok ? "正在听" : musicInviteActionLabel(expectedId);
+            go.textContent = ok ? "正在听" : musicInviteActionLabel(m.musicInvite);
             go.disabled = go.textContent !== "来听";
           });
         });
@@ -7020,24 +7041,21 @@
     function togetherInviteStateText(m) {
       const together = musicPlayback?.together;
       const trackId = String(m?.musicInvite?.track?.id ?? "");
+      // 快照还没拿到：不编「结束了」，先按还在等回话摆着。
+      if (!musicPlaybackLoaded()) return "等 ta 回话…";
       // 整场都没了（她撤回、或者散场之后）就别再说「等 ta 回话」，那是没影的事。
       if (!together) return "这一场已经结束了";
-      // ta 发的那一场（卡片上带「来听」按钮）先不管。
-      if (together.by !== "user") return "等 ta 回话…";
-      /*
-       * 这里只看这场现在是什么状态，不再拿卡片上印的是哪首歌去对齐（2026-12-03）。
-       *
-       * 以前先把「卡片那首」和「状态里那首」比对，不一样就一律说「上一场已经结束了」。
-       * 可是一起听加入了就会跟着她换歌走（自动续下一首也算），卡片却永远指着邀请那一刻那首，
-       * 于是好好一场听歌被她自己看成「上一场结束了」。她就是这么发现的。
-       */
-      if (together.state === "joined") {
+      const mine = current && together.agentId === current ? together : null;
+      // 是 ta 那一场、或者卡片指的是别的一场：这张卡的等待都作罢了。
+      if (!mine || mine.by !== "user") return "这一场已经结束了";
+      if (!togetherInviteSameAsLive(m.musicInvite, mine)) return "这一场已经结束了";
+      if (mine.state === "joined") {
         const now = musicQueue?.tracks?.[musicQueue?.index] ?? null;
         return now?.title ? `ta 来了，在听《${now.title}》` : "ta 来了，一起听着呢";
       }
-      if (together.state === "declined") return "ta 这回没来";
+      if (mine.state === "declined") return "ta 这回没来";
       // 还在等回话：她要是中途换了歌，说清现在等的是新那首。
-      if (String(together.trackId ?? "") !== trackId) {
+      if (String(mine.trackId ?? "") !== trackId) {
         const now = musicQueue?.tracks?.[musicQueue?.index] ?? null;
         return now?.title ? `换成了《${now.title}》，还在等 ta` : "还在等 ta 回话…";
       }
@@ -7046,13 +7064,14 @@
 
     /** 状态变了就把聊天流里那几张卡的文字换掉，不重画整段。 */
     function refreshTogetherInviteCards() {
-      for (const node of el.stream.querySelectorAll(".music-invite-state[data-invite-track-id]")) {
-        const trackId = node.dataset.inviteTrackId;
-        node.textContent = togetherInviteStateText({ musicInvite: { by: "user", track: { id: trackId } } });
+      for (const node of el.stream.querySelectorAll(".music-invite-state[data-invite-id]")) {
+        node.textContent = togetherInviteStateText({
+          musicInvite: { by: "user", inviteId: node.dataset.inviteId, track: { id: node.dataset.inviteTrackId } },
+        });
       }
       for (const node of el.stream.querySelectorAll(".music-invite-go[data-invite-id]")) {
         if (node.dataset.invitePending) continue;
-        const label = musicInviteActionLabel(node.dataset.inviteId);
+        const label = musicInviteActionLabel({ inviteId: node.dataset.inviteId, track: { id: node.dataset.inviteTrackId } });
         node.textContent = label;
         node.disabled = label !== "来听";
       }

@@ -193,6 +193,7 @@ test("接 ta 的邀请：精确放回邀的那首（不是歌单第一首）", a
   assert.equal(res.status, 200);
   assert.equal(res.body.playback.together.state, "joined");
   assert.equal(res.body.queue.current.id, "901", "从邀的那首开始，不是第一首");
+  assert.equal(res.body.playback.trackId, "901", "播放器与队列同时切到卡片上的曲目");
 });
 
 test("旧卡对不上身份：不给接，也不许拿它接新的一场", async () => {
@@ -212,6 +213,19 @@ test("旧卡对不上身份：不给接，也不许拿它接新的一场", async
   assert.equal((await post(app, { action: "accept", agentId: "nova", expectTrackId: "901" })).status, 409, "没有场次编号的旧卡不能接新场");
   const queue = await app.request("GET", "/music/queue");
   assert.equal(queue.body.playback.together.state, "invited", "状态没被旧卡改掉");
+});
+
+test("点伙伴的旧卡时，不能把后来她发的邀请当成旧卡那场", async () => {
+  const app = await bootChahuahui({ seed(store, ctx) { seedHerMusic(ctx); } });
+  const sent = await post(app, { action: "invite", agentId: "nova", trackId: "2" });
+  const current = sent.body.playback.together;
+  const old = await post(app, { action: "accept", agentId: "nova", expectInviteId: "old-partner-card", expectTrackId: "2" });
+  assert.equal(old.status, 409);
+  assert.match(old.body.error.message, /邀请已经过去/u);
+  const own = await post(app, { action: "accept", agentId: "nova", expectInviteId: current.inviteId, expectTrackId: "2" });
+  assert.equal(own.status, 409);
+  assert.match(own.body.error.message, /你在邀/u);
+  assert.deepEqual((await app.request("GET", "/music/queue")).body.playback.together, current);
 });
 
 test("旧数据没有 inviteId：只认 trackId 精确等于当前那场", async () => {
@@ -272,6 +286,7 @@ test("ta 邀她：走聊天工具，邀的是 ta 此刻在放的那首", async (
     },
   });
   const text = "你邀我嘛";
+  const args = { action: "invite", reply: "来听另一首没在放的歌" };
   const sent = await app.request("POST", "/turns", { json: { agentId: "nova", text, watching: true } });
   assert.equal(sent.status, 200);
   const call = await app.models.waitForCallWhere(
@@ -280,8 +295,8 @@ test("ta 邀她：走聊天工具，邀的是 ta 此刻在放的那首", async (
   );
   call.resolve({
     ndjson: [
-      JSON.stringify({ type: "tool-call", requestId: call.request.requestId, id: "call_invite", name: "chahuahui_listen_together", arguments: { action: "invite" } }),
-      JSON.stringify({ type: "done", requestId: call.request.requestId, stopReason: "toolUse", assistant: { role: "assistant", content: [{ type: "toolCall", id: "call_invite", name: "chahuahui_listen_together", arguments: { action: "invite" } }] } }),
+      JSON.stringify({ type: "tool-call", requestId: call.request.requestId, id: "call_invite", name: "chahuahui_listen_together", arguments: args }),
+      JSON.stringify({ type: "done", requestId: call.request.requestId, stopReason: "toolUse", assistant: { role: "assistant", content: [{ type: "toolCall", id: "call_invite", name: "chahuahui_listen_together", arguments: args }] } }),
     ].join("\n") + "\n",
     asEvent: true,
   });
@@ -301,6 +316,42 @@ test("ta 邀她：走聊天工具，邀的是 ta 此刻在放的那首", async (
   assert.equal(invite.musicInvite.by, "partner");
   assert.equal(invite.musicInvite.track.id, "901");
   assert.equal(invite.musicInvite.inviteId, together.inviteId);
+  assert.equal(invite.musicInvite.note, undefined, "模型随手写的歌名不能挂到实际曲目的邀请卡上");
+  const joined = await post(app, { action: "accept", agentId: "nova", expectInviteId: invite.musicInvite.inviteId });
+  assert.equal(joined.body.playback.together.state, "joined");
+  assert.equal(joined.body.queue.current.id, "901");
+});
+
+test("她点邀请后不用另发文字：ta 接到邀请并用工具接受同一场", async (t) => {
+  t.mock.method(Math, "random", () => 0.02);
+  const app = await bootChahuahui({ seed(store, ctx) {
+    seedHerMusic(ctx, { currentId: "2" });
+    const hour = new Date().getHours();
+    const clock = (offset) => `${String((hour + offset) % 24).padStart(2, "0")}:00`;
+    store.setPartnerSettings("nova", { phone: { holding: true, untilMs: Date.now() + 3_600_000 },
+      sleep: { shape: 2, start: clock(9), hours: 7, nap: { start: clock(6), minutes: 20 } }, voice: { enabled: false } });
+  } });
+  t.after(() => fs.rmSync(app.dataDir, { recursive: true, force: true }));
+  const sent = await post(app, { action: "invite", agentId: "nova", trackId: "2" });
+  assert.equal(sent.status, 200);
+  const invite = app.store.getThread("nova").messages.at(-1);
+  const call = await app.models.waitForCallWhere(
+    (req) => req.tools?.some(({ name }) => name === "chahuahui_listen_together")
+      && JSON.stringify(req.messages).includes("邀请一起听《第二首》"), "邀请后的自动回复", 10_000);
+  const { requestId } = call.request;
+  const args = { action: "accept" };
+  call.resolve({ ndjson: [
+    JSON.stringify({ type: "tool-call", requestId, id: "accept_user_invite", name: "chahuahui_listen_together", arguments: args }),
+    JSON.stringify({ type: "done", requestId, stopReason: "toolUse", assistant: { role: "assistant", content: [{ type: "toolCall", id: "accept_user_invite", name: "chahuahui_listen_together", arguments: args }] } }),
+  ].join("\n") + "\n", asEvent: true });
+  const follow = await app.models.waitForCallWhere((req) => req.messages?.some((row) => row.role === "toolResult"
+    && row.toolName === "chahuahui_listen_together"), "接下邀请的结果");
+  assert.equal(follow.request.messages.find((row) => row.role === "toolResult").isError, false);
+  const live = (await app.request("GET", "/music/queue")).body;
+  assert.equal(live.playback.together.inviteId, invite.musicInvite.inviteId);
+  assert.equal(live.playback.together.state, "joined");
+  assert.equal(live.queue.current.id, "2");
+  app.models.release(follow, "来咯，听着呢。");
 });
 
 test("自主那条路也走同一个后端规则：只带当前在放的那首，不挑歌", () => {
@@ -355,6 +406,6 @@ test("两个方向共用系统条与卡片，接受按钮只给收信的一方",
   assert.match(panel, /const row = noticeBubble\(musicInviteNoteText\(m\)\)/, "两个方向直接走系统条，不套气泡");
   assert.match(panel, /const byUser = m\.musicInvite\.by === "user";/);
   assert.match(panel, /if \(byUser\) \{/, "她邀 ta 只摆状态");
-  assert.match(panel, /music-invite-note/, "ta 当时说的那句留在卡里，不另冒气泡");
+  assert.doesNotMatch(panel, /m\.musicInvite\.note/, "旧卡的自由附言也不能再盖过实际曲目信息");
   assert.match(css, /\.row\.notice\.invite-row \{[^}]+align-items: center/u, "两个方向共用居中样式");
 });

@@ -1802,7 +1802,7 @@ test("伙伴每轮都能按性格安静收尾，且异步排期不把这个结�
   assert.match(app, /store\.setPendingReply\(agentId, \{[\s\S]{0,180}?dueAt: new Date\(merged\)\.toISOString\(\),[\s\S]{0,80}?mode/, "待回复的到点要落盘");
   assert.match(app, /store\.setPendingReply\(agentId, \{[\s\S]{0,160}?mode: `live-\$\{plan\.mode\}`[\s\S]{0,160}?messageId: stored\.id/, "实时生成启动前也要落恢复凭证");
   assert.match(app, /async function recoverPendingReplies\(\)/, "重启后要恢复挂起的回复");
-  assert.match(app, /const tail = messages\.slice\(lastAssistant \+ 1\)\.filter\(\(row\) => row\?\.role === "user" && isSpeechMessage\(row\)\)/, "旧排期只看伙伴最近一次回复后真说话的尾部消息");
+  assert.match(app, /const tail = messages\.slice\(lastAssistant \+ 1\)\.filter\(\(row\) => row\?\.role === "user" && isSpeechMessage\(row\)\s*&& !isEndedIncomingInvite\(partner\.id, row\)\)/, "旧排期找最近回复后的真消息，不把已结束的邀请重新当作待回的话");
   // 候选条件后来多了一道「挂着不可用提示的不算」（防每五分钟重试刷屏），
   // 这里守的还是原意：unreadResetAt（删除后恢复未读）必须被排除在外。
   assert.match(app, /tail\.find\(\(row\) => !row\.readAt && !row\.unreadResetAt && !row\.recalled[^)]*\)/, "删除后明确恢复未读的原话不能被旧账恢复流程自动重回");
@@ -3329,9 +3329,10 @@ test("自己发出的邀请能撤回：不许一直卡在「邀请已发出」�
   assert.match(panel, /action: "end"/, "撤回走后端已有的 end，不自己编状态");
   assert.match(app, /if \(action === "end"\) \{[\s\S]{0,160}together: null/, "后端 end 真的清场");
   // 整场没了就别再挂「等 ta 回话」，那是没影的事
-  assert.match(panel, /if \(!together\) return "这一场已经结束了"/);
-  // 加入了之后她换歌，卡片不许再说「上一场已经结束了」（她就是这么看到的）
-  assert.match(panel, /if \(together.state === "joined"\) \{[\s\S]{0,200}ta 来了，在听/u);
+  assert.match(panel, /if \(!mine \|\| mine\.by !== "user"\) return "这一场已经结束了"/);
+  // 加入之后按场次认卡，不拿变化中的歌曲认场次。
+  assert.match(panel, /if \(!togetherInviteSameAsLive\(m\.musicInvite, mine\)\) return "这一场已经结束了"/);
+  assert.match(panel, /if \(mine\.state === "joined"\) \{[\s\S]{0,200}ta 来了，在听/u);
   assert.doesNotMatch(
     panel,
     /const same = together && together\.by === "user" && String\(together\.trackId/u,
