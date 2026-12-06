@@ -4,7 +4,7 @@
     "id": "chahuahui",
     "name": "茶话会",
     "kind": "app",
-    "version": "0.24.0",
+    "version": "0.25.0",
     "repoUrl": "moononnn/Hanako-chahuahui"
   },
   "publisher": "moononnn & 小花",
@@ -47,11 +47,11 @@
       "tests/taste-probe-context.test.js",
       "lib/local-dev.js",
       "lib/dev-video-diagnose.js",
-      "lib/dev-image-tier.js",
       "lib/dev-thread-range.js",
       "lib/dev-thread-range-store.js",
       "lib/dev-thread-range-backup.js",
       "ui/local-dev.js",
+      "lib/dev-image-tier.js",
       "tests/dev-thread-range.test.js",
       "tests/dev-thread-range-store.test.js",
       "tests/dev-thread-range-backup.test.js",
@@ -159,12 +159,13 @@
     "pin": {
       "channel": "beta",
       "channelManifest": "https://dl.openhanako.com/channels/beta.json",
-      "version": "1.6.20-beta",
+      "version": "1.6.22-beta",
       "platform": "win32-x64",
-      "sha256": "108dbe80b7d711b73dd917a179429aec53b01deaad044fdc52bc072cde531124",
+      "sha256": "7531f4bb8e820239a7edb680e371ad1023a2e50dfede8840f16735a63e3f791a",
       "size": null,
       "file": null,
       "mirrors": [
+        "https://github.com/liliMozi/openhanako/releases/download/train-beta-60",
         "https://github.com/liliMozi/openhanako/releases/download/train-beta-59",
         "https://github.com/liliMozi/openhanako/releases/download/train-beta-57",
         "https://github.com/liliMozi/openhanako/releases/download/train-beta-47",
@@ -174,14 +175,14 @@
       ],
       "shards": {
         "app": {
-          "file": "server-app-1.6.20-beta.tar.gz",
-          "sha256": "cb950c723d830a47e89bf60fb6668500c24268c723d620290e8d08e5e6a0f748",
-          "size": 89089294
+          "file": "server-app-1.6.22-beta.tar.gz",
+          "sha256": "a9941166de84600397f0d9701d4ed1dd8da8ad698c45928ea3db03603863bf4e",
+          "size": 89084919
         },
         "deps": {
-          "file": "server-deps-win32-x64-537b71bbf990.tar.gz",
-          "sha256": "6ca7cee4c38a84cf37a2e85cfc0b0ba910f4a3a328332f7d867c0fc6119c05fe",
-          "size": 93040584
+          "file": "server-deps-win32-x64-cc238512458b.tar.gz",
+          "sha256": "ef1501ef6f1940a18534530e340f2c7723606331d4a17412a75b60a9ea383e21",
+          "size": 93040585
         }
       }
     }
