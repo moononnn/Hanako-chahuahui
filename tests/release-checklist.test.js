@@ -9,7 +9,7 @@ import path from "node:path";
  * 来处：茶话会 v0.25.0 提交市场被退回五条。复盘时发现发布工坊守的是
  * 「包做得对不对」，守不住「包能不能交出去」。这组用例补的是
  * B1/B2/B3（披露与代码对账）、A8（开关三处对齐）、C1/C2（素材许可登记）。
- * 清单全文见 docs/上架自检.md。
+ * 清单全文见 REVIEW-CHECKLIST.md。
  */
 
 const root = path.resolve(import.meta.dirname, "..");
