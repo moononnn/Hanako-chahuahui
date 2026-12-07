@@ -34,7 +34,7 @@ hanako那边很棒！不过，因为hana agent的能力太多，所以我经常�
 - **打开链接会拉起一个无头浏览器（`app/process.spawn`）**：你在聊天里发过链接、又让 ta 去看看时，它会用本机已装的 Chrome / Edge 开一个临时档的浏览器（跑完就删，不碰你自己的浏览器数据）去访问**那一条链接**。注意这条访问**不受应用的域名白名单限制**（否则一半页面都打不开），页面自己发的请求也会出去。限制是：只接受 https、内网与本机地址（环控段、私有段、CGNAT、IPv6 私有段与 IPv4 映射）全拦、域名先解析再看落地地址、跳转后再看一次最终地址；子请求也逐条过闸。设置里「打开链接」关掉就完全不跑。
 - **辅助听音会把音频发出去**：开启「辅助听音」后，ta 听 B 站视频时会截一段音频上传到你配的那条听音服务（默认 `api.xiaomimimo.com`，也可以自己填地址）做成摘要。没配、没开就一次都不传。
 - **你的形象图会送去识图与生图**：伙伴自拍、参考照生成与调整时，提示词和你提供的参考图会先过识别模型、再生图（走 Hana 自己的通路与额度）。不想用就不开生图。
-- **完整的对外域名清单**：`api.bilibili.com`、`passport.bilibili.com`、`aisubtitle.hdslb.com`、`*.hdslb.com`、`*.bilivideo.com`、`comment.bilibili.com`、`www.bing.com`、`api.tavily.com`、`api.deepseek.com`、`google.serper.dev`、`api.search.brave.com`、`api.anysearch.com`、`top.baidu.com`、`www.toutiao.com`、`api.minimaxi.com`、`api.xiaomimimo.com`、`*.aliyuncs.com`、`api.open-meteo.com`、`geocoding-api.open-meteo.com`、`commons.wikimedia.org`、`thumb.wikimedia.org`、`upload.wikimedia.org`、`music.163.com`、`*.music.126.net`、`met.liiiu.cn`、`api.qijieya.cn`、`api.amarea.cn`，再加上你在设置里自己填的语音 / 听音 / 搜索 / 生图服务地址。
+- **完整的对外域名清单**：`api.bilibili.com`、`passport.bilibili.com`、`passport.biligame.com`、`aisubtitle.hdslb.com`、`*.hdslb.com`、`*.bilivideo.com`、`comment.bilibili.com`、`www.bilibilitoy.com`（就是那个 B 站互动测试页，走无头浏览器访问）、`www.bing.com`、`api.tavily.com`、`api.deepseek.com`、`google.serper.dev`、`api.search.brave.com`、`api.anysearch.com`、`top.baidu.com`、`www.toutiao.com`、`api.minimaxi.com`、`api.xiaomimimo.com`、`*.aliyuncs.com`、`api.open-meteo.com`、`geocoding-api.open-meteo.com`、`commons.wikimedia.org`、`thumb.wikimedia.org`、`upload.wikimedia.org`、`music.163.com`、`*.music.126.net`、`met.liiiu.cn`、`api.qijieya.cn`、`api.amarea.cn`，再加上你在设置里自己填的语音 / 听音 / 搜索 / 生图服务地址。
 
 **还有一条，我想单独说：**
 
@@ -192,7 +192,7 @@ hanako那边很棒！不过，因为hana agent的能力太多，所以我经常�
 | `app/events.emit` | 把陪读的开场、聊天提醒和收尾递出去 | 专注陪读发不出提醒，其余照常 |
 | `app/ui.open-external` | 你点开 ta 分享的 B 站视频时，把那条链接交给系统浏览器打开 | 只是点不开，消息里照样看得到链接 |
 | `app/ui.clipboard-write` | 消息「复制」由 Hana 主进程写进剪贴板（界面跑在 iframe 里，浏览器原生剪贴板常被拦） | 复制不进剪贴板，只能自己选中文字复制 |
-| `app/tools.expose-to-model` | 把「性格修订」「用量查询」两个工具交给 Hana 主对话框里的伙伴调用（发布包里只有这两件）。注意：聊天窗里 ta 自己还能调一批工具，那些不走这一项，见下面 | 想让你边聊边改性格、或让伙伴自己查用量时用不了 |
+| `app/tools.expose-to-model` | 把四个工具交给 Hana 主对话框里的伙伴调用：`chahuahui_personality`（性格修订）、`chahuahui_usage_query`（用量查询）、`chahuahui_listen_together`（一起听）、`chahuahui_image_pair`（成对图片暗号）。聊天窗里 ta 自己还能调一批工具，那些不走这一项，见下面 | 想让你边聊边改性格、让伙伴自己查用量、或被邀一起听时用不了 |
 
 **聊天里 ta 手上有哪些工具**：`chahuahui_history_lookup`（回查旧话）、`web_search`（联网搜索）、`open_page`（打开你发的链接）、`submit_test`（交测试答案）、`read_bilibili_video`（看视频）、`find_image`（找聊天里的图）、`chahuahui_listen_together`（一起听）。这些由 App 自己的模型调用下发，按当轮状态给，不是全部常备。
 
