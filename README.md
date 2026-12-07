@@ -308,6 +308,10 @@ ui/settings.html  设置页
 
 GIF 解帧使用 Dean McNamee 的 omggif 编解码器（MIT），原版权与许可声明保留在 `lib/vendor/omggif.cjs`；本应用的许可不替代该第三方模块的 MIT 许可。
 
+### 随包的二维码生成模块
+
+B 站登录二维码用 qrcode-terminal / QRCode 生成（Apache-2.0），许可全文随包放在 `lib/vendor/video-qrcode/LICENSE.txt`；同样不替代该第三方模块自身的许可。
+
 ## 反馈
 
 遇到 bug、有想吐槽的体验，或者想要什么新功能，欢迎来 GitHub 提 issue：
