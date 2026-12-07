@@ -159,12 +159,13 @@
     "pin": {
       "channel": "beta",
       "channelManifest": "https://dl.openhanako.com/channels/beta.json",
-      "version": "1.6.22-beta",
+      "version": "1.6.30-beta",
       "platform": "win32-x64",
-      "sha256": "7531f4bb8e820239a7edb680e371ad1023a2e50dfede8840f16735a63e3f791a",
+      "sha256": "0210d232979700e976686cd0f84a01f5a5a508f027b4852493c50ef3945c1d26",
       "size": null,
       "file": null,
       "mirrors": [
+        "https://github.com/liliMozi/openhanako/releases/download/train-beta-63",
         "https://github.com/liliMozi/openhanako/releases/download/train-beta-60",
         "https://github.com/liliMozi/openhanako/releases/download/train-beta-59",
         "https://github.com/liliMozi/openhanako/releases/download/train-beta-57",
@@ -175,14 +176,14 @@
       ],
       "shards": {
         "app": {
-          "file": "server-app-1.6.22-beta.tar.gz",
-          "sha256": "a9941166de84600397f0d9701d4ed1dd8da8ad698c45928ea3db03603863bf4e",
-          "size": 89084919
+          "file": "server-app-1.6.31.tar.gz",
+          "sha256": "5dd04f176238f39952ecacf211d02c3f00432a8b7ca0aece6e4e7c373ed094e8",
+          "size": 83737932
         },
         "deps": {
-          "file": "server-deps-win32-x64-cc238512458b.tar.gz",
-          "sha256": "ef1501ef6f1940a18534530e340f2c7723606331d4a17412a75b60a9ea383e21",
-          "size": 93040585
+          "file": "server-deps-win32-x64-5882800eeb47.tar.gz",
+          "sha256": "00ae7bb65b5f501250db884826ee03c127ebfc20e60d23467176b8c8de61f874",
+          "size": 82110505
         }
       }
     }
