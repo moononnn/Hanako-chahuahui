@@ -2145,6 +2145,9 @@ export function apply(ctx) {
     "stickerUsageSyncEnabled",
     // 生活城市：跟天气各算各的。城市她自己填；真实街景另有一个明确的授权开关。
     "lifeCity", "lifeCityCode", "lifeCityStreetView", "lifeCityDiscoveries", "lifeCityIllustrations",
+    // 打开链接（2026-12-07 审核）：设置页早就有这个开关，但它不在白名单里，
+    // 存不进去也就关不掉——审核当成本地权限不可关闭。
+    "linkOpenEnabled",
   ]);
   const PARTNER_SETTING_KEYS = new Set(["tier", "proactiveEnabled", "model", "voice", "partnerFeedEnabled", "videoSharingEnabled", "imageTier",
     // 伙伴各自的生活城市（2026-11-24）：扁平五个字段，没设过的沿用全局。
@@ -2240,6 +2243,10 @@ export function apply(ctx) {
     // 拾光记今日情境：只收真布尔，别让 "false" 这种字符串混成真值
     if (Object.prototype.hasOwnProperty.call(patch, "daybookEnabled")) {
       patch.daybookEnabled = patch.daybookEnabled === true;
+    }
+    // 打开链接：只收真布尔，默认开（旧设定没写过这一项）。
+    if (Object.prototype.hasOwnProperty.call(patch, "linkOpenEnabled")) {
+      patch.linkOpenEnabled = patch.linkOpenEnabled !== false;
     }
     // 茶话会自己的天气：开关只收真布尔；地点她填，空串就是没填（那就不查）。
     if (Object.prototype.hasOwnProperty.call(patch, "weatherEnabled")) {
@@ -13794,6 +13801,8 @@ export function apply(ctx) {
       app.get("/music/lyric", async (c) => {
         const id = String(c.req.query("id") ?? "").trim();
         if (!id) return c.json({ ok: false, error: { message: "缺少歌曲 ID" } }, 400);
+        // 跟 /music/url 同一条规矩：数字 ID 才往上游拼。
+        if (!/^\d{1,20}$/u.test(id)) return c.json({ ok: false, error: { message: "歌曲 ID 不是数字" } }, 400);
         try {
           const cookie = await musicCookiePlain();
           const result = await fetchLyric(ctx.network, { id, cookie });
@@ -13807,6 +13816,8 @@ export function apply(ctx) {
       app.get("/music/url", async (c) => {
         const id = String(c.req.query("id") ?? "").trim();
         if (!id) return c.json({ ok: false, error: { message: "缺少歌曲 ID" } }, 400);
+        // 数字 ID 才往上游拼（2026-12-07 审核）：它要进 URL，不能什么字符串都往下送。
+        if (!/^\d{1,20}$/u.test(id)) return c.json({ ok: false, error: { message: "歌曲 ID 不是数字" } }, 400);
         try {
           const cookie = await musicCookiePlain();
           const audio = await resolveAudioUrl(ctx.network, { id, cookie });
@@ -13858,10 +13869,17 @@ export function apply(ctx) {
             return c.json({ ok: false, error: { message } }, 400);
           }
           const stored = await protectKey(typed);
+          // 加不住就不存（2026-12-07 审核）：以前写的是 stored || typed，
+          // 加密锁不可用时会静静把明文落盘，页面还回一句「存好了」。
+          if (!stored) {
+            const enc = encryptionStatus();
+            diagnostics({ event: "music.cookie.encrypt.failed", reason: enc.reason || null });
+            return c.json({ ok: false, error: { message: `这条 cookie 没能安全存下来（${enc.reason || "加密用不上"}），先别保存` } }, 400);
+          }
           store.setGlobalSettings({
             music: {
               ...current,
-              cookie: stored || typed,
+              cookie: stored,
               status: "verified",
               nickname: account.nickname,
               checkedAt: new Date().toISOString(),
@@ -16229,6 +16247,23 @@ export function apply(ctx) {
           if (globalPatch.searchEnhancement) {
             return c.json({ ok: false, error: { message: "搜索设置请用搜索那一页自己改" } }, 400);
           }
+          // 网易云 cookie 走通用路时也得加密（2026-12-07 审核）：normalizeGlobalSettingsPatch
+          // 只清洗形状，真值以前就这么直接落盘了。跟听音 Key 一个口径：加不住就拒存。
+          if (globalPatch.music && globalPatch.music.cookie) {
+            const storedCookie = normalizeMusicConfig(store.getGlobalSettings().music).cookie || "";
+            const incomingCookie = globalPatch.music.cookie;
+            if (incomingCookie !== storedCookie && !isProtectedKey(incomingCookie)) {
+              const protectedCookie = await protectKey(incomingCookie);
+              if (!protectedCookie) {
+                const enc = encryptionStatus();
+                return c.json({ ok: false, error: { message: `网易云 cookie 没能安全存下来（${enc.reason || "加密用不上"}），先别保存` } }, 400);
+              }
+              globalPatch.music.cookie = protectedCookie;
+            } else {
+              // 没改过（页面回显的打码当没传）、或者本来就是密文：原样留着。
+              globalPatch.music.cookie = storedCookie;
+            }
+          }
           store.setGlobalSettings(globalPatch);
           if (cityTouched) {
             // 换城、改授权都只发生在“跟着全局走”的那些伙伴身上；自己设过的不动。
@@ -16416,8 +16451,9 @@ export function apply(ctx) {
           }));
           return c.json({
             ok: true,
-            // 搜索 Key 走投影（只给状态，不给凭据）。语音那边的 Key 仍是密文原样带着——既有行为，本轮没动。
-            global: { ...store.getGlobalSettings(), searchEnhancement: globalSettingsView().searchEnhancement },
+            // 整份设置走投影（2026-12-07 审核）：以前直接展开原始设置，
+            // 网易云 cookie、语音 Key 这些都原样出服务端了。
+            global: globalSettingsView(),
             globalRuntime: store.getGlobalRuntime(),
             partners,
           });

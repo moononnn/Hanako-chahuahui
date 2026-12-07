@@ -29,8 +29,10 @@ test("气泡装扮只认白名单里那几套，认不出的一律回原味", ()
     "plain", "outline", "sakura", "polka",
     "ill-croc", "ill-fox", "ill-berry", "ill-whale",
     "art-rabbit", "art-capybara", "art-chick", "art-jellyfish", "art-cloud",
-    "rainbow", "holo", "neon", "art-pixel", "px-heart",
+    "rainbow", "holo", "neon", "art-pixel",
   ]);
+  // 2026-12-07 下架 px-heart（像素方框）：随包字体授权不符，整款拿掉
+  assert.equal(normalizeBubbleSkin("px-heart"), "plain", "像素方框已下架");
   assert.equal(normalizeBubbleSkin("sakura"), "sakura");
   for (const id of ["celadon", "jelly", "bear", "marshmallow", "star", "rain", "pixel", "art-letter", "art-aquarium"]) {
     assert.equal(normalizeBubbleSkin(id), "plain", `${id} 已下架`);
