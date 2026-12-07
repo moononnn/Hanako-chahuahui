@@ -16,7 +16,7 @@ function setup(t, generate = async () => ({ bytes: PNG }), extra = {}) {
   let reference = { id: "ref_one", path: "/app-data/one.png" };
   let calls = [], saved = [];
   const imageQuota = createImageQuota(dir, { getGlobal: () => global, getPartner: () => partner });
-  const deps = { imageQuota, imageQuotaError: null, imageReferences: { current: () => reference, view: () => ({ currentId: reference?.id }) }, store: { getGlobalSettings: () => global, getPartnerSettings: () => partner }, ctx: {},
+  const deps = { imageQuota, imageQuotaError: null, imageReferences: { current: () => reference, view: () => ({ currentId: reference?.id }) }, store: { getGlobalSettings: () => global, getPartnerSettings: () => partner, getProactiveState: () => ({}) }, ctx: {},
     generateChatImage: async (_ctx, options) => { calls.push(options); return generate(options); },
     normalizeImageModelPatch: () => ({}), detectImageType,
     // 落盘前的二次质量检查（2026-11-23）：开关默认关时原样放行，这里照这个口径给桩。
@@ -95,6 +95,7 @@ test("拍穿搭时把那一套落进今日这身，当天后续自拍按它穿",
     store: {
       getGlobalSettings: () => ({ imageTier: "normal" }),
       getPartnerSettings: () => ({ imageTier: "less" }),
+      getProactiveState: () => ({}),
       setProactiveState: (agentId, patch) => looks.push({ agentId, ...patch }),
     },
     outfitConsistencyHint: look => (look?.look ? `你今天穿的是：${look.look}。` : ""),
