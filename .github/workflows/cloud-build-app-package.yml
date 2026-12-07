@@ -1,8 +1,11 @@
 # 云端构建最终官方 App 包（模板，由 cloud/install-workflow.mjs 装进目标仓库）
 #
 # 三条硬规矩，改之前先读完：
-#  1. 只有 workflow_dispatch。没有 push 触发，也不建 Release、不推 tag、不碰市场。
-#     产物只作为 workflow artifact 落下来，发布仍由本地主引擎按发布契约执行。
+#  1. 两个触发，都不建 Release、不推 tag、不碰市场：
+#     · workflow_dispatch：手动指定 ref 构一份；
+#     · push 到 main 且动到会进包的文件（index.js / manifest.json / lib / ui / runtime / scripts / assets /
+#       .cloud-build / 本文件）：自动构一份候选，省得发版前忘了手动 dispatch。只改文档不触发。
+#     两种产物的结果一样：只作为 workflow artifact 落下来，发布仍由本地主引擎按发布契约执行。
 #  2. 缓存只缓存「官方工具链分发包的下载」，key 就是 pin 住的 sha256；
 #     恢复后照样重算 sha256 校验 —— 缓存命中不等于门禁通过。
 #  3. 私名红线词表不设 secret、不上传。只在本机用；云端只跑形态检查，
