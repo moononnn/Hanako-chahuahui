@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { COMMON_BADGES, badgeGuide, badgeText, fallbackBadge, normalizeBadge, parseBadgeMarker } from "../lib/badges.js";
+import { COMMON_BADGES, badgeGuide, badgeText, fallbackBadge, normalizeBadge, parseBadgeMarker, sameBadge } from "../lib/badges.js";
 
 test("常见状态徽章只接受白名单，并保留统一形状", () => {
   assert.equal(COMMON_BADGES.some((row) => row.id === "sleeping"), true);
@@ -103,4 +103,49 @@ test("徽章说明里写明心情不必挂，按性子来", () => {
   const guide = badgeGuide({ current: { type: "common", id: "blue" } });
   assert.match(guide, /不必挂/);
   assert.match(guide, /按你自己的性子/);
+});
+
+test("不想挂了可以摘，摘掉之后不再冒充 ta 挑的牌子", () => {
+  const parsed = parseBadgeMarker("今天就这样吧\n[徽章:摘掉]");
+  assert.equal(parsed.found, true);
+  assert.equal(parsed.clear, true);
+  assert.equal(parsed.badge, null);
+  assert.equal(parsed.before, "今天就这样吧");
+  for (const word of ["不挂", "没有"]) assert.equal(parseBadgeMarker(`[徽章:${word}]`).clear, true);
+  assert.equal(parseBadgeMarker("[徽章:在线]").clear, false);
+});
+
+test("戴久了要说出来：不告诉它戴了多久，它就没理由换", () => {
+  const now = new Date("2026-12-07T22:00:00+08:00");
+  const fresh = badgeGuide({ current: { type: "common", id: "blue" }, since: new Date(now.getTime() - 30 * 60_000).toISOString(), now });
+  assert.doesNotMatch(fresh, /戴了 \d+ 小时/, "半个钟头不该催");
+  const long = badgeGuide({ current: { type: "common", id: "blue" }, since: new Date(now.getTime() - 9 * 3600_000).toISOString(), now });
+  assert.match(long, /戴了 9 小时/);
+});
+
+test("今天的账已经不是那块牌子了，就要把这件事告诉 ta", () => {
+  const guide = badgeGuide({
+    current: { type: "common", id: "blue" },
+    moodDay: { moodId: "calm" },
+  });
+  assert.match(guide, /已经不是那个样子/);
+  assert.match(guide, /摘不摘你自己看/);
+  // 对得上就不说有出入
+  const fitting = badgeGuide({ current: { type: "common", id: "blue" }, moodDay: { moodId: "sad" } });
+  assert.doesNotMatch(fitting, /已经不是那个样子/);
+});
+
+test("自定义写着「有点闷」的牌子，也认得出是在说心情", () => {
+  const custom = { type: "custom", title: "有点闷", description: "不想多说话" };
+  const guide = badgeGuide({ current: custom, moodDay: { moodId: "calm" } });
+  assert.match(guide, /已经不是那个样子/, "实机里 ta 写的就是自定义牌子，不认它这一半就白做");
+  assert.match(badgeGuide({ current: custom, moodDay: { moodId: "sad" } }), /戴了|佩戴的是/);
+});
+
+test("同一块牌子不重算佩戴起点，换了一块才重算", () => {
+  const a = { type: "common", id: "blue" };
+  assert.equal(sameBadge(a, { type: "common", id: "blue" }), true);
+  assert.equal(sameBadge(a, { type: "common", id: "online" }), false);
+  assert.equal(sameBadge({ type: "custom", title: "夜行猫" }, { type: "custom", title: "夜行猫" }), true);
+  assert.equal(sameBadge(null, null), true);
 });

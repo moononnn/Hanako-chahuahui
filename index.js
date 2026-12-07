@@ -413,7 +413,7 @@ import { sharedPlayBook, sharedPlayPrompt, extractSharedPlay, applySharedPlay, f
 import { NATIVE_IMAGE_BODY_ROWS, NATIVE_IMAGE_BYTES_PER_TURN, NATIVE_IMAGE_PER_TURN, MARK_RE, hasNativeImageMark, rewriteNativeImageMarks } from "./lib/native-vision.js";
 import { normalizeRetentionDays, planCleanup, summarizeStorage } from "./lib/image-retention.js";
 import { canAnswerPoke } from "./lib/poke.js";
-import { badgeGuide, badgeText, fallbackBadge, normalizeBadge, parseBadgeMarker } from "./lib/badges.js";
+import { badgeGuide, badgeText, fallbackBadge, normalizeBadge, parseBadgeMarker, sameBadge } from "./lib/badges.js";
 import {
   classifyVisionFailure,
   globalVisionConfig,
@@ -491,7 +491,9 @@ import {
   renderMyActionLine,
 } from "./lib/actions.js";
 import { SLEEP_SHAPE, baseHoursFor, dozingNow, formatSleep, hoursToday, isSleepSet, parseSleep, sleepSpec, sleepWindows } from "./lib/sleep.js";
-import { moodBrief } from "./lib/mood-daily.js";
+import { moodBrief, parseMoodMarker } from "./lib/mood-daily.js";
+import { readMoodLog } from "./lib/mood-log.js";
+import { buildMoodProbe } from "./lib/mood-probe.js";
 import { DOZE_SLOWDOWN, mergeDueAt, planReply } from "./lib/reply.js";
 import { advancePhone } from "./lib/phone.js";
 import { recallEligibility, shouldCancelScheduledReply } from "./lib/recall.js";
@@ -1191,6 +1193,64 @@ export function apply(ctx) {
       return "";
     }
   };
+
+  /** 今天这份账本身（徽章要看它跟今天贴不贴）。算不出来就回 null。 */
+  const moodDayFor = (agentId, now = new Date()) => {
+    try {
+      const settings = store.getPartnerSettings(agentId);
+      return store.getTodayMood(agentId, { now, sleepHours: hoursToday(settings?.sleep, now) });
+    } catch {
+      return null;
+    }
+  };
+
+  /**
+   * 这块牌子是从什么时候开始戴的。
+   * 旧账里有牌子却没起点：从现在开始算（只补一次），
+   * 不补的话，戴再久也永远没有「戴了多久」可报。
+   */
+  const badgeSinceFor = (agentId) => {
+    try {
+      const settings = store.getPartnerSettings(agentId);
+      if (settings.badgeSince) return settings.badgeSince;
+      if (!settings.badge) return null;
+      const at = new Date().toISOString();
+      store.setPartnerSettings(agentId, { badgeSince: at });
+      return at;
+    } catch {
+      return null;
+    }
+  };
+
+  /**
+   * 伙伴换了/摘了徽章（2026-12-07）。
+   * 换了一块才重算佩戴起点；同一块、或根本没动，就不动账。
+   */
+  function applyBadgeWear(agentId, marker, now = new Date()) {
+    if (!marker?.found) return;
+    const settings = store.getPartnerSettings(agentId);
+    if (marker.clear) {
+      if (settings.badge) {
+        store.setPartnerSettings(agentId, { badge: null, badgeSince: null });
+        store.logMoodEvent({ agentId, kind: "badge", key: "摘掉", source: "clear", now });
+      }
+      return;
+    }
+    if (!marker.badge) return;
+    if (sameBadge(settings.badge, marker.badge)) {
+      if (!settings.badgeSince) store.setPartnerSettings(agentId, { badge: marker.badge, badgeSince: now.toISOString() });
+      return;
+    }
+    store.setPartnerSettings(agentId, { badge: marker.badge, badgeSince: now.toISOString() });
+    // 换牌子也记一行流水：事后才看得出「牌子挂了多久、什么时候换的」。
+    store.logMoodEvent({
+      agentId,
+      kind: "badge",
+      key: badgeText(marker.badge),
+      source: marker.badge?.type === "custom" ? "custom" : "common",
+      now,
+    });
+  }
 
   /**
    * 伙伴自己那侧的气泡装扮（2026-10-28 晚）。
@@ -6392,7 +6452,13 @@ export function apply(ctx) {
     let raw = "";
     try {
       // 主动来找这一路同样得报出当前佩戴结果：ta 得知道「自己现在是什么状态」才谈得上换。
-      const badgeHint = badgeGuide({ current: store.getPartnerSettings(agentId).badge });
+      // 还要告诉它戴了多久、今天的账跟牌子还贴不贴（2026-12-07）：不说，它就没理由摘。
+      const badgeSettings = store.getPartnerSettings(agentId);
+      const badgeHint = badgeGuide({
+        current: badgeSettings.badge,
+        since: badgeSinceFor(agentId),
+        moodDay: moodDayFor(agentId),
+      });
       const places = lifePlacesPrompt({ ...store.getGlobalSettings(), lifeCity: effectiveCityFor(agentId).city });
       if (ordinaryProactive || shareableVideo || videoLoginNotice) {
         // 普通主动消息与视频分享都由伙伴聊天模型出声，留足照片标记的输出空间。
@@ -6508,10 +6574,15 @@ export function apply(ctx) {
       return { ok: false, reason: "silent" };
     }
     const badgeMarker = parseBadgeMarker(chatPhoto.text);
-    if (badgeMarker.badge) store.setPartnerSettings(agentId, { badge: badgeMarker.badge });
-    const badgeLessRaw = badgeMarker.found
+    const moodTextAfterBadge = badgeMarker.found
       ? [badgeMarker.before, badgeMarker.after].filter(Boolean).join("\n")
       : chatPhoto.text;
+    // 主动这条只说 ta 自己记的那笔；不拿她旧话里的关心重复算一次。
+    const moodMarker = parseMoodMarker(moodTextAfterBadge);
+    const badgeLessRaw = moodMarker.found
+      ? [moodMarker.before, moodMarker.after].filter(Boolean).join("\n")
+      : moodTextAfterBadge;
+    applyBadgeWear(agentId, badgeMarker);
     // 气泡换装（2026-11-26）：标记先摘下来，只认今天真放权的那几套。
     // 没放权、或者挑了一套不在候选里的，就当作没这回事：正文照发，标记一律剥净。
     const skinMarker = parseSkinChange(badgeLessRaw);
@@ -6910,6 +6981,12 @@ export function apply(ctx) {
     if (!stored) {
       if (preparedImage.attachment) removeAttachment(preparedImage.attachment.id);
       return { ok: false, reason: "message-missing" };
+    }
+    // 被说动的那一笔要真发出去了才记（2026-12-07）：没送出去的一轮不动任何东西，
+    // 跟徽章、气泡那一套的落库节奏一致。
+    if (moodMarker.kind) {
+      const comfort = store.comfortPartnerMood(agentId, { kind: moodMarker.kind, why: moodMarker.why, sourceId: stored.id });
+      if (comfort.applied) diagnostics({ event: "mood.comfort", agentId, source: "proactive", kind: comfort.kind, gain: comfort.gain });
     }
     // 待分享的稿子发出去了：它已经进了聊天记录，之后就当旧图复用，不再留在队列里。
     if (oldImagePrepared.ok && pendingShareIds.has(oldImagePrepared.id)) {
@@ -11165,6 +11242,8 @@ export function apply(ctx) {
       userRhythmText: rhythmText,
       // 徽章那段每轮重算：它得告诉 ta「你现在戴着什么」，静态块做不到。
       badge: store.getPartnerSettings(agentId).badge,
+      badgeSince: badgeSinceFor(agentId),
+      moodDay: moodDayFor(agentId),
       // 正睡着被弄醒了：这一条得让ta带着起床气回
       wakeText: wakeBlockFor(agentId),
       // 每轮都给伙伴一个真实的回应出口：正常说、只发表情包，或安静收尾。
@@ -11508,10 +11587,16 @@ export function apply(ctx) {
       return { ok: false, reason: "silent", generationMs: Date.now() - startedAt };
     }
     const badgeMarker = parseBadgeMarker(chatPhoto.text);
-    if (badgeMarker.badge) store.setPartnerSettings(agentId, { badge: badgeMarker.badge });
-    const badgeLessRaw = badgeMarker.found
+    const moodTextAfterBadge = badgeMarker.found
       ? [badgeMarker.before, badgeMarker.after].filter(Boolean).join("\n")
       : chatPhoto.text;
+    // 心情标记（2026-12-07）：她的话真说到了心上，ta 自己记一笔。
+    // 没写标记也行——她确实在照顾人的话，会记一小笔，敷衍也算数。
+    const moodMarker = parseMoodMarker(moodTextAfterBadge);
+    const badgeLessRaw = moodMarker.found
+      ? [moodMarker.before, moodMarker.after].filter(Boolean).join("\n")
+      : moodTextAfterBadge;
+    applyBadgeWear(agentId, badgeMarker);
     // 顺手点一下的标记先摘下来：它是动作，不是话。
     // 不管这轮有没有额度都摘：额度用完了只是不点，留在气泡里就成了协议残片。
     const feedMarker = parseFeedMarker(badgeLessRaw);
@@ -11898,6 +11983,17 @@ export function apply(ctx) {
     };
     const stored = appendPartnerMessage(agentId, reply, preparedVoice, replaceMessageId);
     if (!stored) return { ok: false, reason: "message-missing", generationMs };
+    // 她的话真说到了心上，这一笔在真发出去之后才入账：
+    // 废弃的旧稿、没送出去的回复不该改动今天的账。
+    const comfort = store.comfortPartnerMood(agentId, {
+      kind: moodMarker.kind,
+      why: moodMarker.why,
+      sourceId: replyTargetId ?? stored.id,
+      userText: String(latestUser?.text ?? ""),
+    });
+    if (comfort.applied) {
+      diagnostics({ event: "mood.comfort", agentId, kind: comfort.kind, gain: comfort.gain, messageId: replyTargetId ?? stored.id });
+    }
     // 从池里拿出来的那张真进了聊天：解除草稿标记、出池子，之后当旧图复用（2026-12-06）。
     if (stockPhotoUsed && oldImagePrepared.ok) {
       const draftMeta = ownAttachmentMeta(agentId, oldImagePrepared.id);
@@ -13385,6 +13481,7 @@ export function apply(ctx) {
       replyText: replyChoiceBlock({ userName: USER_NAME }),
       teaseText: buildTeaseText({ stage: getStage(relation) }),
       note: relationshipNote(relation, knowing.relationSeed), badge: store.getPartnerSettings(agentId).badge,
+      badgeSince: badgeSinceFor(agentId), moodDay: moodDayFor(agentId, now),
       userRhythmText: globalSettings.rhythmEnabled ? userRhythmText(messages, { now, since: globalSettings.rhythmResetAt, includeStyle: globalSettings.rhythmStyleEnabled }) : "",
       workfeedText: workfeedOn() ? buildWorkfeedText(store.readWorkfeed(), agentId, { lifeDay: dayKey(now), userName: USER_NAME }) : "",
     };
@@ -18353,6 +18450,50 @@ export function apply(ctx) {
     });
   } catch (error) {
     ctx.logger.error(`[${name}] 提醒测试工具注册失败: ${error?.message || error}`);
+  }
+
+  // 心情观察（2026-12-07 晚）：把日盘和安慰流水摆成一页。
+  // 为什么要它：安慰到底有没用、哪类话反复说会变薄、牌子挂了多久，
+  // 这些得跨几天才看得出来，单看今天那一行不够。
+  // 只读：不结算、不写账、不调模型。新窗口里一样能调来看。
+  try {
+    if (DEV_TOOLS) ctx.tools.register({
+      name: "chahuahui_mood_probe",
+      description:
+        "只读查看茶话会的「心情账 + 安慰流水」：今天什么心情、今天记了几笔安慰、"
+        + "哪几种话说了几遍、过去几天的走势、牌子挂了多久。不调模型、不写聊天、不动账本。",
+      parameters: {
+        type: "object",
+        properties: {
+          agentId: { type: "string", description: "哪位伙伴（如 hanako）；不传就所有伙伴各列一段" },
+          days: { type: "number", description: "回看多少天的流水，默认 14，最多 120" },
+        },
+      },
+      execute: async (input) => {
+        const partners = await listPartners();
+        const want = String(input?.agentId ?? "").trim();
+        const ids = want ? [want] : partners.map((row) => row.id);
+        const days = Math.max(1, Math.min(120, Number(input?.days) || 14));
+        const rows = readMoodLog(ctx.dataDir, { days });
+        const { text } = buildMoodProbe({
+          partners,
+          ids,
+          rows,
+          readMood: (id) => store.getPartnerMood(id),
+          readSettings: (id) => store.getPartnerSettings(id),
+          now: new Date(),
+        });
+        const file = path.join(ctx.dataDir, "v2", "mood-log.jsonl");
+        return {
+          content: [{
+            type: "text",
+            text: `${text}\n\n明细文件：${file}`,
+          }],
+        };
+      },
+    });
+  } catch (error) {
+    ctx.logger.error(`[${name}] 心情探针注册失败: ${error?.message || error}`);
   }
 
   // 内测用的体感测试台：把账本摆到几个档位上，用真实提示词和真机模型各回几次。

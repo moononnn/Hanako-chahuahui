@@ -289,6 +289,7 @@ export async function bootChahuahui({ seed, entryUrl = new URL("../../index.js",
   fs.mkdirSync(dataDirValue, { recursive: true });
   const store = createStore(dataDirValue);
   const models = createModelStub();
+  const toolRegistry = new Map();
   const net = createNetworkStub();
   const emittedAppEvents = [];
   const serviceHandlers = new Map();
@@ -331,7 +332,15 @@ export async function bootChahuahui({ seed, entryUrl = new URL("../../index.js",
     models,
     network: { fetch: net.fetch },
     resources: resources ?? { read: async () => null, list: async () => [] },
-    tools: { call: async () => null },
+    // 工具注册也要能收：心情探针这类只读工具只在这里被验过，没它就只能靠手点。
+    tools: {
+      call: async () => null,
+      register(def) {
+        if (def?.name) toolRegistry.set(def.name, def);
+        return def;
+      },
+      list: () => [...toolRegistry.values()],
+    },
     appEvents: {
       async emit(type, payload) {
         emittedAppEvents.push({ type, payload });
@@ -347,7 +356,7 @@ export async function bootChahuahui({ seed, entryUrl = new URL("../../index.js",
   apply(ctx);
 
   const request = (method, url, options) => host.dispatch(method, url, options);
-  return { dataDir: dataDirValue, store, models, net, ctx, request, host, emittedAppEvents, serviceCalls, serviceHandlers };
+  return { dataDir: dataDirValue, store, models, net, ctx, request, host, emittedAppEvents, serviceCalls, serviceHandlers, tools: toolRegistry };
 }
 
 /** 临时目录下的真账本读回：证明写进去的是文件里的东西，不是内存里的残留。 */
