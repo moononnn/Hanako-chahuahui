@@ -587,7 +587,7 @@ import {
   listHostImageProviders,
   mimeOfImageBytes,
 } from "./lib/host-image.js";
-import { normalizeImageTier, chatImagePrompt, parseChatImage, pickPhotoShare, pickPhotoOpportunity, pickPhotoMoment, pickReasonPhoto, pickSelfSticker, hasImagePromise, hasStickerPromise, photoSharePrompt, streetViewPhotoPrompt, shouldDegradePhotoShare, photoShareBlockers, imageSceneExclusions, registerDevImageTier, IMAGE_TIERS, GLOBAL_IMAGE_LIMITS } from "./lib/chat-image.js";
+import { normalizeImageTier, chatImagePrompt, parseChatImage, pickPhotoShare, pickPhotoOpportunity, pickPhotoMoment, pickReasonPhoto, pickSelfSticker, hasImagePromise, stripImagePromises, hasStickerPromise, photoSharePrompt, streetViewPhotoPrompt, shouldDegradePhotoShare, photoShareBlockers, imageSceneExclusions, registerDevImageTier, IMAGE_TIERS, GLOBAL_IMAGE_LIMITS } from "./lib/chat-image.js";
 // 今日穿搭（2026-11-26）：一天一套，跨天作废；只负责状态与提示词，不另开生图通道。
 import { readTodayLook, shouldShareOutfit, outfitPhotoPrompt, outfitConsistencyHint, apparelContextText } from "./lib/outfit.js";
 import { createImageQuota } from "./lib/image-quota.js";
@@ -3470,12 +3470,64 @@ export function apply(ctx) {
    *
    * 额度打满、通道不通的时候，每轮都先去试一次、等三到六十秒失败，再垫存货：
    * 她会先看到一句「再试一回」，过几秒才见到图。知道通道刚挂过，就直接从存货出，不等。
+   *
+   * 2026-12-07：以前一律三十分钟，可她的生图限额是五小时一个窗口，
+   * 三十分钟后照样“能拍”，于是又去试、又失败、又来一轮。现在按连续失败次数逐级拉长：
+   * 一次三十分钟，两次两小时，三次往上按五小时算——跟额度窗口对得上，不多花那份冤枉钱。
    */
+  const IMAGE_CHANNEL_COOLDOWN_MS = [30 * 60_000, 2 * 60 * 60_000, 5 * 60 * 60_000];
+
   function imageChannelCoolingDown(agentId, now = Date.now()) {
     try {
-      const at = Date.parse(String(store.getProactiveState(agentId).imageChannel?.failedAt ?? "")) || 0;
-      return Boolean(at) && now - at < 30 * 60_000;
+      const state = store.getProactiveState(agentId).imageChannel ?? null;
+      const at = Date.parse(String(state?.failedAt ?? "")) || 0;
+      if (!at) return false;
+      const streak = Math.max(1, Math.min(Number(state?.failStreak) || 1, IMAGE_CHANNEL_COOLDOWN_MS.length));
+      return now - at < IMAGE_CHANNEL_COOLDOWN_MS[streak - 1];
     } catch { return false; }
+  }
+
+  /**
+   * 备稿池里有没有一张能顶上这一轮的照片（2026-12-07）。
+   *
+   * 只算分，不准备、不记诊断、不动池子：它要能用在一轮开口之前的预判里。
+   * 自拍不算——那得是本人出镜，旧图顶不了。
+   */
+  function stockPhotoCovers(agentId, text = "") {
+    try {
+      const rows = store.getPendingShares(agentId)
+        .filter((entry) => entry && entry.kind === "photo" && entry.attachmentId);
+      if (!rows.length) return false;
+      return rankByOverlap(String(text ?? ""), rows, {
+        getText: (row) => [row.title, row.description, row.visual, row.sourceTitle].filter(Boolean).join(" "),
+        minScore: 3,
+      }).length > 0;
+    } catch { return false; }
+  }
+
+  /**
+   * 这一轮到底能不能把图给到她（2026-12-07）。
+   *
+   * 实测：她一句「拍张照嘛」，这边先答了「要得 我拍」，后台生图却撞上限额，
+   * 兜底只能抽一张不相干的旧图。答应在前、本钱在后，就成了说假话。
+   * 开口之前先算一次：档位开着、额度还在、通道没在冷却，三样齐了才算能拍；
+   * 不出镜的图，备稿池里有对得上这一轮话题的照片也算本钱。
+   */
+  function imageDeliveryOutlook(agentId, { text = "", self = false } = {}) {
+    let tierOn = true;
+    try {
+      tierOn = store.getGlobalSettings().imageTier !== "off" && store.getPartnerSettings(agentId).imageTier !== "off";
+    } catch { tierOn = false; }
+    const quotaOk = Boolean(imageQuota?.available(agentId));
+    const channelOk = !imageChannelCoolingDown(agentId);
+    const canGenerate = tierOn && quotaOk && channelOk;
+    const stock = !self && stockPhotoCovers(agentId, text);
+    return {
+      canGenerate,
+      stock,
+      canDeliver: canGenerate || stock,
+      reason: canGenerate ? "generatable" : stock ? "stock" : !tierOn ? "tier-off" : !quotaOk ? "quota" : "channel-down",
+    };
   }
 
   /**
@@ -3529,10 +3581,25 @@ export function apply(ctx) {
       const scene = row?.meta?.photoScene ?? null;
       const wantSource = String(scene?.source ?? "");
       const wantCity = normalizeLifeCity(scene?.city ?? "");
-      const score = (entry) => (String(entry.sourceKind ?? "") === wantSource ? 2 : 0)
-        + (wantCity && normalizeLifeCity(entry.city ?? "") === wantCity ? 1 : 0);
-      const ranked = [...rows].sort((a, b) => score(b) - score(a)
-        || String(b.createdAt ?? "").localeCompare(String(a.createdAt ?? "")));
+      // 同一张图得分一样时，再看字面重合：这句话说的是雾、是雪、是窗台，得能在那张图的描述里找到。
+      // 实机（2026-12-07 09:22）：没得分再按时间取最新，抽中的是一张电影题材的城市画面，
+      // 配的却是「雾里拍出来白糊糊一片」。一样都对不上的图，不许顶上。
+      const byText = new Map(rankByOverlap([row?.caption, row?.prompt].filter(Boolean).join(" "), rows, {
+        getText: (entry) => [entry.title, entry.description, entry.visual, entry.sourceTitle].filter(Boolean).join(" "),
+        minScore: 3,
+      }).map(({ row: entry, score }) => [String(entry.attachmentId), score]));
+      const score = (entry) => (wantSource && String(entry.sourceKind ?? "") === wantSource ? 2 : 0)
+        + (wantCity && normalizeLifeCity(entry.city ?? "") === wantCity ? 1 : 0)
+        + (byText.get(String(entry.attachmentId)) ?? 0);
+      const ranked = rows.map((entry) => ({ entry, score: score(entry) }))
+        .filter((item) => item.score > 0)
+        .sort((a, b) => b.score - a.score || String(b.entry.createdAt ?? "").localeCompare(String(a.entry.createdAt ?? "")))
+        .map((item) => item.entry);
+      if (!ranked.length) {
+        // 池里有货，但没一张跟这一轮对得上：宁可认栽，也不拿不相干的图冒充现拍。
+        diagnostics({ event: "photo.commission.stock.none", agentId, photos: rows.length });
+        return null;
+      }
       const messages = store.getThread(agentId).messages;
       const pendingIds = new Map(rows.map((entry) => [String(entry.attachmentId), "photo"]));
       for (const entry of ranked) {
@@ -4230,9 +4297,18 @@ export function apply(ctx) {
         }
       }
       diagnostics({ event: "chat.image.failed", agentId, outcome: error?.imageOutcome || "unknown", error: describeError(error) });
-      // 记一笔：这条通道这会儿拍不出来。接下来半小时里，发图直接走存货（2026-12-06）。
+      // 记一笔：这条通道这会儿拍不出来。接下来一段时间里，发图直接走存货（2026-12-06）。
+      // 连续失败次数一起记下（2026-12-07）：额度是五小时一个窗口，光记时间不够，
+      // 得知道这回是第几次撞墙，才能把冷却拉到跟窗口对得上。
       try {
-        store.setProactiveState(agentId, { imageChannel: { failedAt: new Date().toISOString(), reason: String(error?.message ?? "").slice(0, 120) } });
+        const prev = store.getProactiveState(agentId).imageChannel ?? null;
+        store.setProactiveState(agentId, {
+          imageChannel: {
+            failedAt: new Date().toISOString(),
+            reason: String(error?.message ?? "").slice(0, 120),
+            failStreak: (Number(prev?.failStreak) || 0) + 1,
+          },
+        });
       } catch { /* 记不上不影响这次失败本身 */ }
       return { attachment: null, fallback: "这张暂时没发出来，先聊着。" };
     }
@@ -4255,8 +4331,17 @@ export function apply(ctx) {
    */
   async function commissionPhoto(agentId, request, { caption = "", scene = null, meta = null, sticker = null } = {}) {
     if (!request) return { attachment: null, fallback: "" };
+    // 通道刚撞过墙：别再登记一单注定拍不出来的图（2026-12-07）。
+    // 以前只查额度，于是话先答应了，图却没出来，兜底又只能拿一张不相干的旧图顶上。
+    if (imageChannelCoolingDown(agentId)) {
+      diagnostics({ event: "photo.commission.refused", agentId, reason: "channel-down" });
+      return { attachment: null, fallback: "这会儿拍不成，等能拍了再给你看。", imageUnavailable: true };
+    }
     // 额度不够就别登记：登记了却拍不成，她那边只会等一张不来的图。
-    if (!imageQuota?.available(agentId)) return { attachment: null, fallback: "这会儿先不拍，陪你聊会儿。" };
+    if (!imageQuota?.available(agentId)) {
+      diagnostics({ event: "photo.commission.refused", agentId, reason: "quota" });
+      return { attachment: null, fallback: "这会儿先不拍，陪你聊会儿。", imageUnavailable: true };
+    }
     const rows = store.getPhotoCommissions(agentId);
     const open = rows.filter((row) => row.status === "pending");
     if (open.length >= COMMISSION_CAP) {
@@ -4474,6 +4559,12 @@ export function apply(ctx) {
       settle("sent", { attachmentId: prepared.attachment.id });
       // 顶上来的那张真发出去了：从备稿池里移走，不能再被下一轮当存货算一遍。
       if (borrowed) {
+        // 私藏稿的标记得一起解除（2026-12-07）：读取接口把 pendingDraft 当「还没发出去的稿」，
+        // 直接回 404，聊天里那张图就变成了灰框「这张图已经清掉了」，还把描述里的原文漏在屏上。
+        const draftMeta = ownAttachmentMeta(agentId, borrowed.attachment.id);
+        if (draftMeta?.pendingDraft) {
+          writeJsonAtomic(path.join(attachmentsDir, `${draftMeta.id}.json`), { ...draftMeta, pendingDraft: false });
+        }
         store.savePendingShares(agentId, store.getPendingShares(agentId)
           .filter((entry) => String(entry.attachmentId) !== String(borrowed.attachment.id)));
         diagnostics({ event: "photo.commission.stock.sent", agentId, id, attachmentId: borrowed.attachment.id });
@@ -10889,9 +10980,17 @@ export function apply(ctx) {
       })
       : [];
     diagnostics({ event: "chat.image.window", agentId, open: photoWindowOpen, candidates: photoCandidates.length });
+    // 开口之前先算这一轮到底给不给得出图（2026-12-07）。
+    // 限额、通道、额度没一样齐的时候，不再告诉它「生图能力已接通」，
+    // 免得它张口就是「要得 我拍」，后台一张也画不出来。
+    const imageOutlook = imageDeliveryOutlook(agentId, { text: currentText });
+    if (imageEnabled && !imageOutlook.canDeliver) {
+      diagnostics({ event: "chat.image.outlook.blocked", agentId, reason: imageOutlook.reason });
+    }
     const imagePromptText = chatImagePrompt({
       enabled: imageEnabled, hasReference: hasImageReference, tier: partnerImageTier,
       todayLook: todayLookOf(agentId)?.look ?? "", candidates: photoCandidates, windowOpen: photoWindowOpen,
+      canDeliver: imageOutlook.canDeliver,
     });
     // 旧图候选：这位伙伴手边的旧图与收藏，只给一小把，不把整个图库塞进去。
     const oldImageKeyword = keywordTokens(currentText);
@@ -11587,6 +11686,17 @@ export function apply(ctx) {
         diagnostics({ event: "chat.image.stock.text-fixed", agentId, lines: kept.length });
       }
     }
+    // 最后一道防线（2026-12-07）：她在明确要图，这一轮却真的给不出来（通道刚撞墙、
+    // 额度到底、池里也没有对得上的一张），而正文还是把话说成了「要得 我拍」。
+    // 提示词那一侧已经先告知了，这一步只防模型没听。摘掉承诺句，摘空了就说一句实话。
+    if (askedNow && !stockPhotoUsed && !oldImagePrepared.ok && !photoRequest
+      && !imageDeliveryOutlook(agentId, { text: stockAskText }).canDeliver) {
+      const kept = stripImagePromises(cleanedText);
+      if (kept !== cleanedText) {
+        cleanedText = kept || "这会儿拍不成，等能拍了再给你看。";
+        diagnostics({ event: "chat.image.promise.withheld", agentId, kept: Boolean(kept) });
+      }
+    }
     const preparedImage = stickerRequest
         ? await commissionPhoto(agentId, { prompt: stickerDraftPrompt(stickerDesign || (errandDueNow ? owedErrand.design : "")), self: true }, {
           caption: cleanedText,
@@ -11602,7 +11712,13 @@ export function apply(ctx) {
             signal, stillCurrent: () => (!isCurrent || isCurrent()) && targetStillLive() && !superseded()?.superseded,
           });
     if (preparedImage.stale) return { ok: false, reason: "stale", generationMs: Date.now() - startedAt };
-    if (preparedImage.fallback) cleanedText = preparedImage.fallback;
+    if (preparedImage.imageUnavailable) {
+      // 这一轮真的拍不出来（通道刚撞墙、额度满了）：正文里答应给图的那几句摘掉，
+      // 摘空了才换成一句实话（2026-12-07）。宁可少一句，也不把话许出去又没图。
+      const kept = stripImagePromises(cleanedText);
+      cleanedText = kept || String(preparedImage.fallback ?? "");
+      diagnostics({ event: "chat.image.unavailable.spoken", agentId, kept: Boolean(kept) });
+    } else if (preparedImage.fallback) cleanedText = preparedImage.fallback;
     const replyText = marker.keyword && !preparedImage.fallback
       ? [cleanedText, `[表情:${marker.keyword}]`].filter(Boolean).join("\n")
       : cleanedText;

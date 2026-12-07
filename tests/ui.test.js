@@ -9,8 +9,20 @@ const navigation = fs.readFileSync(new URL("../ui/navigation.html", import.meta.
 const settings = fs.readFileSync(new URL("../ui/settings.html", import.meta.url), "utf8");
 const app = fs.readFileSync(new URL("../index.js", import.meta.url), "utf8");
 
-test("它答应了要做一张就真的去做（不写标记也替它拍）", () => {
-  // 2026-12-02 实机：它回「我这就去弄一张来 你等着」，一个标记没写，额度也充足，
+test("这一轮真出不了图：不许先答应再看（2026-12-07）", () => {
+  // 实机 09:22：她一句「你拍张照嘛」，这边答「要得 我拍」，后台生图撞上限额，
+  // 兜底又抽了一张《惊蛰无声》影评改画的城市画面，配文却写着「雾里拍出来白糊糊一片」。
+  assert.match(app, /const imageOutlook = imageDeliveryOutlook\(agentId, \{ text: currentText \}\);/);
+  assert.match(app, /canDeliver: imageOutlook\.canDeliver/);
+  assert.match(app, /if \(imageChannelCoolingDown\(agentId\)\) \{[\s\S]{0,160}photo\.commission\.refused/);
+  assert.match(app, /if \(preparedImage\.imageUnavailable\) \{[\s\S]{0,220}stripImagePromises\(cleanedText\)/);
+  assert.match(app, /draftMeta\?\.pendingDraft[\s\S]{0,160}pendingDraft: false/);
+  // 兜底选图必须有题材门槛：一张都对不上就不顶。
+  assert.match(app, /\.filter\(\(item\) => item\.score > 0\)/);
+  assert.match(app, /photo\.commission\.stock\.none/);
+});
+
+test("它答应了要做一张就真的去做（不写标记也替它拍）", () => {  // 2026-12-02 实机：它回「我这就去弄一张来 你等着」，一个标记没写，额度也充足，
   // 那句话就悬在那儿。现在普通回复里认到承诺就补一次真正生成。
   const at = app.indexOf("chat.image.promise.captured");
   assert.ok(at > 0, "接线要在普通回复里");

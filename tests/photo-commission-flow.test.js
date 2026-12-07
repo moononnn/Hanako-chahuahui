@@ -285,3 +285,59 @@ test("发图窗口：这一轮话题没东西可拍，就整段不给生图机�
   assert.ok(await waitFor(() => app.mediaCalls.length > 0), "她自己要发，就照发（自主性留着）");
 });
 
+test("池里有货但一张都对不上这一轮：不拿不相干的顶上，就认栽（2026-12-07）", async t => {
+  // 实机 09:22：她要一张窗外的雾，生图撞上限额，兜底按时间取了最新一张，
+  // 结果挂上去的是一张《惊蛰无声》影评改画的城市画面，配文却写着「雾里拍出来白糊糊一片」。
+  const app = await boot(t, { failMedia: true, answer: '要得 我拍\n先说好 雾里拍出来多半白糊糊一片[生图:{"prompt":"清晨的成都大雾，窗台一角，灰白色调","self":false}]' });
+  const stockId = "img_stock_ofilm";
+  const dir = path.join(app.dataDir, "v2", "attachments");
+  fs.mkdirSync(dir, { recursive: true });
+  const at = new Date(Date.now() - 3 * 3600_000).toISOString();
+  fs.writeFileSync(path.join(dir, `${stockId}.bin`), PNG);
+  fs.writeFileSync(path.join(dir, `${stockId}.json`), JSON.stringify({
+    id: stockId, agentId: AGENT, name: "聊天照片", mimeType: "image/png", size: PNG.length,
+    at, hash: "hash_stock_ofilm", lastSeenAt: at, occurrences: 1, pendingDraft: true,
+    description: "【日常照】照着一条有出处的公开消息画的一张日常画面。来源摘要：《惊蛰无声》的城市选择。",
+  }));
+  app.store.savePendingShares(AGENT, [{
+    id: "pending_ofilm", kind: "photo", attachmentId: stockId, title: "《惊蛰无声》为何无声",
+    description: "深圳不是背景板，而是叙事装置", sourceKind: "cited", city: "成都市", createdAt: at,
+  }]);
+
+  await app.request("POST", "/turns", { json: { agentId: AGENT, text: "那感觉很好看哇？！仙境！你拍张照嘛！", watching: true, clientMessageId: "stock_007" } });
+  assert.ok(await waitFor(() => app.diagnostics().some((row) => row.event === "photo.commission.stock.none")), "要说清是没一张对得上");
+  const withPhoto = reopenThread(app.dataDir, AGENT).filter((row) => row.role === "assistant" && row.attachment?.id);
+  assert.equal(withPhoto.length, 0, "一张都对不上就不该挂图");
+  assert.equal(app.store.getPendingShares(AGENT).length, 1, "不相干的那张不该被抽走");
+  await waitFor(() => app.commissions()[0]?.status === "failed");
+  assert.equal(app.commissions()[0]?.status, "failed", "拍不成就是拍不成，不记成送到");
+});
+
+test("顶上来的那张发出去之后，私藏稿标记要解除：图读得出来（2026-12-07）", async t => {
+  // 实机：图上屏了，却显示成「这张图已经清掉了」，还把描述里的原文掠在屏上。
+  // 因为它是私藏稿，读取接口看到 pendingDraft 就当「还没发出去的稿」回了 404。
+  const app = await boot(t, { failMedia: true, answer: '成都雨后的老街，青石板反着光[生图:{"prompt":"成都雨后的老街，青石板反着光","self":false}]' });
+  const stockId = "img_stock_draft";
+  const dir = path.join(app.dataDir, "v2", "attachments");
+  fs.mkdirSync(dir, { recursive: true });
+  const at = new Date(Date.now() - 3 * 3600_000).toISOString();
+  fs.writeFileSync(path.join(dir, `${stockId}.bin`), PNG);
+  fs.writeFileSync(path.join(dir, `${stockId}.json`), JSON.stringify({
+    id: stockId, agentId: AGENT, name: "城市插画", mimeType: "image/png", size: PNG.length,
+    at, hash: "hash_stock_draft", lastSeenAt: at, occurrences: 1, pendingDraft: true,
+    description: "成都雨后的老街，青石板反着光",
+  }));
+  app.store.savePendingShares(AGENT, [{
+    id: "pending_draft", kind: "photo", attachmentId: stockId, title: "街道动态",
+    description: "成都雨后的老街，青石板反着光", sourceKind: "city-illustration", city: "成都市", createdAt: at,
+  }]);
+
+  await app.request("POST", "/turns", { json: { agentId: AGENT, text: "下雨天配这张正好", watching: true, clientMessageId: "stock_008" } });
+  const withPhoto = await waitFor(() => reopenThread(app.dataDir, AGENT).find((row) => row.role === "assistant" && row.attachment?.id));
+  assert.ok(withPhoto, "图得送到 | " + app.diagnostics().map((row) => `${row.event}${row.reason ? ":" + row.reason : ""}`).join(", "));
+  assert.equal(withPhoto.attachment?.id, stockId);
+  assert.equal((await app.request("GET", `/attachment/${AGENT}/${stockId}`)).status, 200, "发出去就是聊天里的图，不该被当没发的稿子拦住");
+  const meta = JSON.parse(fs.readFileSync(path.join(dir, `${stockId}.json`), "utf8"));
+  assert.equal(meta.pendingDraft, false, "草稿标记得一起解除");
+});
+

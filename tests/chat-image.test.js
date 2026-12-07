@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseChatImage, normalizeImageTier, chatImagePrompt, pickPhotoShare, photoSharePrompt, shouldDegradePhotoShare, hasImagePromise, hasStickerPromise, pickSelfSticker } from "../lib/chat-image.js";
+import { parseChatImage, normalizeImageTier, chatImagePrompt, pickPhotoShare, photoSharePrompt, shouldDegradePhotoShare, hasImagePromise, stripImagePromises, hasStickerPromise, pickSelfSticker } from "../lib/chat-image.js";
 import { createImageQuota } from "../lib/image-quota.js";
 function setup(t, global = "more", partner = "less") {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "chahuahui-image-quota-"));
@@ -193,6 +193,25 @@ test("空头承诺要认全：说了要弄一张也算，但不能把表情当�
   assert.equal(hasImagePromise("好主意 我真该有一张自己的"), false, "说自己想要，不是承诺发图");
   assert.equal(hasStickerPromise("我这就去做个表情包"), true);
   assert.equal(hasStickerPromise("我这就去弄一张来 你等着"), false, "没提表情就不算表情");
+});
+
+test("这一轮出不了图：不再告诉它「生图能力已接通」，让它当面就说拍不成（2026-12-07）", () => {
+  // 实机 09:22：她一句「你拍张照嘛」，它先答了「要得 我拍」，后台一张也画不出来，
+  // 兜底又抽了一张完全不相干的旧图。答应在前、本钱在后，就成了说假话。
+  const blocked = chatImagePrompt({ enabled: true, tier: "normal", canDeliver: false });
+  assert.match(blocked, /拍不成/u);
+  assert.doesNotMatch(blocked, /生图能力已接通/u);
+  assert.doesNotMatch(blocked, /\[生图:/u, "没本钱的时候不许再教它写标记");
+  const normal = chatImagePrompt({ enabled: true, tier: "normal", canDeliver: true });
+  assert.match(normal, /生图能力已接通/u);
+  assert.match(normal, /\[生图:/u);
+});
+
+test("承诺句话摘得掉，没承诺的行一个字不动（2026-12-07）", () => {
+  assert.equal(stripImagePromises("雾大得很 楼都泡在里头了"), "雾大得很 楼都泡在里头了");
+  assert.equal(stripImagePromises("雾大得很 楼都泡在里头了\n要得 我拍\n先说好 雾里拍出来白糊糊一片"), "雾大得很 楼都泡在里头了");
+  assert.equal(stripImagePromises("要得 我拍"), "");
+  assert.match(stripImagePromises("我这就去弄一张来 你等着"), /^$|^(?![\s\S]*弄一张)/u);
 });
 
 test("自主做表情：小概率、一天五张、隔两小时，不连着跟", () => {
