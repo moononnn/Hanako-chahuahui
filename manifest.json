@@ -24,6 +24,7 @@
     "app/ui.clipboard-write"
   ],
   "network": {
+    "allowLocalhost": true,
     "allowedHosts": [
       "api.bilibili.com",
       "passport.bilibili.com",      "passport.biligame.com",
