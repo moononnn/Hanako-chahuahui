@@ -588,6 +588,8 @@ import {
   mimeOfImageBytes,
 } from "./lib/host-image.js";
 import { normalizeImageTier, chatImagePrompt, parseChatImage, pickPhotoShare, pickPhotoOpportunity, pickPhotoMoment, pickReasonPhoto, pickSelfSticker, hasImagePromise, stripImagePromises, hasStickerPromise, photoSharePrompt, streetViewPhotoPrompt, shouldDegradePhotoShare, photoShareBlockers, imageSceneExclusions, registerDevImageTier, IMAGE_TIERS, GLOBAL_IMAGE_LIMITS } from "./lib/chat-image.js";
+// 她按住说话的语音条（2026-12-07）：录音落盘 + 宿主转写，伙伴读到的是字。
+import { normalizeUserVoice, transcribeUserVoice } from "./lib/voice-input.js";
 // 今日穿搭（2026-11-26）：一天一套，跨天作废；只负责状态与提示词，不另开生图通道。
 import { readTodayLook, shouldShareOutfit, outfitPhotoPrompt, outfitConsistencyHint, apparelContextText } from "./lib/outfit.js";
 import { createImageQuota } from "./lib/image-quota.js";
@@ -2380,9 +2382,12 @@ export function apply(ctx) {
 
   const voiceDir = path.join(ctx.dataDir, "v2", "voice");
   const voiceGenerations = new Map();
+  /** 语音文件的后缀。她的录音是 webm/ogg，伙伴合成的是 mp3/wav（2026-12-07）。 */
+  const VOICE_FILE_EXT = new Map([["mp3", "mp3"], ["wav", "wav"], ["webm", "webm"], ["ogg", "ogg"], ["m4a", "m4a"], ["mp4", "m4a"]]);
+  const VOICE_CONTENT_TYPE = new Map([["mp3", "audio/mpeg"], ["wav", "audio/wav"], ["webm", "audio/webm"], ["ogg", "audio/ogg"], ["m4a", "audio/mp4"]]);
   function voiceFile(agentId, messageId, format = "wav") {
     if (!isValidPartnerId(agentId) || !/^m_[A-Za-z0-9_-]+$/.test(String(messageId ?? ""))) return null;
-    const ext = format === "mp3" ? "mp3" : "wav";
+    const ext = VOICE_FILE_EXT.get(String(format ?? "").toLowerCase()) ?? "wav";
     return path.join(voiceDir, agentId, `${messageId}.${ext}`);
   }
 
@@ -15234,7 +15239,9 @@ export function apply(ctx) {
         const agentId = String(c.req.param("agentId") ?? "").trim();
         const messageId = String(c.req.param("messageId") ?? "").trim();
         const message = store.getThread(agentId).messages.find((row) => row.id === messageId);
-        const format = message?.voice?.format === "mp3" ? "mp3" : "wav";
+        // 她的录音是 webm/ogg，伙伴合成的是 mp3/wav：按消息上写的格式取文件，不一律当 wav（2026-12-07）。
+        const declared = String(message?.voice?.format ?? "").toLowerCase();
+        const format = VOICE_CONTENT_TYPE.has(declared) ? declared : "wav";
         const file = voiceFile(agentId, messageId, format);
         if (!file || !message?.voice || message.voice.status !== "ready" || !fs.existsSync(file)) {
           return c.json({ ok: false, error: { message: "这条语音还没准备好" } }, 404);
@@ -15244,10 +15251,168 @@ export function apply(ctx) {
           if (durationMs) store.patchMessage(agentId, messageId, { voice: { ...message.voice, durationMs } });
         }
         return c.body(fs.readFileSync(file), 200, {
-          "content-type": format === "mp3" ? "audio/mpeg" : "audio/wav",
+          "content-type": VOICE_CONTENT_TYPE.get(format) ?? "audio/wav",
           "cache-control": "private, max-age=31536000, immutable",
           "accept-ranges": "bytes",
         });
+      });
+
+      // ── 打电话（2026-12-07）──────────────────────────────────────
+      //
+      // 宿主只给一次性转写，所以这一场是「说完才回」：她一段、ta 一段轮着来。
+      // 图的是能聊，不是边说边译；界面那套（在听/在想/在说话/挂断）照 Hana 的样子做。
+      // 通话本身不往聊天里落字，挂断了才把这段存成一份通话记录。
+      const callSessions = new Map();
+      const CALL_IDLE_MS = 15 * 60_000;
+      const CALL_TRANSCRIPT_TURNS = 60;
+
+      function callSessionOf(agentId, callId) {
+        const key = String(callId ?? "");
+        const session = callSessions.get(key) ?? null;
+        if (!session || session.agentId !== agentId) return null;
+        if (Date.now() - session.at > CALL_IDLE_MS) { callSessions.delete(key); return null; }
+        return session;
+      }
+
+      /** 电话里的那一句：只要口语、短、不分条，不描述画面也不发链接。 */
+      async function draftCallReply(agentId, session) {
+        const knowing = store.getKnowing(agentId);
+        const [persona, catalog, agentRef, partnerRows] = await Promise.all([
+          getPersona(agentId), ctx.models.list(), agentDefaultModel(agentId), listPartners().catch(() => []),
+        ]);
+        const partnerName = (partnerRows ?? []).find((row) => row.id === agentId)?.name || agentId;
+        const choice = resolveModelChoice(catalog, {
+          partnerRef: store.getPartnerSettings(agentId).model,
+          globalRef: store.getGlobalSettings().model,
+          agentRef,
+        });
+        const recent = store.getThread(agentId).messages
+          .filter((row) => !row.recalled && row.role && String(row.text ?? "").trim() && ["user", "assistant"].includes(row.role))
+          .slice(-8)
+          .map((row) => ({ role: row.role, content: String(row.text).slice(0, 800) }));
+        const said = session.turns.slice(-12).map((row) => ({ role: row.role === "assistant" ? "assistant" : "user", content: row.text }));
+        const result = await generateReply(ctx, {
+          systemPrompt: [
+            renderPersona(persona, { userName: USER_NAME, nameFallback: true }),
+            relationshipNote(effectiveRelationship(knowing), knowing.relationSeed),
+            `【电话里】你是${partnerName}，正跟${USER_NAME}打电话，她刚说完一句，你用一句话接上。`,
+            "像真的在讲电话：口语、短句，一到两句，最多六十个字；不分条、不写旁白或动作、不描述画面、不发链接、不念表情。",
+            "听不清或不知道该说什么，就照实问一句，别硬接。",
+          ].filter(Boolean).join("\n\n"),
+          messages: [...recent, ...said],
+          catalog,
+          modelRef: choice ? { provider: choice.provider, model: choice.model } : null,
+          diagnostics,
+          maxTokens: 300,
+          retryDelaysMs: [],
+          allowUtilityFallback: false,
+          usageTag: { agentId, kind: "chat" },
+        });
+        return stripTimeHeader(cleanVoice(result.text, "voice")).trim().slice(0, 200);
+      }
+
+      app.post("/call/start", async (c) => {
+        const body = await c.req.json().catch(() => ({}));
+        const agentId = String(body?.agentId ?? "").trim();
+        if (!isValidPartnerId(agentId)) return c.json({ ok: false, error: { message: "伙伴 ID 不合法" } }, 400);
+        const globalSettings = store.getGlobalSettings();
+        const partnerSettings = store.getPartnerSettings(agentId);
+        const voiceId = effectivePartnerVoice(partnerSettings, globalSettings)?.voiceId ?? "";
+        const callId = `call_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+        callSessions.set(callId, { agentId, startedAt: new Date().toISOString(), at: Date.now(), turns: [], voiceId });
+        diagnostics({ event: "call.started", agentId, callId });
+        return c.json({ ok: true, callId, greeting: "接通了，我在听，你说吧" });
+      });
+
+      app.post("/call/turn", async (c) => {
+        const body = await c.req.json().catch(() => ({}));
+        const agentId = String(body?.agentId ?? "").trim();
+        const callId = String(body?.callId ?? "");
+        const session = callSessionOf(agentId, callId);
+        if (!session) return c.json({ ok: false, error: { code: "CALL_ENDED", message: "这一场电话已经结束了" } }, 409);
+        const normalized = normalizeUserVoice(body?.voice);
+        if (!normalized.ok) return c.json({ ok: false, error: { code: "VOICE_REJECTED", message: normalized.message } }, 400);
+        const dir = path.join(ctx.dataDir, "v2", "call");
+        const tempPath = path.join(dir, `${callId.replace(/[^A-Za-z0-9_-]/g, "")}_${Date.now().toString(36)}.${normalized.format}`);
+        let asr;
+        try {
+          fs.mkdirSync(dir, { recursive: true });
+          fs.writeFileSync(tempPath, normalized.bytes);
+          asr = await transcribeUserVoice(ctx, tempPath);
+        } catch (error) {
+          asr = { ok: false, reason: "write-failed", message: "这句没录上", error: describeError(error) };
+        } finally {
+          try { fs.rmSync(tempPath, { force: true }); } catch { /* 临时文件，删不掉不影响这一轮 */ }
+        }
+        if (!asr?.ok) {
+          diagnostics({ event: "call.transcribe.failed", agentId, reason: asr?.reason ?? "unknown" });
+          return c.json({ ok: false, error: { code: "VOICE_UNHEARD", message: asr?.message ?? "这句没听清", reason: asr?.reason ?? "unknown" } }, 422);
+        }
+        session.turns.push({ role: "user", text: asr.text, at: new Date().toISOString(), durationMs: asr.durationMs || normalized.durationMs });
+        session.at = Date.now();
+        let replyText = "";
+        try {
+          replyText = await draftCallReply(agentId, session);
+        } catch (error) {
+          diagnostics({ event: "call.reply.failed", agentId, error: describeError(error) });
+        }
+        if (!replyText) return c.json({ ok: false, error: { code: "CALL_REPLY_EMPTY", message: "这轮没接上话" } }, 503);
+        session.turns.push({ role: "assistant", text: replyText, at: new Date().toISOString() });
+        session.at = Date.now();
+        let audio = null;
+        try {
+          const settings = store.getGlobalSettings();
+          const spoken = await synthesizeVoice(ctx, {
+            text: replyText,
+            voiceId: session.voiceId,
+            modelConfig: settings.voiceModel,
+            delivery: settings.voiceDelivery !== false,
+          });
+          audio = {
+            data: spoken.audio.toString("base64"),
+            format: spoken.format,
+            mimeType: spoken.format === "mp3" ? "audio/mpeg" : "audio/wav",
+            durationMs: spoken.durationMs,
+          };
+        } catch (error) {
+          // 声音没合成出来也要让她看到字：这一轮照旧算接上了，只是没声。
+          diagnostics({ event: "call.voice.failed", agentId, error: describeError(error) });
+        }
+        return c.json({ ok: true, transcript: asr.text, replyText, audio });
+      });
+
+      app.post("/call/end", async (c) => {
+        const body = await c.req.json().catch(() => ({}));
+        const agentId = String(body?.agentId ?? "").trim();
+        const callId = String(body?.callId ?? "");
+        const session = callSessions.get(callId) ?? null;
+        callSessions.delete(callId);
+        if (!session || session.agentId !== agentId) return c.json({ ok: true, saved: false });
+        const started = Date.parse(session.startedAt) || Date.now();
+        const durationMs = Math.max(0, Date.now() - started);
+        if (!session.turns.length) {
+          diagnostics({ event: "call.ended.empty", agentId, callId });
+          return c.json({ ok: true, saved: false });
+        }
+        const minutes = Math.floor(durationMs / 60_000);
+        const seconds = Math.floor((durationMs % 60_000) / 1000);
+        const stored = store.appendMessage(agentId, {
+          role: "assistant",
+          text: `通话 ${minutes ? `${minutes} 分 ` : ""}${seconds} 秒`,
+          kind: "call",
+          call: {
+            startedAt: session.startedAt,
+            endedAt: new Date().toISOString(),
+            durationMs,
+            turns: session.turns.slice(0, CALL_TRANSCRIPT_TURNS),
+          },
+          proactive: true,
+          form: "word",
+          proactiveKind: "call",
+          proactiveExpression: "call",
+        });
+        diagnostics({ event: "call.ended", agentId, callId, turns: session.turns.length, durationMs });
+        return c.json({ ok: true, saved: Boolean(stored), messageId: stored?.id ?? null });
       });
 
       app.post("/turns", async (c) => {
@@ -15258,7 +15423,7 @@ export function apply(ctx) {
           return c.json({ ok: false, error: { message: "invalid-json" } }, 400);
         }
         const agentId = String(body?.agentId ?? "").trim();
-        const text = String(body?.text ?? "").trim();
+        let text = String(body?.text ?? "").trim();
         const stickerId = String(body?.stickerId ?? "").trim();
         const rawQuote = body?.quote && typeof body.quote === "object" ? body.quote : null;
         const quote = rawQuote && String(rawQuote.text ?? "").trim()
@@ -15266,9 +15431,12 @@ export function apply(ctx) {
           : null;
         const clientMessageId = String(body?.clientMessageId ?? "").trim();
         const imageInput = body?.image && typeof body.image === "object" ? body.image : null;
+        // 她的语音条（2026-12-07）：界面那边是能放的一段录音，账本这边是转写出来的那句话。
+        const voiceInput = body?.voice && typeof body.voice === "object" ? body.voice : null;
         // 回复是伙伴自己的慢节奏，不能占住她的发送门；正在处理时的新消息会并入下一轮。
         const isSticker = Boolean(stickerId);
         const isImage = Boolean(imageInput);
+        const isVoice = Boolean(voiceInput);
         if (!isValidPartnerId(agentId)) {
           return c.json({ ok: false, error: { code: "INVALID_PARTNER_ID", message: "伙伴 ID 不合法" } }, 400);
         }
@@ -15282,8 +15450,33 @@ export function apply(ctx) {
         if (text.length > 12000) {
           return c.json({ ok: false, error: { code: "MESSAGE_TOO_LONG", message: "一条消息最多 12000 字" } }, 413);
         }
-        if (!text && !isSticker && !isImage) {
+        if (!text && !isSticker && !isImage && !isVoice) {
           return c.json({ ok: false, error: { message: "消息内容不能为空" } }, 400);
+        }
+        // 先听再落：听不清就不往聊天里拉一条空白话，把原因带回让她重说。
+        let userVoice = null;
+        if (isVoice) {
+          const normalized = normalizeUserVoice(voiceInput);
+          if (!normalized.ok) {
+            return c.json({ ok: false, error: { code: "VOICE_REJECTED", message: normalized.message } }, 400);
+          }
+          // 文件先落在临时编号上：转写要一个宿主的本地路径，而真消息编号得等落盘之后才有。
+          const tempPath = voiceFile(agentId, `m_voice_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`, normalized.format);
+          try {
+            fs.mkdirSync(path.dirname(tempPath), { recursive: true });
+            fs.writeFileSync(tempPath, normalized.bytes);
+          } catch {
+            return c.json({ ok: false, error: { code: "VOICE_WRITE_FAILED", message: "这条语音没存下来" } }, 500);
+          }
+          const asr = await transcribeUserVoice(ctx, tempPath);
+          if (!asr.ok) {
+            try { fs.rmSync(tempPath, { force: true }); } catch { /* 删不掉就留给清理账 */ }
+            diagnostics({ event: "voice.transcribe.failed", agentId, reason: asr.reason, error: asr.error ?? null });
+            return c.json({ ok: false, error: { code: "VOICE_UNHEARD", message: asr.message ?? "这句没听清", reason: asr.reason } }, 422);
+          }
+          diagnostics({ event: "voice.transcribe", agentId, chars: asr.text.length, ms: asr.durationMs || normalized.durationMs });
+          text = asr.text;
+          userVoice = { tempPath, format: normalized.format, durationMs: asr.durationMs || normalized.durationMs, transcript: asr.text };
         }
         let attachment = null;
         let visionNote = "";
@@ -15352,7 +15545,8 @@ export function apply(ctx) {
         }
         const messageText = text || (isSticker ? "[表情]" : "[图片]");
         const userBubbles = [
-          ...(text ? [text] : (attachment && isSticker ? ["[图片]"] : [])),
+          // 语音条不搭文字泡：屏幕上它是那段录音本身，字只在转写里（2026-12-07）。
+          ...(isVoice ? [] : text ? [text] : (attachment && isSticker ? ["[图片]"] : [])),
           ...(isSticker ? [encodeStickerBubble(stickerId)] : []),
         ];
         const threadBeforeMessage = store.getThread(agentId);
@@ -15366,9 +15560,25 @@ export function apply(ctx) {
           ...(clientMessageId ? { clientMessageId } : {}),
           ...(quote ? { quote } : {}),
           ...(isSticker ? { kind: "sticker", bubbles: userBubbles } : {}),
+          ...(isVoice ? { kind: "voice", bubbles: userBubbles, ...(userVoice ? { voice: { status: "ready", format: userVoice.format, durationMs: userVoice.durationMs, transcript: userVoice.transcript } } : {}) } : {}),
           ...(attachment ? { attachment: { id: attachment.id, name: attachment.name, mimeType: attachment.mimeType, size: attachment.size, ...(attachment.nativeVision ? { nativeVision: true } : {}) }, visionNote, ...(visionVia ? { visionVia } : {}) } : {}),
           ...(visionNotice ? { notice: visionNotice } : {}),
         });
+        // 语音文件跟着真消息编号归位：消息上写的格式就是它的扩展名，播放接口按这个找
+        // （2026-12-07）。改不动只影响这一条能不能放，不把刚收下的消息退回去。
+        if (userVoice && stored?.id) {
+          const finalPath = voiceFile(agentId, stored.id, userVoice.format);
+          try {
+            if (!finalPath) throw new Error("语音文件名不对");
+            fs.mkdirSync(path.dirname(finalPath), { recursive: true });
+            fs.renameSync(userVoice.tempPath, finalPath);
+          } catch (error) {
+            diagnostics({ event: "voice.file.move.failed", agentId, messageId: stored.id, error: describeError(error) });
+            try { fs.rmSync(userVoice.tempPath, { force: true }); } catch { /* 同上 */ }
+            // 文件没归位就别让消息上挂着一条放不了的语音，退成一句话。
+            store.patchMessage(agentId, stored.id, { voice: null });
+          }
+        }
         if (isSpeechMessage(stored) && replyComposer.interrupt(agentId, stored.id)) {
           diagnostics({ event: "reply.interrupted", agentId, messageId: stored.id });
         }

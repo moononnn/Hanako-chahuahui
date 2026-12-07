@@ -1688,6 +1688,18 @@ body.slot-embedded .chat.has-bg .composer::before {
 .emoji-btn:disabled { opacity: .45; cursor: default; }
 .emoji-btn.is-busy { color: var(--primary-deep); background: var(--accent-soft); border-color: var(--primary); cursor: wait; }
 .emoji-btn.is-busy svg { animation: image-pick-spin .8s ease-in-out infinite; }
+/* 按住说话（2026-12-07）：录着的时候按钮得一眼看得出在录，不是选中的蓝色。 */
+.emoji-btn.voice-btn.is-recording {
+  color: #fff;
+  background: var(--rose, #d8646a);
+  border-color: var(--rose, #d8646a);
+  box-shadow: 0 0 0 4px rgba(216, 100, 106, .16);
+}
+.emoji-btn.voice-btn.is-recording svg { animation: voice-rec-pulse 1.1s ease-in-out infinite; }
+@keyframes voice-rec-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: .55; }
+}
 /* 表情抽屉开着：跟图片按钮选中时一个亮法，开的那一刻图标摇一下头，摇完停住。 */
 .emoji-btn.is-open { color: var(--primary-deep); background: var(--accent-soft); border-color: var(--primary); }
 .emoji-btn.is-open svg { transform-box: fill-box; transform-origin: center; animation: emoji-open-nudge .55s cubic-bezier(.34, 1.36, .5, 1) 1; }
@@ -3569,4 +3581,127 @@ button.music-src-tag:hover { background: #d7ebe1; color: var(--primary-ink, #2f6
   .music-bar { margin: 0 6px 6px; }
   .music-drawer { left: 6px; right: 6px; }
 }
+
+/* ── 打电话（2026-12-07）──────────────────────────────────── */
+.call-view {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 22px 20px 18px;
+  background: var(--paper, #fbf7ef);
+  color: var(--ink, #3a332b);
+}
+.call-view[hidden] { display: none; }
+.call-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12.5px;
+  color: var(--ink-soft);
+}
+.call-view[data-mode="speaking"] .call-state { color: var(--primary-deep); }
+.call-view[data-mode="thinking"] .call-state { color: var(--ink-soft); }
+.call-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 0 2px;
+}
+.call-avatar {
+  width: 92px;
+  height: 92px;
+  border-radius: 50%;
+  overflow: hidden;
+  background: var(--accent-soft, #eef6f1);
+  box-shadow: 0 12px 26px rgba(120, 96, 64, .16);
+}
+.call-avatar img,
+.call-avatar canvas {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.call-name { font-size: 16px; font-weight: 600; }
+.call-caption {
+  max-width: 88%;
+  text-align: center;
+  font-size: 13.5px;
+  line-height: 1.6;
+  color: var(--ink-soft);
+}
+.call-transcript {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 6px 2px;
+}
+.call-line {
+  max-width: 82%;
+  font-size: 13.5px;
+  line-height: 1.6;
+  padding: 8px 12px;
+  border-radius: 14px;
+  word-break: break-word;
+}
+.call-line-me { align-self: flex-end; background: var(--bubble-user, #d9f0e6); }
+.call-line-ta { align-self: flex-start; background: #fff; border: 1px solid rgba(93, 174, 142, .18); }
+.call-line-system { align-self: center; background: none; color: var(--ink-soft); font-size: 12px; padding: 2px 6px; }
+.call-actions { display: flex; align-items: center; gap: 12px; }
+.call-hold {
+  flex: 1 1 auto;
+  height: 52px;
+  border: none;
+  border-radius: 26px;
+  background: var(--primary, #5dae8e);
+  color: #fff;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background .15s ease, transform .12s ease;
+}
+.call-hold:active { transform: scale(.985); }
+.call-hold.is-recording { background: var(--rose, #d8646a); }
+.call-hold:disabled { opacity: .5; cursor: default; }
+.call-hangup {
+  flex: none;
+  width: 84px;
+  height: 52px;
+  border-radius: 26px;
+  border: 1px solid rgba(216, 100, 106, .42);
+  background: #fff;
+  color: #c4505a;
+  font-size: 14px;
+  cursor: pointer;
+}
+.call-receipt-row { display: flex; justify-content: center; margin: 10px 0; }
+.call-receipt {
+  max-width: 82%;
+  border-radius: 14px;
+  border: 1px solid rgba(93, 174, 142, .2);
+  background: rgba(255, 255, 255, .9);
+  overflow: hidden;
+}
+.call-receipt-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 9px 12px;
+  border: none;
+  background: none;
+  color: var(--ink);
+  font-size: 13px;
+  cursor: pointer;
+}
+.call-receipt-icon { color: var(--primary-deep, #3f7f68); }
+.call-receipt-toggle { margin-left: auto; color: var(--ink-soft); font-size: 12px; }
+.call-receipt-body { display: flex; flex-direction: column; gap: 6px; padding: 4px 12px 12px; }
 

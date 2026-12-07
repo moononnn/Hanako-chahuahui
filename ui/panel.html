@@ -62,6 +62,9 @@
         <span class="title" id="chat-title">挑个人说话</span>
         <span class="chat-state-badge" id="chat-state-badge" hidden></span>
         <span class="spacer"></span>
+        <button class="head-tool" id="btn-call" type="button" title="打电话" aria-label="打语音电话" disabled>
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4.6 3.4h3l1.2 3-1.8 1.4a10 10 0 0 0 5.2 5.2l1.4-1.8 3 1.2v3c0 .8-.7 1.4-1.5 1.3C9.6 16.1 3.9 10.4 3.3 4.9c-.1-.8.5-1.5 1.3-1.5Z"></path></svg>
+        </button>
         <button class="head-tool" id="btn-appearance" type="button" title="聊天背景" aria-label="打开聊天背景" disabled>
           <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 15.5 13.8 5.7a2.1 2.1 0 0 1 3 3L7 18.5H4v-3Z"/><path d="m11.8 7.7 2.5 2.5M5.5 4.5v3M4 6h3M15.5 13.5v3M14 15h3"/></svg>
         </button>
@@ -211,6 +214,23 @@
         </div>
       </div>
       <div class="wait-cup-layer" id="wait-cup-layer" aria-hidden="true"><span class="wait-cup-slot" id="wait-cup-slot"></span></div>
+      <!-- 打电话（2026-12-07）：盖住整个聊天区。录音、转写、回复、播报，一轮一轮来。 -->
+      <div class="call-view" id="call-view" hidden role="dialog" aria-modal="true" aria-label="通话">
+        <div class="call-top">
+          <span class="call-state" id="call-state">正在接通…</span>
+          <span class="call-timer" id="call-timer">00:00</span>
+        </div>
+        <div class="call-stage">
+          <div class="call-avatar" id="call-avatar"></div>
+          <div class="call-name" id="call-name"></div>
+          <div class="call-caption" id="call-caption" hidden></div>
+        </div>
+        <div class="call-transcript" id="call-transcript"></div>
+        <div class="call-actions">
+          <button class="call-hold" id="call-hold" type="button">按住说话</button>
+          <button class="call-hangup" id="call-hangup" type="button">挂断</button>
+        </div>
+      </div>
       <div class="composer">
         <div class="todo-proposal-layer" id="todo-proposals" hidden></div>
         <div class="emoji-drawer" id="emoji-drawer" hidden>
@@ -332,6 +352,10 @@
             <button class="emoji-btn" id="btn-music" type="button" title="一起听歌" aria-label="打开歌单" disabled>
               <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7.6 14.4V5.3l7-1.4v9.1"></path><circle cx="6" cy="14.6" r="1.7"></circle><circle cx="13" cy="13.1" r="1.7"></circle></svg>
             </button>
+            <!-- 按住说话（2026-12-07）：说完以语音条发出去，伙伴收到的是转写文字。 -->
+            <button class="emoji-btn voice-btn" id="btn-voice" type="button" title="按住说话" aria-label="按住说话" disabled>
+              <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="8" y="2.8" width="4" height="9" rx="2"></rect><path d="M5.4 9.8a4.6 4.6 0 0 0 9.2 0M10 14.4v2.8M7.4 17.4h5.2"></path></svg>
+            </button>
           </div>
           <input id="image-file" type="file" accept="image/png,image/jpeg,image/gif,image/webp" hidden>
           <textarea id="input" rows="1" placeholder="说点什么…" title="Enter 发送，Shift+Enter 换行" aria-label="输入消息，最多 12000 字" disabled maxlength="12000"></textarea>
@@ -400,6 +424,17 @@
       input: document.getElementById("input"),
       send: document.getElementById("btn-send"),
       imageButton: document.getElementById("btn-image"),
+      voiceButton: document.getElementById("btn-voice"),
+      callButton: document.getElementById("btn-call"),
+      callView: document.getElementById("call-view"),
+      callState: document.getElementById("call-state"),
+      callTimer: document.getElementById("call-timer"),
+      callAvatar: document.getElementById("call-avatar"),
+      callName: document.getElementById("call-name"),
+      callCaption: document.getElementById("call-caption"),
+      callTranscript: document.getElementById("call-transcript"),
+      callHold: document.getElementById("call-hold"),
+      callHangup: document.getElementById("call-hangup"),
       imageFile: document.getElementById("image-file"),
       pendingImage: document.getElementById("pending-image"),
       pendingImageView: document.getElementById("pending-image-view"),
@@ -6542,8 +6577,57 @@
 
     const TIME_DIVIDER_GAP_MS = 10 * 60 * 1000;
 
+    /**
+     * 通话记录（2026-12-07）。
+     *
+     * 通话本身不往聊天里一句一句落字，挂断了才存这么一条：标题是时长，
+     * 展开是那场电话里说的话。默认收着——她不一定想回头看每一句。
+     */
+    function renderCallReceipt(m) {
+      const row = document.createElement("div");
+      row.className = "call-receipt-row";
+      row.dataset.messageId = m.id;
+      const card = document.createElement("div");
+      card.className = "call-receipt";
+      const head = document.createElement("button");
+      head.type = "button";
+      head.className = "call-receipt-head";
+      const icon = document.createElement("span");
+      icon.className = "call-receipt-icon";
+      icon.textContent = "☎";
+      const label = document.createElement("span");
+      label.className = "call-receipt-text";
+      label.textContent = String(m.text ?? "通话");
+      const toggle = document.createElement("span");
+      toggle.className = "call-receipt-toggle";
+      toggle.textContent = "查看";
+      head.append(icon, label, toggle);
+      const body = document.createElement("div");
+      body.className = "call-receipt-body";
+      body.hidden = true;
+      const turns = Array.isArray(m.call?.turns) ? m.call.turns : [];
+      for (const turn of turns) {
+        if (!turn?.text) continue;
+        const line = document.createElement("div");
+        line.className = `call-line call-line-${turn.role === "assistant" ? "ta" : "me"}`;
+        line.textContent = String(turn.text);
+        body.appendChild(line);
+      }
+      head.addEventListener("click", () => {
+        body.hidden = !body.hidden;
+        toggle.textContent = body.hidden ? "查看" : "收起";
+      });
+      card.append(head, body);
+      row.appendChild(card);
+      el.stream.appendChild(row);
+      seenIds.add(m.id);
+    }
+
     function renderVoiceMessage(m, opts = {}) {
-      const rendered = bubble("assistant", "", null, m.at);
+      // 她自己的语音条也走这一套（2026-12-07）：同一段播放逻辑，只是气泡在她那一侧，
+      // 而且「未播放」那个点、已播上报都只属于伙伴这边。
+      const isUserVoice = opts.role === "user";
+      const rendered = bubble(isUserVoice ? "user" : "assistant", "", null, m.at);
       rendered.row.dataset.voiceId = m.id;
       // 语音这一行要多占点宽度、还允许把「转文字」折到下一行：
       // 嵌进宿主窄卡时她那边一挤，胶囊里的时长会被顶出气泡、按钮压在气泡边上（2026-11-03 实机）。
@@ -6573,7 +6657,7 @@
       unplayed.className = "voice-unplayed-dot";
       unplayed.dataset.tip = "还没播放过";
       unplayed.setAttribute("aria-label", "还没播放过");
-      unplayed.hidden = Boolean(m.voice?.playedAt);
+      unplayed.hidden = isUserVoice || Boolean(m.voice?.playedAt);
       const transcript = document.createElement("button");
       transcript.type = "button";
       transcript.className = "voice-transcript-toggle";
@@ -6683,7 +6767,7 @@
         const stopMark = () => { if (markFrame) { cancelAnimationFrame(markFrame); markFrame = 0; } };
         play.addEventListener("click", async () => {
           unplayed.hidden = true;
-          if (!m.voice?.playedAt) {
+          if (!isUserVoice && !m.voice?.playedAt) {
             void hana.api.fetch(`voice/${encodeURIComponent(current)}/${encodeURIComponent(m.id)}/played`, { method: "POST" }).catch(() => {});
           }
           if (!audio.paused) { audio.pause(); setPlaying(false); paintWave(); return; }
@@ -6744,6 +6828,8 @@
         row.dataset.messageId = m.id;
         renderMusicInviteCard(row, m);
         el.stream.appendChild(row);
+      } else if (m.kind === "call" && m.call) {
+        renderCallReceipt(m);
       } else if (m.kind === "poke" || m.kind === "action") {
         renderAction(m);
       } else if (m.role === "user") {
@@ -6778,6 +6864,13 @@
             const credit = streetViewCreditNode(m) || cityIllustrationCreditNode(m);
             if (credit) lastBubble.appendChild(credit);
           }
+        } else if (m.kind === "voice" || m.voice?.status === "ready") {
+          // 她按住说的那一段（2026-12-07）：屏幕上是能放的语音条，
+          // 账本里已经换成转写出来的一句话。
+          const voiceRendered = renderVoiceMessage(m, { ...opts, role: "user" });
+          row = voiceRendered.row;
+          col = voiceRendered.col;
+          voiceStates.set(m.id, voiceStateKey(m));
         } else {
           const regular = bubble("user", isBareImageMarker(m.text) ? "" : m.text, null, m.at);
           if (m.attachment?.id) {
@@ -8312,6 +8405,8 @@
         : "这位伙伴的模型看不了图，识图也没配好";
       el.emojiButton.disabled = false;
       el.musicButton.disabled = false;
+      if (el.voiceButton) el.voiceButton.disabled = false;
+      if (el.callButton) el.callButton.disabled = false;
       el.appearanceButton.disabled = false;
       closeAppearance();
       clearPendingImage();
@@ -8690,6 +8785,7 @@
       busy = true;
       el.send.disabled = true;
       el.imageButton.disabled = true;
+      if (el.voiceButton) el.voiceButton.disabled = true;
       el.send.classList.add("is-sent");
       el.send.setAttribute("aria-label", "消息已送达");
       el.input.value = "";
@@ -8805,11 +8901,331 @@
         el.send.setAttribute("aria-label", "发送");
         const partner = partners.find((item) => item.id === current);
         el.imageButton.disabled = !current || !(partner?.imageCapability?.allowed);
+        if (el.voiceButton) el.voiceButton.disabled = !current;
         el.input.focus();
       }
     }
 
     el.send.addEventListener("click", send);
+
+    // ── 按住说话（2026-12-07）───────────────────────────────────────
+    //
+    // 只做「录完再发」：松手就上传，服务端转成字再落进聊天。
+    // 界面这边是条能放的语音，伙伴那边读到的是一句话，跟打电话一个道理。
+    // 不做边说边发，那要宿主开流式识别，现在没有。
+    const VOICE_MIN_MS = 500;
+    const VOICE_MAX_MS = 120000;
+    let voiceRecorder = null;
+    let voiceChunks = [];
+    let voiceStream = null;
+    let voiceStartedAt = 0;
+    let voiceCanceled = false;
+    let voiceSending = false;
+    let voiceLimitTimer = null;
+
+    function voiceMime() {
+      if (typeof MediaRecorder === "undefined") return "";
+      for (const mime of ["audio/webm;codecs=opus", "audio/webm", "audio/ogg;codecs=opus", "audio/mp4"]) {
+        try { if (MediaRecorder.isTypeSupported(mime)) return mime; } catch { /* 认不出就当不支持 */ }
+      }
+      return "";
+    }
+
+    function releaseVoiceStream() {
+      if (voiceLimitTimer) { clearTimeout(voiceLimitTimer); voiceLimitTimer = null; }
+      if (!voiceStream) return;
+      for (const track of voiceStream.getTracks()) { try { track.stop(); } catch { /* 已经停了 */ } }
+      voiceStream = null;
+    }
+
+    function blobToBase64(blob) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result ?? "").replace(/^data:[^,]+,/, ""));
+        reader.onerror = () => reject(reader.error ?? new Error("这段录音读不出来"));
+        reader.readAsDataURL(blob);
+      });
+    }
+
+    async function startVoice() {
+      if (voiceSending || voiceRecorder || !current) return;
+      const mime = voiceMime();
+      if (!mime) { setStatus("这台设备录不了音"); return; }
+      voiceCanceled = false;
+      try {
+        voiceStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+      } catch {
+        setStatus("没拿到麦克风权限，先在系统里允许一次");
+        return;
+      }
+      try {
+        voiceRecorder = new MediaRecorder(voiceStream, { mimeType: mime });
+      } catch {
+        releaseVoiceStream();
+        setStatus("这台设备录不了音");
+        return;
+      }
+      voiceChunks = [];
+      voiceStartedAt = Date.now();
+      voiceRecorder.addEventListener("dataavailable", (event) => { if (event.data?.size) voiceChunks.push(event.data); });
+      voiceRecorder.addEventListener("stop", () => { void finishVoice(); });
+      voiceRecorder.start();
+      el.voiceButton.classList.add("is-recording");
+      el.voiceButton.title = "松开发送";
+      setStatus("松开发送");
+      // 说太长了就替她收住：两分钟封顶，跟后端那份上限对齐。
+      voiceLimitTimer = setTimeout(() => { stopVoice(); }, VOICE_MAX_MS);
+    }
+
+    function stopVoice({ cancel = false } = {}) {
+      if (cancel) voiceCanceled = true;
+      if (voiceLimitTimer) { clearTimeout(voiceLimitTimer); voiceLimitTimer = null; }
+      const recorder = voiceRecorder;
+      if (!recorder || recorder.state === "inactive") return;
+      try { recorder.stop(); } catch { /* 已经停了 */ }
+    }
+
+    async function finishVoice() {
+      const recorder = voiceRecorder;
+      voiceRecorder = null;
+      const elapsed = Date.now() - voiceStartedAt;
+      const mime = recorder?.mimeType || voiceChunks[0]?.type || "audio/webm";
+      const blob = new Blob(voiceChunks, { type: mime });
+      voiceChunks = [];
+      releaseVoiceStream();
+      el.voiceButton.classList.remove("is-recording");
+      el.voiceButton.title = "按住说话";
+      if (voiceCanceled || elapsed < VOICE_MIN_MS || !blob.size) {
+        setStatus("");
+        return;
+      }
+      const agentId = current;
+      if (!agentId) { setStatus(""); return; }
+      voiceSending = true;
+      el.voiceButton.disabled = true;
+      setStatus("正在听…");
+      try {
+        const data = await blobToBase64(blob);
+        await api("POST", "turns", {
+          agentId,
+          clientMessageId: `voice_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`,
+          voice: { data, mimeType: mime, durationMs: Math.min(elapsed, VOICE_MAX_MS) },
+          watching: document.visibilityState === "visible",
+        }, { timeoutMs: 180000 });
+        setStatus("");
+        if (current === agentId) await appendNew(agentId);
+      } catch (error) {
+        setStatus(String(error?.message || "这条语音没送出去"));
+      } finally {
+        voiceSending = false;
+        if (el.voiceButton) el.voiceButton.disabled = !current;
+      }
+    }
+
+    el.voiceButton?.addEventListener("pointerdown", (event) => {
+      if (el.voiceButton.disabled) return;
+      event.preventDefault();
+      try { el.voiceButton.setPointerCapture(event.pointerId); } catch { /* 老浏览器 */ }
+      void startVoice();
+    });
+    el.voiceButton?.addEventListener("pointerup", (event) => {
+      event.preventDefault();
+      stopVoice();
+    });
+    el.voiceButton?.addEventListener("pointercancel", () => stopVoice({ cancel: true }));
+    el.voiceButton?.addEventListener("contextmenu", (event) => event.preventDefault());
+
+    // ── 打电话（2026-12-07）─────────────────────────────────────────
+    //
+    // 一场电话就是同一套录音和转写，只多一个循环：她说一句 → 听清 → ta 接一句
+    // → 播出来 → 回到「在听」。挂断了把这段存成一条通话记录。
+    let call = null;
+    let callRecorder = null;
+    let callChunks = [];
+    let callStream = null;
+    let callStartedAt = 0;
+    let callSending = false;
+    let callPlayer = null;
+
+    function setCallState(text, mode = "") {
+      if (el.callState) el.callState.textContent = text;
+      if (el.callView) el.callView.dataset.mode = mode;
+    }
+
+    function callClock(ms) {
+      const total = Math.max(0, Math.floor(ms / 1000));
+      return `${String(Math.floor(total / 60)).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
+    }
+
+    function callNote(role, text) {
+      if (!el.callTranscript || !text) return;
+      const row = document.createElement("div");
+      row.className = `call-line call-line-${role}`;
+      row.textContent = text;
+      el.callTranscript.appendChild(row);
+      el.callTranscript.scrollTop = el.callTranscript.scrollHeight;
+    }
+
+    function releaseCallStream() {
+      if (!callStream) return;
+      for (const track of callStream.getTracks()) { try { track.stop(); } catch { /* 已经停了 */ } }
+      callStream = null;
+    }
+
+    function stopCallPlayer() {
+      if (!callPlayer) return;
+      try { callPlayer.pause(); } catch { /* 已经停了 */ }
+      callPlayer = null;
+    }
+
+    function playCallAudio(audio) {
+      return new Promise((resolve) => {
+        if (!audio?.data) { resolve(); return; }
+        let player;
+        try {
+          player = new Audio(`data:${audio.mimeType || "audio/wav"};base64,${audio.data}`);
+        } catch { resolve(); return; }
+        callPlayer = player;
+        let done = false;
+        const finish = () => { if (done) return; done = true; if (callPlayer === player) callPlayer = null; resolve(); };
+        player.addEventListener("ended", finish);
+        player.addEventListener("error", finish);
+        void player.play().catch(finish);
+      });
+    }
+
+    async function closeCall({ hangup = false } = {}) {
+      const session = call;
+      call = null;
+      if (!session) return;
+      if (session.timer) clearInterval(session.timer);
+      stopCallPlayer();
+      releaseCallStream();
+      if (callRecorder && callRecorder.state !== "inactive") { try { callRecorder.stop(); } catch { /* 已经停了 */ } }
+      callRecorder = null;
+      callChunks = [];
+      if (el.callView) { el.callView.hidden = true; el.callView.classList.remove("is-open"); }
+      if (!hangup || !session.callId) return;
+      try {
+        const ended = await api("POST", "call/end", { agentId: session.agentId, callId: session.callId }, { timeoutMs: 15000 });
+        if (ended.saved && current === session.agentId) await appendNew(session.agentId);
+        setStatus(ended.saved ? "通话结束" : "通话结束，这轮没等到人接");
+      } catch {
+        setStatus("通话已挂断");
+      }
+    }
+
+    async function openCall() {
+      if (!current || call) return;
+      const agentId = current;
+      const partner = partners.find((row) => row.id === agentId);
+      if (el.callName) el.callName.textContent = partner?.name || agentId;
+      if (el.callAvatar) void paintAvatar(el.callAvatar, agentId, partner?.name || agentId);
+      if (el.callTranscript) el.callTranscript.innerHTML = "";
+      if (el.callCaption) { el.callCaption.hidden = true; el.callCaption.textContent = ""; }
+      if (el.callTimer) el.callTimer.textContent = "00:00";
+      setCallState("正在接通…");
+      if (el.callView) { el.callView.hidden = false; el.callView.classList.add("is-open"); }
+      call = { agentId, callId: "", startedAt: Date.now(), timer: null };
+      try {
+        const started = await api("POST", "call/start", { agentId }, { timeoutMs: 15000 });
+        if (!call) return;
+        call.callId = started.callId;
+        call.startedAt = Date.now();
+        callNote("system", started.greeting || "接通了");
+        setCallState("在听你说话");
+        call.timer = setInterval(() => {
+          if (!call) return;
+          if (el.callTimer) el.callTimer.textContent = callClock(Date.now() - call.startedAt);
+        }, 1000);
+      } catch (error) {
+        const message = String(error?.message || "这会儿打不通");
+        void closeCall();
+        setStatus(message);
+      }
+    }
+
+    async function startCallVoice() {
+      if (!call || callSending || callRecorder) return;
+      const mime = voiceMime();
+      if (!mime) { setStatus("这台设备录不了音"); return; }
+      try {
+        callStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+      } catch {
+        setStatus("没拿到麦克风权限，先在系统里允许一次");
+        return;
+      }
+      try {
+        callRecorder = new MediaRecorder(callStream, { mimeType: mime });
+      } catch {
+        releaseCallStream();
+        setStatus("这台设备录不了音");
+        return;
+      }
+      callChunks = [];
+      callStartedAt = Date.now();
+      callRecorder.addEventListener("dataavailable", (event) => { if (event.data?.size) callChunks.push(event.data); });
+      callRecorder.addEventListener("stop", () => { void finishCallVoice(); });
+      callRecorder.start();
+      el.callHold.classList.add("is-recording");
+      el.callHold.textContent = "松开发送";
+    }
+
+    function stopCallVoice() {
+      if (callRecorder && callRecorder.state !== "inactive") { try { callRecorder.stop(); } catch { /* 已经停了 */ } }
+    }
+
+    async function finishCallVoice() {
+      const session = call;
+      const recorder = callRecorder;
+      callRecorder = null;
+      const elapsed = Date.now() - callStartedAt;
+      const mime = recorder?.mimeType || callChunks[0]?.type || "audio/webm";
+      const blob = new Blob(callChunks, { type: mime });
+      callChunks = [];
+      releaseCallStream();
+      if (el.callHold) { el.callHold.classList.remove("is-recording"); el.callHold.textContent = "按住说话"; }
+      if (!session || elapsed < 500 || !blob.size) return;
+      callSending = true;
+      if (el.callHold) el.callHold.disabled = true;
+      setCallState("在想…", "thinking");
+      try {
+        const data = await blobToBase64(blob);
+        const turn = await api("POST", "call/turn", {
+          agentId: session.agentId,
+          callId: session.callId,
+          voice: { data, mimeType: mime, durationMs: Math.min(elapsed, 120000) },
+        }, { timeoutMs: 180000 });
+        callNote("me", turn.transcript);
+        callNote("ta", turn.replyText);
+        if (el.callCaption) { el.callCaption.hidden = false; el.callCaption.textContent = turn.replyText; }
+        if (turn.audio) {
+          setCallState("正在说话", "speaking");
+          await playCallAudio(turn.audio);
+        }
+        if (call) setCallState("在听你说话");
+      } catch (error) {
+        const message = String(error?.message || "这句没送出去");
+        setStatus(message);
+        if (/听不清|没听|过了/.test(message)) callNote("system", message);
+        if (call) setCallState("在听你说话");
+      } finally {
+        callSending = false;
+        if (el.callHold) el.callHold.disabled = false;
+      }
+    }
+
+    el.callButton?.addEventListener("click", () => { void openCall(); });
+    el.callHangup?.addEventListener("click", () => { void closeCall({ hangup: true }); });
+    el.callHold?.addEventListener("pointerdown", (event) => {
+      if (el.callHold.disabled) return;
+      event.preventDefault();
+      try { el.callHold.setPointerCapture(event.pointerId); } catch { /* 老浏览器 */ }
+      void startCallVoice();
+    });
+    el.callHold?.addEventListener("pointerup", (event) => { event.preventDefault(); stopCallVoice(); });
+    el.callHold?.addEventListener("pointercancel", () => { stopCallVoice(); });
+    el.callHold?.addEventListener("contextmenu", (event) => event.preventDefault());
     el.pendingQuoteClear.addEventListener("click", () => {
       clearPendingQuote();
       setStatus("已取消引用");
