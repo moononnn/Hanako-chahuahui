@@ -495,7 +495,6 @@ import { moodBrief, parseMoodMarker } from "./lib/mood-daily.js";
 import { readMoodLog } from "./lib/mood-log.js";
 import { buildMoodProbe } from "./lib/mood-probe.js";
 import { DOZE_SLOWDOWN, mergeDueAt, planReply } from "./lib/reply.js";
-import { advancePhone } from "./lib/phone.js";
 import { recallEligibility, shouldCancelScheduledReply } from "./lib/recall.js";
 import {
   DEFAULT_QUIET,
@@ -1299,12 +1298,10 @@ export function apply(ctx) {
    *
    * 她醒着表达过的先用她的；睡着时例外（2026-11-30）：睡着是事实，不是 ta 此刻能挑的表达，
    * ta 自己戴的「在线」在她那边会读成「人就在手机旁，怎么不回」，所以一律先摊睡眠，醒来再还回去。
-   * 没表达过才按睡眠/在不在忙/未读/手机在不在手做只读兜底，
-   * 一个字都没说过的伙伴给 null（不拿默认值冒充 ta 的状态）。
-   * 全程只读：advancePhone 只把「手机在不在手」按时间推到此刻，不落盘。
-   * rnd 只用于「忘了存手机状态/相位已过期」那种需要重掷的兜底；探测指纹会传确定的。
+   * 没表达过才按睡眠/在忙/等回音/未读/刚聊完做只读兜底（2026-12-08 摋掉「手机在不在手」：
+   * 那套随机翻得太快，状态位跟着抽风）。什么都沾不上就给 null，界面空着。
    */
-  function partnerBadgeFor(agentId, { thread = null, settings = null, rnd = Math.random } = {}) {
+  function partnerBadgeFor(agentId, { thread = null, settings = null } = {}) {
     const view = thread ?? store.getThread(agentId);
     const partnerSettings = settings ?? store.getPartnerSettings(agentId);
     const lastMessage = view.messages[view.messages.length - 1] ?? null;
@@ -1323,7 +1320,6 @@ export function apply(ctx) {
         busy: Boolean(view.pendingReply),
         unread,
         lastMessage,
-        holdingPhone: advancePhone(partnerSettings.phone, Date.now(), rnd).holding,
         hasHistory,
       });
     return { badge, unread, lastMessage, hasHistory };
@@ -18963,9 +18959,8 @@ export function apply(ctx) {
           showAvatars: Boolean(globalSettings.messageAvatars),
           taSkin: skinBook ? `${skinBook.dayKey ?? ""}:${skinBook.skin ?? ""}` : null,
           background: partnerSettings.background ?? null,
-          // 名字旁边那枚徽章也是一屏：她换了自定义、作息把 ta 带进睡眠、手机拿起放下，
-          // 手机都该知道。用确定的 rnd：只为了不让「忘了存手机状态」那种兜底每三秒重掷一次。
-          badge: mobileBadge(partnerBadgeFor(agentId, { thread, settings: partnerSettings, rnd: () => 0.5 }).badge),
+          // 名字旁边那枚徽章也是一屏：她换了自定义、作息把 ta 带进睡眠，手机都该知道。
+          badge: mobileBadge(partnerBadgeFor(agentId, { thread, settings: partnerSettings }).badge),
         },
       };
     };

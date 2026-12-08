@@ -116,20 +116,20 @@ test("内测入口必须包在 DEV_TOOLS 开关里（本地验收要用、发布
     }
     assert.match(src, new RegExp(`if \\(DEV_TOOLS\\) app\\.(?:get|post)\\("${escaped}"`), `${route} 没包进 DEV_TOOLS`);
   }
-  // 三个内测工具也不能裸着
+  // 四个内测工具也不能裸着
   const toolRe = /if \(DEV_TOOLS\) ctx\.tools\.register\(\{[\s\S]{0,300}?name: "([^"]+)"/g;
   const guarded = new Set();
   let found;
   while ((found = toolRe.exec(src))) guarded.add(found[1]);
   if (stripped) {
-    for (const name of ["chahuahui_ping", "chahuahui_remind_now", "chahuahui_taste_probe", "chahuahui_tool_probe"]) {
+    for (const name of ["chahuahui_ping", "chahuahui_remind_now", "chahuahui_taste_probe", "chahuahui_tool_probe", "chahuahui_mood_probe"]) {
       assert.doesNotMatch(src, new RegExp(`name: "${name}"`), `发布副本里不该还留着内测工具 ${name}`);
     }
     return;
   }
   assert.deepEqual(
     [...guarded].sort(),
-    ["chahuahui_ping", "chahuahui_remind_now", "chahuahui_taste_probe", "chahuahui_tool_probe"],
+    ["chahuahui_mood_probe", "chahuahui_ping", "chahuahui_remind_now", "chahuahui_taste_probe", "chahuahui_tool_probe"],
     "内测工具要刚好这几个，且都包在 DEV_TOOLS 里",
   );
 });

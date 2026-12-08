@@ -30,19 +30,37 @@ test("伙伴回复里的徽章标记可被剥掉，正文不带控制语法", ()
   assert.equal(custom.before, "我今晚想安静一点");
 });
 
+test("全角括号与全角冒号也认：中文模型常写成【徽章：在线】", () => {
+  for (const raw of ["【徽章：在线】", "【徽章:在线】", "[徽章：在线]", "[ 徽章 ： 在线 ]"]) {
+    const parsed = parseBadgeMarker(raw);
+    assert.equal(parsed.found, true, raw);
+    assert.equal(badgeText(parsed.badge), "在线", raw);
+    assert.equal(parsed.before, "", raw);
+  }
+  const inline = parseBadgeMarker("我回来了【徽章：自定义|夜行猫|晚上才有精神】");
+  assert.equal(inline.before, "我回来了");
+  assert.equal(inline.badge.title, "夜行猫");
+  assert.equal(parseBadgeMarker("算了【徽章：摘掉】").clear, true);
+});
+
 test("没有伙伴自主表达时，徽章由真实运行状态提供只读兜底", () => {
   assert.equal(fallbackBadge({ sleeping: true }).id, "sleeping");
   assert.equal(fallbackBadge({ awaiting: true }).id, "awaiting");
   assert.equal(fallbackBadge({ busy: true }).id, "busy");
   assert.equal(fallbackBadge({ unread: 1 }).id, "new");
   assert.equal(fallbackBadge({ lastMessage: { role: "assistant", at: new Date(Date.now() - 30 * 60_000).toISOString() } }).id, "recent");
-  assert.equal(fallbackBadge({ holdingPhone: false }).id, "away");
-  assert.equal(fallbackBadge({ holdingPhone: true, lastMessage: { role: "assistant", at: new Date(Date.now() - 3 * 60 * 60_000).toISOString() } }).id, "idle");
+});
+
+test("没有真实可说的就不给徽章：手机在不在手不再决定状态（2026-12-08）", () => {
+  // 那套模拟几分钟就能翻一次，用户看不出依据。手机状态仍管「多久看见消息」，只是不再冒充状态。
+  assert.equal(fallbackBadge({}), null);
+  assert.equal(fallbackBadge({ holdingPhone: true }), null);
+  assert.equal(fallbackBadge({ holdingPhone: false }), null);
 });
 
 test("短暂状态优先于长期兜底状态", () => {
   const recent = { role: "assistant", at: new Date(Date.now() - 10 * 60_000).toISOString() };
-  assert.equal(fallbackBadge({ unread: 1, lastMessage: recent, holdingPhone: false }).id, "new");
+  assert.equal(fallbackBadge({ unread: 1, lastMessage: recent }).id, "new");
   assert.equal(fallbackBadge({ busy: true, unread: 1, lastMessage: recent }).id, "busy");
   assert.equal(fallbackBadge({ sleeping: true, busy: true, unread: 1 }).id, "sleeping");
 });
@@ -50,8 +68,8 @@ test("短暂状态优先于长期兜底状态", () => {
 test("一个字都没说过的 ta 不给徽章：没数据就别拿默认值冒充 ta 的状态", () => {
   // 实机：某位伙伴聊天记录为空，界面上照样显示「摸鱼中」，像 ta 已经在过日子了。
   assert.equal(fallbackBadge({ hasHistory: false }), null);
-  // 但只要有一句真实对话，兜底就照常工作。
-  assert.equal(fallbackBadge({ hasHistory: true, holdingPhone: true }).id, "idle");
+  // 有真实对话也一样：没有可确认的状态就空着。
+  assert.equal(fallbackBadge({ hasHistory: true }), null);
 });
 
 test("badgeText 遇到空徽章返回空串，界面上不显示", () => {
@@ -94,9 +112,9 @@ test("心情徽章在库里，能走隐藏标记挂出来", () => {
 test("心情徽章被标出来了，兜底不会自动推一个上去", () => {
   const moodOnes = COMMON_BADGES.filter((row) => row.mood === true).map((row) => row.id);
   assert.deepEqual(moodOnes.sort(), ["blue", "unspoken", "weary"]);
-  // 兜底只认作息和手边有没有手机，不许拿「有点闷」冒充 ta 自己的状态
+  // 兜底只认真实运行状态，不许拿「有点闷」冒充 ta 自己的状态；一样都沾不上就空着
   const fallback = fallbackBadge({ sleeping: false, unread: 0, lastMessage: null, hasHistory: true });
-  assert.equal(moodOnes.includes(fallback.id), false);
+  assert.equal(fallback, null);
 });
 
 test("徽章说明里写明心情不必挂，按性子来", () => {

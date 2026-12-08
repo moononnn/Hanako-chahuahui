@@ -89,7 +89,6 @@ test("伙伴列表路由：未读、忙碌和背景共用已读快照，不再�
   const fallbackBadge = (value) => { assert.equal(value.busy, true); return "busy"; };
   const dozingNow = () => ({ dozing: false });
   const isAwaitingThread = () => false;
-  const advancePhone = () => ({ holding: true });
   const partnerBadgeFor = (agentId, { thread: view = null, settings: partnerSettings = null } = {}) => {
     const v = view ?? storeStub.getThread(agentId);
     const ps = partnerSettings ?? storeStub.getPartnerSettings(agentId);
@@ -105,7 +104,6 @@ test("伙伴列表路由：未读、忙碌和背景共用已读快照，不再�
       busy: Boolean(v.pendingReply),
       unread,
       lastMessage,
-      holdingPhone: advancePhone(ps.phone, Date.now()).holding,
       hasHistory,
     });
     return { badge, unread, lastMessage, hasHistory };
@@ -117,7 +115,7 @@ test("伙伴列表路由：未读、忙碌和背景共用已读快照，不再�
     // 伙伴这会儿在听什么（2026-12-04）：这张用例只数聊天账读了几次，静态值就够。
     partnerPlayingFor: () => null,
     store: storeStub, partnerBadgeFor,
-    dozingNow, advancePhone, normalizeBadge, fallbackBadge, isAwaitingThread,
+    dozingNow, normalizeBadge, fallbackBadge, isAwaitingThread,
     badgeText: () => "忙着", globalVisionConfig: () => ({}),
     // 伙伴各自的生活城市（2026-11-24）：这份用例只要人读与背景，静态值就够。
     effectiveCityFor: () => ({ city: "", code: null, discoveries: false, illustrations: false, streetView: false, cleared: false }),
