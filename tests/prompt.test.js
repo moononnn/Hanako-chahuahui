@@ -461,7 +461,7 @@ test("徽章说明不进静态风格块，改成每轮按当前佩戴结果拼",
   assert.match(worn, /你现在佩戴的是「忙碌中」/);
 
   const fresh = buildSystemPrompt({ partnerName: "小花", userName: "阿舟", badge: null });
-  assert.match(fresh, /还没有自己的状态徽章/);
+  assert.match(fresh, /系统占位的「在线」/, "没挂牌子时那一栏是默认值，不是空的");
 
   // 不传 badge 也不能把整段丢掉，更不能让 undefined 泄进提示词。
   const missing = buildSystemPrompt({ partnerName: "小花", userName: "阿舟" });

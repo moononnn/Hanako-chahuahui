@@ -96,7 +96,7 @@ test("伙伴列表路由：未读、忙碌和背景共用已读快照，不再�
       (item?.role === "user" || item?.role === "assistant")
       && item?.kind !== "action" && item?.kind !== "poke"
     ));
-    const badge = normalizeBadge(ps.badge);
+    const badge = normalizeBadge(ps.badge) ?? "online";
     return { badge, unread, lastMessage, hasHistory };
   };
   vm.runInNewContext(source.slice(source.indexOf('      app.get("/partners"'), source.indexOf('      app.get("/adaptation/:agentId"')), {

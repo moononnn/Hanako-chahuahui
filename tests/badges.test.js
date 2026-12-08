@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { COMMON_BADGES, badgeGuide, badgeText, normalizeBadge, parseBadgeMarker, sameBadge } from "../lib/badges.js";
+import { COMMON_BADGES, DEFAULT_BADGE, badgeGuide, badgeText, normalizeBadge, parseBadgeMarker, sameBadge } from "../lib/badges.js";
 
 test("常见状态徽章只接受白名单，并保留统一形状", () => {
   assert.equal(COMMON_BADGES.some((row) => row.id === "sleeping"), true);
@@ -66,15 +66,17 @@ test("徽章说明要报出当前佩戴结果，ta 才有参照物判断该不�
   assert.match(badgeGuide({ current: { type: "custom", title: "夜行猫" } }), /你现在佩戴的是「夜行猫」/);
 });
 
-test("还没戴过徽章的 ta：说清那一栏是空的，并叫它这一轮就定一个", () => {
+test("还没戴过徽章的 ta：那一栏是默认的「在线」，想换就写标记", () => {
   const fresh = badgeGuide({ current: null });
-  assert.match(fresh, /还没有自己的状态徽章/);
-  assert.match(fresh, /那一栏是空的/, "得说清界面上现在是空的，不是系统推的默认值");
-  assert.match(fresh, /不会再替你推任何状态/, "不能让它以为后台还会兜底");
-  assert.match(fresh, /这一轮的末尾就定一个/, "首次要给出明确动作");
-  assert.match(fresh, /不挂就一直是空的/, "不挂的后果也要说清");
+  assert.match(fresh, /系统占位的「在线」/, "得说清那一栏显示的是什么");
+  assert.match(fresh, /默认值，不是你挑的/, "不能把默认值说成 ta 挑的");
+  assert.match(fresh, /想换成更贴你此刻的/, "要给它换的动作");
   assert.match(fresh, /\[徽章:/, "仍然要教标记写法");
-  assert.doesNotMatch(fresh, /你现在佩戴的是/, "没戴过就不该说有佩戴结果");
+  assert.doesNotMatch(fresh, /这一轮就定一个/, "不能催它每轮都改");
+});
+
+test("没挂牌子时插的是默认的「在线」，不是猜出来的状态（2026-12-08）", () => {
+  assert.equal(badgeText(normalizeBadge(DEFAULT_BADGE)), "在线");
 });
 
 

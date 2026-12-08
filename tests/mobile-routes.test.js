@@ -1357,7 +1357,7 @@ test("徽章：手机名单/一页/本体三处说的是同一枚，形状只留
   assert.equal(JSON.stringify(page.badge).includes("updatedAt"), false);
 });
 
-test("徽章：睡着给睡眠那枚（哪怕 ta 自己戴着「在线」）；一个字没说过的伙伴给 null", async () => {
+test("徽章：睡着给睡眠那枚（哪怕 ta 自己戴着「在线」）；没挂牌子的给默认「在线」", async () => {
   const now = new Date();
   const startMin = (now.getHours() * 60 + now.getMinutes() + 24 * 60 - 10) % (24 * 60);
   const start = `${String(Math.floor(startMin / 60)).padStart(2, "0")}:${String(startMin % 60).padStart(2, "0")}`;
@@ -1378,9 +1378,9 @@ test("徽章：睡着给睡眠那枚（哪怕 ta 自己戴着「在线」）；�
 
   const empty = await boot();
   const emptyPage = await empty.access.dispatch("mobile.thread.get", { agentId: PARTNER, limit: 10 });
-  assert.equal(emptyPage.badge, null, "没有历史就不冒充状态");
+  assert.equal(emptyPage.badge?.id, "online", "没挂牌子就摊默认的在线，不空着");
   const emptyList = await empty.access.dispatch("mobile.partners.list", {});
-  assert.equal(emptyList.find((row) => row.id === PARTNER).badge, null);
+  assert.equal(emptyList.find((row) => row.id === PARTNER).badge?.id, "online");
 });
 
 test("徽章进指纹：换一枚就换指纹，读徽章不写任何状态", async () => {
