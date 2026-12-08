@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { COMMON_BADGES, badgeGuide, badgeText, fallbackBadge, normalizeBadge, parseBadgeMarker, sameBadge } from "../lib/badges.js";
+import { COMMON_BADGES, badgeGuide, badgeText, normalizeBadge, parseBadgeMarker, sameBadge } from "../lib/badges.js";
 
 test("常见状态徽章只接受白名单，并保留统一形状", () => {
   assert.equal(COMMON_BADGES.some((row) => row.id === "sleeping"), true);
@@ -43,33 +43,11 @@ test("全角括号与全角冒号也认：中文模型常写成【徽章：在�
   assert.equal(parseBadgeMarker("算了【徽章：摘掉】").clear, true);
 });
 
-test("没有伙伴自主表达时，徽章由真实运行状态提供只读兜底", () => {
-  assert.equal(fallbackBadge({ sleeping: true }).id, "sleeping");
-  assert.equal(fallbackBadge({ awaiting: true }).id, "awaiting");
-  assert.equal(fallbackBadge({ busy: true }).id, "busy");
-  assert.equal(fallbackBadge({ unread: 1 }).id, "new");
-  assert.equal(fallbackBadge({ lastMessage: { role: "assistant", at: new Date(Date.now() - 30 * 60_000).toISOString() } }).id, "recent");
-});
-
-test("没有真实可说的就不给徽章：手机在不在手不再决定状态（2026-12-08）", () => {
-  // 那套模拟几分钟就能翻一次，用户看不出依据。手机状态仍管「多久看见消息」，只是不再冒充状态。
-  assert.equal(fallbackBadge({}), null);
-  assert.equal(fallbackBadge({ holdingPhone: true }), null);
-  assert.equal(fallbackBadge({ holdingPhone: false }), null);
-});
-
-test("短暂状态优先于长期兜底状态", () => {
-  const recent = { role: "assistant", at: new Date(Date.now() - 10 * 60_000).toISOString() };
-  assert.equal(fallbackBadge({ unread: 1, lastMessage: recent }).id, "new");
-  assert.equal(fallbackBadge({ busy: true, unread: 1, lastMessage: recent }).id, "busy");
-  assert.equal(fallbackBadge({ sleeping: true, busy: true, unread: 1 }).id, "sleeping");
-});
-
-test("一个字都没说过的 ta 不给徽章：没数据就别拿默认值冒充 ta 的状态", () => {
-  // 实机：某位伙伴聊天记录为空，界面上照样显示「摸鱼中」，像 ta 已经在过日子了。
-  assert.equal(fallbackBadge({ hasHistory: false }), null);
-  // 有真实对话也一样：没有可确认的状态就空着。
-  assert.equal(fallbackBadge({ hasHistory: true }), null);
+test("状态位只认伙伴自己的表达：不再有后台兜底猜测（2026-12-08）", async () => {
+  // 「刚聊完」「有新消息」「忙自己的」推出来的是后台状态，不是 ta 的状态。
+  // 兜底整条拿掉：没挂就空着，只剩「睡着」这件硬事实由 partnerBadgeFor 先摊。
+  const mod = await import("../lib/badges.js");
+  assert.equal("fallbackBadge" in mod, false);
 });
 
 test("badgeText 遇到空徽章返回空串，界面上不显示", () => {
@@ -88,11 +66,13 @@ test("徽章说明要报出当前佩戴结果，ta 才有参照物判断该不�
   assert.match(badgeGuide({ current: { type: "custom", title: "夜行猫" } }), /你现在佩戴的是「夜行猫」/);
 });
 
-test("还没戴过徽章的 ta：门槛降到「现在就定一个」，并说清那一栏不是自己挑的", () => {
+test("还没戴过徽章的 ta：说清那一栏是空的，并叫它这一轮就定一个", () => {
   const fresh = badgeGuide({ current: null });
   assert.match(fresh, /还没有自己的状态徽章/);
-  assert.match(fresh, /不是你自己挑的/, "得说清界面上那个是系统推的默认值");
-  assert.match(fresh, /顺手定一个/, "首次要给出明确动作");
+  assert.match(fresh, /那一栏是空的/, "得说清界面上现在是空的，不是系统推的默认值");
+  assert.match(fresh, /不会再替你推任何状态/, "不能让它以为后台还会兜底");
+  assert.match(fresh, /这一轮的末尾就定一个/, "首次要给出明确动作");
+  assert.match(fresh, /不挂就一直是空的/, "不挂的后果也要说清");
   assert.match(fresh, /\[徽章:/, "仍然要教标记写法");
   assert.doesNotMatch(fresh, /你现在佩戴的是/, "没戴过就不该说有佩戴结果");
 });
@@ -109,12 +89,13 @@ test("心情徽章在库里，能走隐藏标记挂出来", () => {
   }
 });
 
-test("心情徽章被标出来了，兜底不会自动推一个上去", () => {
+test("心情徽章被标出来了，不会自动推一个上去", () => {
   const moodOnes = COMMON_BADGES.filter((row) => row.mood === true).map((row) => row.id);
   assert.deepEqual(moodOnes.sort(), ["blue", "unspoken", "weary"]);
-  // 兜底只认真实运行状态，不许拿「有点闷」冒充 ta 自己的状态；一样都沾不上就空着
-  const fallback = fallbackBadge({ sleeping: false, unread: 0, lastMessage: null, hasHistory: true });
-  assert.equal(fallback, null);
+  // 心情牌子只能由 ta 自己写标记挂出来，任何自动推断都不该替 ta 选这个。
+  for (const label of ["有点闷", "不想说话", "有点累"]) {
+    assert.equal(badgeText(parseBadgeMarker(`【徽章：${label}】`).badge), label);
+  }
 });
 
 test("徽章说明里写明心情不必挂，按性子来", () => {

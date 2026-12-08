@@ -413,7 +413,7 @@ import { sharedPlayBook, sharedPlayPrompt, extractSharedPlay, applySharedPlay, f
 import { NATIVE_IMAGE_BODY_ROWS, NATIVE_IMAGE_BYTES_PER_TURN, NATIVE_IMAGE_PER_TURN, MARK_RE, hasNativeImageMark, rewriteNativeImageMarks } from "./lib/native-vision.js";
 import { normalizeRetentionDays, planCleanup, summarizeStorage } from "./lib/image-retention.js";
 import { canAnswerPoke } from "./lib/poke.js";
-import { badgeGuide, badgeText, fallbackBadge, normalizeBadge, parseBadgeMarker, sameBadge } from "./lib/badges.js";
+import { badgeGuide, badgeText, normalizeBadge, parseBadgeMarker, sameBadge } from "./lib/badges.js";
 import {
   classifyVisionFailure,
   globalVisionConfig,
@@ -669,7 +669,6 @@ import {
   nudgeSpec,
   parseNudgeChoice,
   planNudge,
-  isAwaitingThread,
   temperamentOf,
 } from "./lib/awaiting.js";
 import {
@@ -1298,8 +1297,8 @@ export function apply(ctx) {
    *
    * 她醒着表达过的先用她的；睡着时例外（2026-11-30）：睡着是事实，不是 ta 此刻能挑的表达，
    * ta 自己戴的「在线」在她那边会读成「人就在手机旁，怎么不回」，所以一律先摊睡眠，醒来再还回去。
-   * 没表达过才按睡眠/在忙/等回音/未读/刚聊完做只读兜底（2026-12-08 摋掉「手机在不在手」：
-   * 那套随机翻得太快，状态位跟着抽风）。什么都沾不上就给 null，界面空着。
+   * 除此之外只认 ta 自己挂的那块牌子（2026-12-08）：后台推的「刚聊完」「有新消息」「忙自己的」
+   * 用户读不出来源，只当它在抽风；没挂就返回 null，界面空着。
    */
   function partnerBadgeFor(agentId, { thread = null, settings = null } = {}) {
     const view = thread ?? store.getThread(agentId);
@@ -1314,14 +1313,7 @@ export function apply(ctx) {
     const sleeping = Boolean(dozingNow(new Date(), partnerSettings.sleep).dozing);
     const badge = sleeping
       ? normalizeBadge({ type: "common", id: "sleeping" })
-      : normalizeBadge(partnerSettings.badge) ?? fallbackBadge({
-        sleeping: false,
-        awaiting: isAwaitingThread(view.messages, partnerSettings.awaiting),
-        busy: Boolean(view.pendingReply),
-        unread,
-        lastMessage,
-        hasHistory,
-      });
+      : normalizeBadge(partnerSettings.badge);
     return { badge, unread, lastMessage, hasHistory };
   }
 
