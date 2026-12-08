@@ -227,7 +227,7 @@
         </div>
         <div class="call-transcript" id="call-transcript"></div>
         <div class="call-actions">
-          <button class="call-hold" id="call-hold" type="button">按住说话</button>
+          <button class="call-hold" id="call-hold" type="button">点一下说话</button>
           <button class="call-hangup" id="call-hangup" type="button">挂断</button>
         </div>
       </div>
@@ -352,8 +352,8 @@
             <button class="emoji-btn" id="btn-music" type="button" title="一起听歌" aria-label="打开歌单" disabled>
               <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7.6 14.4V5.3l7-1.4v9.1"></path><circle cx="6" cy="14.6" r="1.7"></circle><circle cx="13" cy="13.1" r="1.7"></circle></svg>
             </button>
-            <!-- 按住说话（2026-12-07）：说完以语音条发出去，伙伴收到的是转写文字。 -->
-            <button class="emoji-btn voice-btn" id="btn-voice" type="button" title="按住说话" aria-label="按住说话" disabled>
+            <!-- 点一下录音（2026-12-08）：再点一下结束，以语音条发出去，伙伴收到的是转写文字。 -->
+            <button class="emoji-btn voice-btn" id="btn-voice" type="button" title="点一下录音" aria-label="点一下录音" disabled>
               <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="8" y="2.8" width="4" height="9" rx="2"></rect><path d="M5.4 9.8a4.6 4.6 0 0 0 9.2 0M10 14.4v2.8M7.4 17.4h5.2"></path></svg>
             </button>
           </div>
@@ -8908,11 +8908,13 @@
 
     el.send.addEventListener("click", send);
 
-    // ── 按住说话（2026-12-07）───────────────────────────────────────
+    // ── 点一下录音（2026-12-08，原先是按住说话）─────────────────────
     //
-    // 只做「录完再发」：松手就上传，服务端转成字再落进聊天。
+    // 只做「录完再发」：再点一下结束，服务端转成字再落进聊天。
     // 界面这边是条能放的语音，伙伴那边读到的是一句话，跟打电话一个道理。
     // 不做边说边发，那要宿主开流式识别，现在没有。
+    // 改点击式的原因：鼠标按着、远端遥控都不好按；而且原先 pointerup 会撞上
+    // getUserMedia 的异步空窗——抬手早到就停不下来，抬手晚到就把录音当场掐掉。
     const VOICE_MIN_MS = 500;
     const VOICE_MAX_MS = 120000;
     let voiceRecorder = null;
@@ -8921,6 +8923,8 @@
     let voiceStartedAt = 0;
     let voiceCanceled = false;
     let voiceSending = false;
+    let voiceStarting = false;
+    let voiceAgentId = "";
     let voiceLimitTimer = null;
 
     function voiceMime() {
@@ -8929,6 +8933,28 @@
         try { if (MediaRecorder.isTypeSupported(mime)) return mime; } catch { /* 认不出就当不支持 */ }
       }
       return "";
+    }
+
+    // 麦克风拿不到时，别一句「去系统里允许」把四种原因糊成一种：
+    // 权限被拒、没设备、设备被占用、页面本身不给用，处置办法完全不一样。
+    function micErrorText(error) {
+      const name = String(error?.name || "");
+      const raw = String(error?.message || "");
+      if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) {
+        return "这个页面拿不到麦克风接口";
+      }
+      if (name === "NotAllowedError" || name === "SecurityError") {
+        // 权限那一条不再说死是系统设置，宿主层拒绝也会报这个。
+        return "麦克风权限被拒绝，可能被宿主或系统挡了";
+      }
+      if (name === "NotFoundError" || name === "OverconstrainedError") {
+        return "这台机器上找不到能用的麦克风";
+      }
+      if (name === "NotReadableError" || name === "TrackStartError") {
+        return "麦克风被别的软件占着，先关掉它";
+      }
+      if (name === "AbortError") return "麦克风刚启动就被打断了，再试一次";
+      return raw ? `麦克风打不开：${raw}` : "麦克风打不开";
     }
 
     function releaseVoiceStream() {
@@ -8948,15 +8974,20 @@
     }
 
     async function startVoice() {
-      if (voiceSending || voiceRecorder || !current) return;
+      if (voiceStarting || voiceSending || voiceRecorder || !current) return;
       const mime = voiceMime();
       if (!mime) { setStatus("这台设备录不了音"); return; }
+      voiceStarting = true;
       voiceCanceled = false;
+      voiceAgentId = current;
       try {
         voiceStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
-      } catch {
-        setStatus("没拿到麦克风权限，先在系统里允许一次");
+      } catch (error) {
+        console.warn("[voice] getUserMedia failed", error?.name, error?.message);
+        setStatus(micErrorText(error));
         return;
+      } finally {
+        voiceStarting = false;
       }
       try {
         voiceRecorder = new MediaRecorder(voiceStream, { mimeType: mime });
@@ -8971,8 +9002,8 @@
       voiceRecorder.addEventListener("stop", () => { void finishVoice(); });
       voiceRecorder.start();
       el.voiceButton.classList.add("is-recording");
-      el.voiceButton.title = "松开发送";
-      setStatus("松开发送");
+      el.voiceButton.title = "再点一下结束";
+      setStatus("在录，再点一下结束");
       // 说太长了就替她收住：两分钟封顶，跟后端那份上限对齐。
       voiceLimitTimer = setTimeout(() => { stopVoice(); }, VOICE_MAX_MS);
     }
@@ -8994,12 +9025,12 @@
       voiceChunks = [];
       releaseVoiceStream();
       el.voiceButton.classList.remove("is-recording");
-      el.voiceButton.title = "按住说话";
+      el.voiceButton.title = "点一下录音";
       if (voiceCanceled || elapsed < VOICE_MIN_MS || !blob.size) {
         setStatus("");
         return;
       }
-      const agentId = current;
+      const agentId = voiceAgentId || current;
       if (!agentId) { setStatus(""); return; }
       voiceSending = true;
       el.voiceButton.disabled = true;
@@ -9022,17 +9053,12 @@
       }
     }
 
-    el.voiceButton?.addEventListener("pointerdown", (event) => {
-      if (el.voiceButton.disabled) return;
+    el.voiceButton?.addEventListener("click", (event) => {
       event.preventDefault();
-      try { el.voiceButton.setPointerCapture(event.pointerId); } catch { /* 老浏览器 */ }
+      if (el.voiceButton.disabled) return;
+      if (voiceRecorder) { stopVoice(); return; }
       void startVoice();
     });
-    el.voiceButton?.addEventListener("pointerup", (event) => {
-      event.preventDefault();
-      stopVoice();
-    });
-    el.voiceButton?.addEventListener("pointercancel", () => stopVoice({ cancel: true }));
     el.voiceButton?.addEventListener("contextmenu", (event) => event.preventDefault());
 
     // ── 打电话（2026-12-07）─────────────────────────────────────────
@@ -9045,6 +9071,7 @@
     let callStream = null;
     let callStartedAt = 0;
     let callSending = false;
+    let callStarting = false;
     let callPlayer = null;
 
     function setCallState(text, mode = "") {
@@ -9146,14 +9173,18 @@
     }
 
     async function startCallVoice() {
-      if (!call || callSending || callRecorder) return;
+      if (!call || callStarting || callSending || callRecorder) return;
       const mime = voiceMime();
       if (!mime) { setStatus("这台设备录不了音"); return; }
+      callStarting = true;
       try {
         callStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
-      } catch {
-        setStatus("没拿到麦克风权限，先在系统里允许一次");
+      } catch (error) {
+        console.warn("[call] getUserMedia failed", error?.name, error?.message);
+        setStatus(micErrorText(error));
         return;
+      } finally {
+        callStarting = false;
       }
       try {
         callRecorder = new MediaRecorder(callStream, { mimeType: mime });
@@ -9168,7 +9199,7 @@
       callRecorder.addEventListener("stop", () => { void finishCallVoice(); });
       callRecorder.start();
       el.callHold.classList.add("is-recording");
-      el.callHold.textContent = "松开发送";
+      el.callHold.textContent = "点一下结束";
     }
 
     function stopCallVoice() {
@@ -9184,7 +9215,7 @@
       const blob = new Blob(callChunks, { type: mime });
       callChunks = [];
       releaseCallStream();
-      if (el.callHold) { el.callHold.classList.remove("is-recording"); el.callHold.textContent = "按住说话"; }
+      if (el.callHold) { el.callHold.classList.remove("is-recording"); el.callHold.textContent = "点一下说话"; }
       if (!session || elapsed < 500 || !blob.size) return;
       callSending = true;
       if (el.callHold) el.callHold.disabled = true;
@@ -9217,14 +9248,12 @@
 
     el.callButton?.addEventListener("click", () => { void openCall(); });
     el.callHangup?.addEventListener("click", () => { void closeCall({ hangup: true }); });
-    el.callHold?.addEventListener("pointerdown", (event) => {
-      if (el.callHold.disabled) return;
+    el.callHold?.addEventListener("click", (event) => {
       event.preventDefault();
-      try { el.callHold.setPointerCapture(event.pointerId); } catch { /* 老浏览器 */ }
+      if (el.callHold.disabled) return;
+      if (callRecorder) { stopCallVoice(); return; }
       void startCallVoice();
     });
-    el.callHold?.addEventListener("pointerup", (event) => { event.preventDefault(); stopCallVoice(); });
-    el.callHold?.addEventListener("pointercancel", () => { stopCallVoice(); });
     el.callHold?.addEventListener("contextmenu", (event) => event.preventDefault());
     el.pendingQuoteClear.addEventListener("click", () => {
       clearPendingQuote();

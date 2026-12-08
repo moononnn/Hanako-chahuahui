@@ -21,7 +21,8 @@
     "app/events.emit",
     "app/media.generate",
     "app/ui.open-external",
-    "app/ui.clipboard-write"
+    "app/ui.clipboard-write",
+    "app/ui.microphone"
   ],
   "network": {
     "allowLocalhost": true,
