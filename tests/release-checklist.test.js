@@ -40,6 +40,7 @@ const DEV_ONLY_TOOLS = new Set([
   "chahuahui_usage_probe",
   "chahuahui_video_ab_probe",
   "chahuahui_video_frame_diagnose",
+  "chahuahui_mood_probe",
 ]);
 
 /** 只走无头浏览器、不进 ctx.network 白名单的域名：README 里要写明它走的是浏览器。 */
