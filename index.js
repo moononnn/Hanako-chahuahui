@@ -607,12 +607,13 @@ import {
 import {
   COMMISSION_CAP,
   STICKER_DELIVERY_FALLBACK,
-  commissionCaptionText,
+  photoDeliveryFallback,
   stickerCommissionStatusText,
   stickerDeliveryText,
   stickerOpeningText,
   commissionOpeningText,
   commissionStillValid,
+  usablePhotoDeliveryLine,
 } from "./lib/photo-commission.js";
 import { imageReviewPrompt, parseImageReviewVerdict, shouldRepaintAfterReview } from "./lib/image-review.js";
 // 自制表情的标签（2026-12-03）：做出来的表情要能当正常表情包搜到。
@@ -4488,6 +4489,42 @@ export function apply(ctx) {
   }
 
   /**
+   * 照片送到时配的那句话。
+   *
+   * 2026-12-09：她翻聊天记录点出来——先说「不太好意思拿给你看」，图随后到了，
+   * 却一个字都没有。表情那条早补上了（stickerDeliveryText），照片一直空着。
+   * 写死台词的毛病是「每次都一样」；解法不是闭嘴，是让它自己说，一次一句。
+   *
+   * 说不出来（超时、跑题、撞了上一句）就返回空串，由调用点用兜底那几句垫上。
+   */
+  async function draftPhotoDeliveryLine(agentId, { said = "", scene = "", recent = [] } = {}) {
+    const signal = AbortSignal.timeout(6_000);
+    const knowing = store.getKnowing(agentId);
+    const [persona, catalog, agentRef] = await Promise.all([getPersona(agentId), ctx.models.list(), agentDefaultModel(agentId)]);
+    const choice = resolveModelChoice(catalog, { partnerRef: store.getPartnerSettings(agentId).model,
+      globalRef: store.getGlobalSettings().model, agentRef });
+    const shot = String(scene ?? "").trim().slice(0, 300);
+    const opening = String(said ?? "").trim().slice(0, 200);
+    const result = await generateReply(ctx, {
+      systemPrompt: [renderPersona(persona, { userName: USER_NAME, nameFallback: true }),
+        relationshipNote(effectiveRelationship(knowing), knowing.relationSeed),
+        "【照片配文】照片已经拍好，下面这条消息会连着你这句话一起发到聊天里。就着照片里的东西说一句短话，像当面把手机递过去给她看：画面里的一点细节，或者你此刻的一点心情都行。",
+        "不要重复你上一条说过的话，也不要说「拍好了」「给你看看」「这就发你」这类交代流程的话；不提拍摄、生成、系统。只输出一句聊天正文，最多 25 个字，不写动作、表情标记或链接。",
+        shot ? `照片里是：${shot}` : "",
+        opening ? `你上一条跟她说的是：「${opening}」` : "",
+      ].filter(Boolean).join("\n\n"),
+      messages: [{ role: "user", content: "【后台状态，非对方发言】照片已经生成，可以随配文送出。" }],
+      catalog, modelRef: choice ? { provider: choice.provider, model: choice.model } : null,
+      diagnostics, maxTokens: 600, signal, retryDelaysMs: [], allowUtilityFallback: false,
+      usageTag: { agentId, kind: "chat" },
+    });
+    const text = stripTimeHeader(cleanVoice(result.text, "voice"));
+    const usable = usablePhotoDeliveryLine(text, { said: opening, recent });
+    if (!usable) diagnostics({ event: "photo.delivery.line.rejected", agentId, head: String(text ?? "").slice(0, 40) });
+    return usable;
+  }
+
+  /**
    * 后台把委托拍完。
    *
    * 拍成了就作为一条新消息发出去（她之前那一轮已经说过话了，这张是随后送到的）；
@@ -4519,6 +4556,14 @@ export function apply(ctx) {
     try {
       const scene = row.scene || null;
       const stickerScene = row.sticker && row.sticker.path ? row.sticker : null;
+      // 配文跟生图并行：图要十几秒，一句配文用不了这么久，等图出来再写就白等一遍。
+      // 配文只要画面描述和上一句话，两样登记时就全有了，不用等图。（2026-12-09）
+      const recentlySaid = store.getThread(agentId).messages
+        .filter((item) => item.role === "assistant" && !item.recalled && isSpeechMessage(item) && String(item.text ?? "").trim())
+        .slice(-6);
+      const photoLineTask = !stickerScene && !focusCompanion.active()
+        ? withTimeout(draftPhotoDeliveryLine(agentId, { said: row.caption, scene: row.prompt, recent: recentlySaid }), 6_000)
+        : Promise.resolve(null);
       let prepared = await prepareChatImage(agentId, { prompt: row.prompt, self: row.self, outfit: row.outfit }, {
         purpose: stickerScene ? "sticker" : scene?.kind === "street" ? "street"
           : scene?.kind === "illustration" ? "illustration"
@@ -4556,7 +4601,6 @@ export function apply(ctx) {
         failCommission(prepared.fallback || "unavailable");
         return;
       }
-      const promise = hasImagePromise(row.caption);
       // 自制表情不是附件图：它走表情气泡，不该再挂一个「[图片]」占位，也不能一声不吧丢张图过去。
       // 实机（2026-12-02）：表情送到时 bubbles 是 ["[图片]", 表情]，界面上先闪一个空泡。
       // 2026-12-06：图到了必须有一句交代，不能只丢一张图；没有现成的话就补一句最短的。
@@ -4569,9 +4613,17 @@ export function apply(ctx) {
         failCommission("stale-before-delivery");
         return;
       }
+      // 普通照片也得接话（2026-12-09）：先说「不太好意思拿给你看」，图随后到了却一个字都没有。
+      // 表情那条早就补上了，照片这条一直空着；写死台词该拆，但不能一句话不说。
+      // 话是并行那边写好的，这里只等它落定；一句都没成也不能空手，拿兑底垫上。
+      let photoLine = "";
+      if (!stickerScene) {
+        photoLine = (await photoLineTask) ?? "";
+        if (!photoLine) photoLine = photoDeliveryFallback({ recent: recentlySaid });
+      }
       const text = stickerScene
         ? (stickerLine || stickerDeliveryText(row.caption) || STICKER_DELIVERY_FALLBACK)
-        : commissionCaptionText({ caption: row.caption, hasPromise: promise });
+        : photoLine;
       // 有配文时，图就是这条消息的附件，不再单独占一个气泡；
       // 没配文才用 [图片] 占个位（前端按它渲染成图）。
       // 以前两个都给，界面上就多出一个空空气泡（2026-12-02 实机：拍好了… 下面还挂一条空白）。

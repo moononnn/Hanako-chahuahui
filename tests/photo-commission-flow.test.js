@@ -18,7 +18,7 @@ import { bootChahuahui, reopenThread } from "./helpers/app-harness.js";
 const AGENT = "nova";
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jhAAAAABJRU5ErkJggg==", "base64");
 
-async function boot(t, { answer = '刚冲了杯咖啡[生图:{"prompt":"窗边的一杯咖啡，不出现人物","self":false}]', always = false, failMedia = false } = {}) {
+async function boot(t, { answer = '刚冲了杯咖啡[生图:{"prompt":"窗边的一杯咖啡，不出现人物","self":false}]', caption = "就这个样子，阴沉沉的", always = false, failMedia = false } = {}) {
   const mediaCalls = [];
   const app = await bootChahuahui({ seed(store, ctx) {
     store.setGlobalSettings({ imageTier: "more" });
@@ -41,6 +41,8 @@ async function boot(t, { answer = '刚冲了杯咖啡[生图:{"prompt":"窗边�
   } });
   t.after(() => fs.rmSync(app.dataDir, { recursive: true, force: true }));
   app.models.answer(req => (always ? true : /【聊天照片】/.test(String(req.systemPrompt))), answer);
+  // 图送到时要它自己配一句（2026-12-09）。不配这一条，它就干等超时走兜底，每个用例白等六秒。
+  app.models.answer(req => /【照片配文】/.test(String(req.systemPrompt)), caption);
   const diagnostics = () => fs.readFileSync(path.join(app.dataDir, "v2", "diagnostics.jsonl"), "utf8")
     .trim().split("\n").filter(Boolean).map((line) => JSON.parse(line));
   const commissions = () => JSON.parse(fs.readFileSync(path.join(app.dataDir, "v2", "partners", AGENT, "photo-commissions.json"), "utf8"));
@@ -75,9 +77,11 @@ test("模型写了生图标记：这一轮先回话，图在后台拍完再单�
   assert.ok(withPhoto, "图应当作为另一条消息送到");
   assert.notEqual(withPhoto.id, first.id, "图不是塞回原来那条里的");
   // 2026-12-02 实机：带图那条下面多挂了一个空气泡，因为把 [图片] 也当一个气泡推进去了。
-  // 现在图到了不补配文，只有图就只挂一个图气泡，不多出一个空的。
-  assert.equal(String(withPhoto.text ?? ""), "", "图到了不补字");
-  assert.deepEqual(withPhoto.bubbles, ["[图片]"], "只有图的时候就一个气泡");
+  // 一条消息只该有一个气泡：有配文时图就是它的附件，没配文才用 [图片] 占位。
+  // 2026-12-09：图到了得有话（她嫌只丢一张图没礼貌），所以这里轮到该有配文。
+  assert.equal(String(withPhoto.text ?? ""), "就这个样子，阴沉沉的", "图到了得接一句自己的话");
+  assert.doesNotMatch(String(withPhoto.text ?? ""), /拍好了|给你看看/, "不是写死的交代台词");
+  assert.deepEqual(withPhoto.bubbles, ["就这个样子，阴沉沉的"], "配文和图合成一条，不多出一个空泡");
   assert.equal((await app.request("GET", `/attachment/${AGENT}/${withPhoto.attachment.id}`)).status, 200);
 
   const rows = app.commissions();
@@ -101,7 +105,8 @@ test("它说的话不再被换掉：写了什么就发什么，图随后自己�
   assert.doesNotMatch(String(first.text ?? ""), /我去拍一张/, "不许再冒出那句写死的");
   const withPhoto = await waitFor(() => reopenThread(app.dataDir, AGENT).find((row) => row.role === "assistant" && row.attachment?.id));
   assert.ok(withPhoto, "图随后自己来");
-  assert.equal(String(withPhoto.text ?? ""), "", "图到了不补「拍好了」，图自己就是答复");
+  assert.doesNotMatch(String(withPhoto.text ?? ""), /拍好了|给你看看/, "不补「拍好了」那种写死的话");
+  assert.equal(String(withPhoto.text ?? ""), "就这个样子，阴沉沉的", "但图到了得有自己的话（2026-12-09）");
 });
 
 test("只写了标记、一个字没写：不硬塞台词，图随后单独到（2026-12-03）", async t => {

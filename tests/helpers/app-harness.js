@@ -14,6 +14,13 @@ import { DAILY_SYSTEM, PROFILE_SYSTEM, SEGMENT_SYSTEM } from "../../lib/summariz
 const MEMORY_SYSTEMS = new Set([SEGMENT_SYSTEM, DAILY_SYSTEM, PROFILE_SYSTEM]);
 
 /**
+ * 委托送图那一步会多调一次模型写配文（2026-12-09）。
+ * 用例没给这一条接话时，别让它们干等六秒超时：给一句中性默认答复。
+ * 要验配文内容的用例自己在 models.answer 里注册规则，优先于这里。
+ */
+const PHOTO_CAPTION_DEFAULT = "就这个样子";
+
+/**
  * 一个只覆盖茶话会实际用到那点接口的路由宿主。
  *
  * 茶话会不自带 hono：路由由 ctx.routes.register(app => ...) 注册进来。
@@ -210,6 +217,7 @@ function createModelStub() {
         };
         const hit = rules.find((rule) => safeMatch(rule.match, request));
         if (hit) entry.resolve({ ndjson: hit.text });
+        else if (/【照片配文】/.test(String(request?.systemPrompt ?? ""))) entry.resolve({ ndjson: PHOTO_CAPTION_DEFAULT });
       });
     },
     utility: async () => ({ requestId: "utility-test", text: "" }),

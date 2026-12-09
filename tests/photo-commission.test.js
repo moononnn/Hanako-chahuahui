@@ -2,12 +2,14 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   COMMISSION_CAP,
-  commissionCaptionText,
+  PHOTO_DELIVERY_FALLBACKS,
   commissionOpeningText,
   commissionStillValid,
   normalizeCommissions,
+  photoDeliveryFallback,
   stickerDeliveryText,
   stickerOpeningText,
+  usablePhotoDeliveryLine,
 } from "../lib/photo-commission.js";
 import { stickerDraftPrompt } from "../lib/pending-shares.js";
 import { hasImagePromise, hasStickerPromise } from "../lib/chat-image.js";
@@ -113,10 +115,24 @@ test("这一轮先发的话：它写了什么就发什么，一个字不改（20
   assert.equal(commissionOpeningText({ caption: "" }), "", "没写正文就不替它开口");
 });
 
-test("图拍好之后不补字：图自己就是答复（2026-12-03）", () => {
-  // 同一句话连发两遍（第二遍还顶着图）实机看过一回：像卡住了重发一次。
-  // 「拍好了，给你看看～」也是写死的，反复出现像复读。
-  assert.equal(commissionCaptionText({ caption: "今天这杯拿铁好看" }), "");
-  assert.equal(commissionCaptionText({ caption: "给你看看" }), "", "承诺过也不补，图到了就是兑现");
-  assert.equal(commissionCaptionText({ caption: "" }), "");
+test("图送到时得有一句话，但不许是套话、也不许把上一轮原话再发一遍（2026-12-09）", () => {
+  // 来处：她翻聊天记录——先说「不太好意思拿给你看」，图到了却一个字都没有。
+  // 写死台词该拆（2026-12-03），但一声不响丢张图更加不行。
+  assert.equal(usablePhotoDeliveryLine("就这个样子，阴沉沉的", { said: "不太好意思拿给你看" }), "就这个样子，阴沉沉的");
+  // 交代流程的套话：以前反复撞车的就是这两种。
+  assert.equal(usablePhotoDeliveryLine("拍好了，给你看看～"), "");
+  assert.equal(usablePhotoDeliveryLine("这就发你"), "");
+  // 同一句话再发一遍：后面那条还顶着图，看着像卡住重发（2026-11-28）。
+  assert.equal(usablePhotoDeliveryLine("窗外的银杏叶落了一地", { said: "窗外的银杏叶落了一地" }), "");
+  // 太长、带标记、带链接的都当没说出来。
+  assert.equal(usablePhotoDeliveryLine("这一大片阴沉沉的天压得很低，远处的楼顶都模糊成一片灰了，成都的冬天就是这样子", {}), "");
+  assert.equal(usablePhotoDeliveryLine("[图片]你看"), "");
+  assert.equal(usablePhotoDeliveryLine(""), "");
+});
+
+test("配文没生成出来时的兑底：挑一句最近没说过的", () => {
+  assert.equal(photoDeliveryFallback({}), PHOTO_DELIVERY_FALLBACKS[0]);
+  assert.equal(photoDeliveryFallback({ recent: [{ text: "喏，你看嘛" }] }), PHOTO_DELIVERY_FALLBACKS[1], "刚说过就换一句");
+  const allSaid = PHOTO_DELIVERY_FALLBACKS.map((text) => ({ text }));
+  assert.equal(photoDeliveryFallback({ recent: allSaid }), PHOTO_DELIVERY_FALLBACKS[0], "全说过也不能交白卷");
 });

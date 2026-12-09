@@ -1,3 +1,12 @@
+## 照片送到时也得接一句（2026-12-09）
+
+- 来处：她翻聊天记录——伙伴先说「这条是真的，不过不太好意思拿给你看」，图随后到了，却一个字都没有。「发完图得接个话呀，不然感觉没礼貌。」表情那条早就补过，照片这条一直空着。
+- 查到的：`runPhotoCommission` 里分两支，自制表情走 `draftStickerDeliveryLine → stickerDeliveryText → STICKER_DELIVERY_FALLBACK` 三层；普通照片走 `commissionCaptionText`，而它从 `2bc2b84`（2026-12-03 拆写死台词）起就固定返回空串。写死台词拆对了，顺手把话也拆没了。
+- 改：新增 `draftPhotoDeliveryLine`（同一套 persona/关系上下文，只输出一句、≤25 字，明确禁「拍好了」「给你看看」这类交代流程的话），跟生图并行跑，不带额外延迟；`usablePhotoDeliveryLine` 当门（长度、标记、套话、与上一句近似复述）；说不出来时 `photoDeliveryFallback` 从三句里挑一句最近没说过的话。判重沿用 `isRepeatedPhrasing`，挡的是 2026-11-28 那个「同一句顶着图连发两遍」。
+- 测试口子：`app-harness` 的模型桩对 `【照片配文】` 给一句默认答复，否则每个送图用例都要白等六秒超时；个别用例要验配文内容就自己 `models.answer`，优先于默认。
+- 验证：`node --test tests/photo-commission.test.js tests/photo-commission-flow.test.js tests/chat-image-proactive.test.js tests/image-review.test.js tests/street-view-proactive.test.js` → 81/81；全量见下。
+- 未验：真实模型写的配文贴不贴画面、会不会撞上上一句的口气，还没实机看；主动消息那条「整轮只写标记、什么都没说」的旧图重发路径仍是纯图（它没有承诺过图，这次没动）。
+
 ## 聊天请求的识别改用场景常量（2026-12-05）
 
 - 来处：`ec299ac` 把 `lib/prompt.js` 的 `CHAT_HOUSE_STYLE` 改成以 `CHAT_SCENE` 开头（「茶话会是你在 Hana 之外用来聊天的那部手机」），三个用例还在按旧措词 `includes("手机聊天")` 认「普通聊天请求」。从那一刻起 `tests/chat-prompt-load.test.js`（3 项）、`tests/partner-feed-reply.test.js`、`tests/shared-play-flow.test.js` 各挂一条以上，报「等待普通聊天请求的模型调用超时」。功能没坏，是测试和提示词措词硬绑。

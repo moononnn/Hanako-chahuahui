@@ -61,8 +61,10 @@ test("真主动调度：主动消息先开口，图随后单独送到，只生�
   assert.equal(result.status, 200);
   assert.equal(app.mediaCalls.length, 1, JSON.stringify(result.body));
   const [message] = app.photos(); assert.ok(message);
-  // 图到了不补字：图自己就是答复（2026-12-03）。以前这里会补一句写死的「拍好了，给你看看～」。
-  assert.equal(String(message.text ?? ""), "");
+  // 图到了得跟一句它自己的话（2026-12-09）；不再是写死的「拍好了，给你看看～」，也不是一声不响。
+  // 这个用例里模型只写了标记，配文写不出能用的，走兑底那一句。
+  assert.ok(String(message.text ?? "").trim(), "图到了得接一句");
+  assert.doesNotMatch(String(message.text ?? ""), /拍好了|给你看看|\[生图:/);
   assert.equal(message.proactiveKind, "proactive");
   assert.equal(JSON.stringify(message).includes("[生图:"), false);
   assert.equal((await app.request("GET", `/attachment/${AGENT}/${message.attachment.id}`)).status, 200);
@@ -304,8 +306,9 @@ test("慢生图期间先落一句话，成功时另起一条带图消息落库�
   finish({ status: "completed" });
   await waitUntil(commissionEnded(app));
   const [message] = app.photos(); assert.ok(message);
-  // 图到了不补字：图自己就是答复（2026-12-03）。
-  assert.equal(String(message.text ?? ""), "");
+  // 图到了得接一句（2026-12-09），不再是那条空图。
+  assert.ok(String(message.text ?? "").trim(), "图到了得接一句");
+  assert.doesNotMatch(String(message.text ?? ""), /拍好了|给你看看|\[生图:/);
   assert.equal(message.voice, undefined);
 });
 test("失败只结算这一次，不自动重试，也不补一条声称出图的配文", OPTIONS, async t => {
