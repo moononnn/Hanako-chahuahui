@@ -1203,15 +1203,16 @@ export function apply(ctx) {
   };
 
   /**
-   * 这块牌子是从什么时候开始戴的。
+   * 这一栏是从什么时候开始这样的。
    * 旧账里有牌子却没起点：从现在开始算（只补一次），
    * 不补的话，戴再久也永远没有「戴了多久」可报。
+   * 2026-12-08：没挂牌子时那一栏摆的是系统默认的「在线」，同样要起点，
+   * 否则挂几个月也报不出「挂了多久」，那句“挂久了催一下”就永远说不出口。
    */
   const badgeSinceFor = (agentId) => {
     try {
       const settings = store.getPartnerSettings(agentId);
       if (settings.badgeSince) return settings.badgeSince;
-      if (!settings.badge) return null;
       const at = new Date().toISOString();
       store.setPartnerSettings(agentId, { badgeSince: at });
       return at;
@@ -1229,7 +1230,8 @@ export function apply(ctx) {
     const settings = store.getPartnerSettings(agentId);
     if (marker.clear) {
       if (settings.badge) {
-        store.setPartnerSettings(agentId, { badge: null, badgeSince: null });
+        // 摘掉之后回到默认的「在线」，从这一刻起算它挂了多久。
+        store.setPartnerSettings(agentId, { badge: null, badgeSince: now.toISOString() });
         store.logMoodEvent({ agentId, kind: "badge", key: "摘掉", source: "clear", now });
       }
       return;

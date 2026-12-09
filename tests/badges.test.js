@@ -116,12 +116,22 @@ test("不想挂了可以摘，摘掉之后不再冒充 ta 挑的牌子", () => {
   assert.equal(parseBadgeMarker("[徽章:在线]").clear, false);
 });
 
-test("戴久了要说出来：不告诉它戴了多久，它就没理由换", () => {
-  const now = new Date("2026-12-07T22:00:00+08:00");
-  const fresh = badgeGuide({ current: { type: "common", id: "blue" }, since: new Date(now.getTime() - 30 * 60_000).toISOString(), now });
-  assert.doesNotMatch(fresh, /戴了 \d+ 小时/, "半个钟头不该催");
-  const long = badgeGuide({ current: { type: "common", id: "blue" }, since: new Date(now.getTime() - 9 * 3600_000).toISOString(), now });
-  assert.match(long, /戴了 9 小时/);
+test("挂超过两天才催一次：不告诉它挂了多久，它就没理由换（2026-12-08）", () => {
+  const now = new Date("2026-12-10T22:00:00+08:00");
+  const fresh = badgeGuide({ current: { type: "common", id: "blue" }, since: new Date(now.getTime() - 36 * 3600_000).toISOString(), now });
+  assert.doesNotMatch(fresh, /戴了/, "一天半不该催");
+  const long = badgeGuide({ current: { type: "common", id: "blue" }, since: new Date(now.getTime() - 3 * 24 * 3600_000).toISOString(), now });
+  assert.match(long, /戴了 3 天/);
+});
+
+test("默认的「在线」挂过两天也要催：光说占位不解事", () => {
+  const now = new Date("2026-12-10T22:00:00+08:00");
+  const short = badgeGuide({ current: null, since: new Date(now.getTime() - 20 * 3600_000).toISOString(), now });
+  assert.doesNotMatch(short, /一直是系统默认的/, "不到两天不催");
+  const long = badgeGuide({ current: null, since: new Date(now.getTime() - 50 * 3600_000).toISOString(), now });
+  assert.match(long, /一直是系统默认的「在线」/);
+  assert.match(long, /2 天/);
+  assert.match(long, /要不要顺手换成一块更像你此刻的/);
 });
 
 test("今天的账已经不是那块牌子了，就要把这件事告诉 ta", () => {
