@@ -1222,29 +1222,6 @@ export function apply(ctx) {
   };
 
   /**
-   * 这一轮要不要催 ta 换一次牌子（2026-12-08）。
-   *
-   * 同一栏挂满两天算到期。催过就记下这一轮的时间，隔两天才会再催；
-   * 不记的话，超过两天之后每一轮都在念同一句，就成了唠叨。
-   * 写盘只在真正催的那一轮发生。
-   */
-  const BADGE_NUDGE_GAP_MS = 2 * 24 * 60 * 60 * 1000;
-  const badgeNudgeDue = (agentId, since, now = new Date()) => {
-    try {
-      const wornSince = Date.parse(String(since ?? ""));
-      if (!Number.isFinite(wornSince)) return false;
-      if (Number(now) - wornSince < BADGE_NUDGE_GAP_MS) return false;
-      const settings = store.getPartnerSettings(agentId);
-      const lastAt = Date.parse(String(settings.badgeNudgeAt ?? ""));
-      if (Number.isFinite(lastAt) && Number(now) - lastAt < BADGE_NUDGE_GAP_MS) return false;
-      store.setPartnerSettings(agentId, { badgeNudgeAt: now.toISOString() });
-      return true;
-    } catch {
-      return false;
-    }
-  };
-
-  /**
    * 伙伴换了/摘了徽章（2026-12-07）。
    * 换了一块才重算佩戴起点；同一块、或根本没动，就不动账。
    */
@@ -6468,12 +6445,10 @@ export function apply(ctx) {
       // 主动来找这一路同样得报出当前佩戴结果：ta 得知道「自己现在是什么状态」才谈得上换。
       // 还要告诉它戴了多久、今天的账跟牌子还贴不贴（2026-12-07）：不说，它就没理由摘。
       const badgeSettings = store.getPartnerSettings(agentId);
-      const badgeWornSince = badgeSinceFor(agentId);
       const badgeHint = badgeGuide({
         current: badgeSettings.badge,
-        since: badgeWornSince,
+        since: badgeSinceFor(agentId),
         moodDay: moodDayFor(agentId),
-        nudge: badgeNudgeDue(agentId, badgeWornSince),
       });
       const places = lifePlacesPrompt({ ...store.getGlobalSettings(), lifeCity: effectiveCityFor(agentId).city });
       if (ordinaryProactive || shareableVideo || videoLoginNotice) {
@@ -11259,7 +11234,6 @@ export function apply(ctx) {
       // 徽章那段每轮重算：它得告诉 ta「你现在戴着什么」，静态块做不到。
       badge: store.getPartnerSettings(agentId).badge,
       badgeSince: badgeSinceFor(agentId),
-      badgeNudge: badgeNudgeDue(agentId, badgeSinceFor(agentId)),
       moodDay: moodDayFor(agentId),
       // 正睡着被弄醒了：这一条得让ta带着起床气回
       wakeText: wakeBlockFor(agentId),
