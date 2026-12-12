@@ -6002,7 +6002,7 @@ export function apply(ctx) {
     try {
       // 取证请求用裁后副本：一条百万字的话不能把请求撑爆。
       // 逐字证据仍认原件（下面两处传的是 covered），省略记号当不了证据。
-      const factSpec = buildLongtermSpec(boundMaterialRows(covered), { userName: USER_NAME, partnerName, eligibleIds: eligible });
+      const factSpec = buildLongtermSpec(boundMaterialRows(covered, { userName: USER_NAME, partnerName }), { userName: USER_NAME, partnerName, eligibleIds: eligible });
       // 复用原事实整理这一次调用；结构化结果留足正文空间，不增加每轮后台调用。
       const factRaw = await askMemory(factSpec.systemPrompt, factSpec.userText, 2000);
       const parsedEntries = parseLongtermResult(factRaw, covered, new Date(), { eligibleIds: eligible });
