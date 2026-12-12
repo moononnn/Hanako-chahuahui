@@ -15440,14 +15440,19 @@ export function apply(ctx) {
         });
       });
 
-      // ── 打电话（2026-12-07）──────────────────────────────────────
+      // ── 打电话（2026-12-07；2026-12-12 拆成听、想、说三段）──────────
       //
-      // 宿主只给一次性转写，所以这一场是「说完才回」：她一段、ta 一段轮着来。
-      // 图的是能聊，不是边说边译；界面那套（在听/在想/在说话/挂断）照 Hana 的样子做。
-      // 通话本身不往聊天里落字，挂断了才把这段存成一份通话记录。
+      // 宿主只给一次性转写和一次性合成，没有真流式（查到真流式之前先按这个降级走）。
+      // 所以一句话分三段：① /call/listen 收她那截录音，转成字就先回，拿 turnId 认这一轮；
+      // ② /call/reply 只让模型接一句，出了字就回；③ /call/speak 只把已经生成的那句合成成声音。
+      // 三段共用一个 turnId：已算好的再来一次就把结果还回去，并发重复的直接 409，
+      // 不会把模型和合成白跑第二遍；挂断之后的回包一律不算数。
+      // 通话本身不往聊天里落字，正常挂断了才把两边真的收到的话存成一份通话记录。
       const callSessions = new Map();
       const CALL_IDLE_MS = 15 * 60_000;
       const CALL_TRANSCRIPT_TURNS = 60;
+      // 只留最近几轮给后两段认领：认不回的轮次说明界面已经错过了，别一直挂着录音。
+      const CALL_PENDING_TURNS = 8;
 
       function callSessionOf(agentId, callId) {
         const key = String(callId ?? "");
@@ -15455,6 +15460,38 @@ export function apply(ctx) {
         if (!session || session.agentId !== agentId) return null;
         if (Date.now() - session.at > CALL_IDLE_MS) { callSessions.delete(key); return null; }
         return session;
+      }
+
+      function callJsonError(c, status, code, message, extra = null) {
+        return c.json({ ok: false, error: { code, message, ...(extra ?? {}) } }, status);
+      }
+
+      /** 这场还活着没有：编号都没给是请求写错了，找不到则是已经结束或过期。 */
+      function callLiveSessionOf(agentId, callId) {
+        if (!String(callId ?? "").trim()) return { error: "no-call", session: null };
+        const session = callSessionOf(agentId, callId);
+        return session ? { error: null, session } : { error: "ended", session: null };
+      }
+
+      /** 后两段共用的认领：这场归这个伙伴、这一轮归这一场、都还没过期。 */
+      function callStageOf(agentId, callId, turnId) {
+        const live = callLiveSessionOf(agentId, callId);
+        if (live.error) return { ...live, turn: null };
+        const id = String(turnId ?? "").trim();
+        if (!id) return { error: "no-turn", session: live.session, turn: null };
+        const turn = live.session.pending.get(id) ?? null;
+        return turn
+          ? { error: null, session: live.session, turn }
+          : { error: "unknown-turn", session: live.session, turn: null };
+      }
+
+      /** 三个阶段的错误回包统一从这里出，界面按 code 分：结束了、认不回、正在跑。 */
+      function callStageError(c, error) {
+        if (!error) return null;
+        if (error === "no-call") return callJsonError(c, 400, "CALL_ID_MISSING", "缺少这场电话的编号");
+        if (error === "no-turn") return callJsonError(c, 400, "CALL_TURN_MISSING", "缺少这一轮的编号");
+        if (error === "unknown-turn") return callJsonError(c, 409, "CALL_TURN_UNKNOWN", "这一轮已经过去了");
+        return callJsonError(c, 409, "CALL_ENDED", "这一场电话已经结束了");
       }
 
       /** 电话里的那一句：只要口语、短、不分条，不描述画面也不发链接。 */
@@ -15502,21 +15539,29 @@ export function apply(ctx) {
         const partnerSettings = store.getPartnerSettings(agentId);
         const voiceId = effectivePartnerVoice(partnerSettings, globalSettings)?.voiceId ?? "";
         const callId = `call_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
-        callSessions.set(callId, { agentId, startedAt: new Date().toISOString(), at: Date.now(), turns: [], voiceId });
+        callSessions.set(callId, {
+          agentId, callId, startedAt: new Date().toISOString(), at: Date.now(), voiceId,
+          turns: [], pending: new Map(), listening: false,
+        });
         diagnostics({ event: "call.started", agentId, callId });
         return c.json({ ok: true, callId, greeting: "接通了，我在听，你说吧" });
       });
 
-      app.post("/call/turn", async (c) => {
+      // 第一段：收她的录音，只听这一件事。转成字就回，不在这里接话也不合成。
+      app.post("/call/listen", async (c) => {
         const body = await c.req.json().catch(() => ({}));
         const agentId = String(body?.agentId ?? "").trim();
         const callId = String(body?.callId ?? "");
-        const session = callSessionOf(agentId, callId);
-        if (!session) return c.json({ ok: false, error: { code: "CALL_ENDED", message: "这一场电话已经结束了" } }, 409);
+        const live = callLiveSessionOf(agentId, callId);
+        const rejected = callStageError(c, live.error);
+        if (rejected) return rejected;
+        const session = live.session;
+        if (session.listening) return callJsonError(c, 409, "CALL_BUSY", "上一句还在听");
         const normalized = normalizeUserVoice(body?.voice);
-        if (!normalized.ok) return c.json({ ok: false, error: { code: "VOICE_REJECTED", message: normalized.message } }, 400);
+        if (!normalized.ok) return callJsonError(c, 400, "VOICE_REJECTED", normalized.message);
         const dir = path.join(ctx.dataDir, "v2", "call");
         const tempPath = path.join(dir, `${callId.replace(/[^A-Za-z0-9_-]/g, "")}_${Date.now().toString(36)}.${normalized.format}`);
+        session.listening = true;
         let asr;
         try {
           fs.mkdirSync(dir, { recursive: true });
@@ -15526,27 +15571,80 @@ export function apply(ctx) {
           asr = { ok: false, reason: "write-failed", message: "这句没录上", error: describeError(error) };
         } finally {
           try { fs.rmSync(tempPath, { force: true }); } catch { /* 临时文件，删不掉不影响这一轮 */ }
+          session.listening = false;
         }
         if (!asr?.ok) {
           diagnostics({ event: "call.transcribe.failed", agentId, reason: asr?.reason ?? "unknown" });
-          return c.json({ ok: false, error: { code: "VOICE_UNHEARD", message: asr?.message ?? "这句没听清", reason: asr?.reason ?? "unknown" } }, 422);
+          return callJsonError(c, 422, "VOICE_UNHEARD", asr?.message ?? "这句没听清", { reason: asr?.reason ?? "unknown" });
         }
-        session.turns.push({ role: "user", text: asr.text, at: new Date().toISOString(), durationMs: asr.durationMs || normalized.durationMs });
+        // 转写这几秒里她可能已经挂了：算到已经结束的那场就不落字、也不建这一轮。
+        if (callSessions.get(callId) !== session) return callStageError(c, "ended");
+        const turnId = `turn_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+        const at = new Date().toISOString();
+        // 只有真的听到的话才进记录：没听清、没接上、没合成的都不算。
+        session.turns.push({ role: "user", text: asr.text, at, durationMs: asr.durationMs || normalized.durationMs });
+        session.pending.set(turnId, {
+          id: turnId, at, transcript: asr.text, durationMs: asr.durationMs || normalized.durationMs,
+          replyText: "", audio: null, replying: false, speaking: false,
+        });
+        while (session.pending.size > CALL_PENDING_TURNS) session.pending.delete(session.pending.keys().next().value);
         session.at = Date.now();
+        diagnostics({ event: "call.listened", agentId, callId, turnId });
+        return c.json({ ok: true, transcript: asr.text, turnId });
+      });
+
+      // 第二段：只让模型接一句。不合成、也不把结果写成回包以外的形式。
+      app.post("/call/reply", async (c) => {
+        const body = await c.req.json().catch(() => ({}));
+        const agentId = String(body?.agentId ?? "").trim();
+        const callId = String(body?.callId ?? "");
+        const stage = callStageOf(agentId, callId, body?.turnId);
+        const rejected = callStageError(c, stage.error);
+        if (rejected) return rejected;
+        const { session, turn } = stage;
+        // 已经生成过：同一个 turnId 再来一次就把那句还回去，不再跑一次模型。
+        if (turn.replyText) return c.json({ ok: true, replyText: turn.replyText, repeated: true });
+        if (turn.replying) return callJsonError(c, 409, "CALL_BUSY", "这句已经在接了");
+        turn.replying = true;
         let replyText = "";
         try {
           replyText = await draftCallReply(agentId, session);
         } catch (error) {
           diagnostics({ event: "call.reply.failed", agentId, error: describeError(error) });
+        } finally {
+          turn.replying = false;
         }
-        if (!replyText) return c.json({ ok: false, error: { code: "CALL_REPLY_EMPTY", message: "这轮没接上话" } }, 503);
+        // 等模型的这几秒里她可能已经挂了：这一轮就不算，也不往已经归档的那场里塞话。
+        if (callSessions.get(callId) !== session) {
+          diagnostics({ event: "call.reply.orphaned", agentId, callId, turnId: turn.id });
+          return callStageError(c, "ended");
+        }
+        if (!replyText) return callJsonError(c, 503, "CALL_REPLY_EMPTY", "这轮没接上话");
         session.turns.push({ role: "assistant", text: replyText, at: new Date().toISOString() });
+        turn.replyText = replyText;
         session.at = Date.now();
+        return c.json({ ok: true, replyText });
+      });
+
+      // 第三段：只把已经生成好的那句合成成声音，音色沿用接通时定下的那个。
+      app.post("/call/speak", async (c) => {
+        const body = await c.req.json().catch(() => ({}));
+        const agentId = String(body?.agentId ?? "").trim();
+        const callId = String(body?.callId ?? "");
+        const stage = callStageOf(agentId, callId, body?.turnId);
+        const rejected = callStageError(c, stage.error);
+        if (rejected) return rejected;
+        const { session, turn } = stage;
+        // 已经合过的再要一次就还同一段，不重跑 TTS。
+        if (turn.audio) return c.json({ ok: true, audio: turn.audio, repeated: true });
+        if (!turn.replyText) return callJsonError(c, 409, "CALL_REPLY_MISSING", "还没有要念的那一句");
+        if (turn.speaking) return callJsonError(c, 409, "CALL_BUSY", "这句已经在念了");
+        turn.speaking = true;
         let audio = null;
         try {
           const settings = store.getGlobalSettings();
           const spoken = await synthesizeVoice(ctx, {
-            text: replyText,
+            text: turn.replyText,
             voiceId: session.voiceId,
             modelConfig: settings.voiceModel,
             delivery: settings.voiceDelivery !== false,
@@ -15558,10 +15656,19 @@ export function apply(ctx) {
             durationMs: spoken.durationMs,
           };
         } catch (error) {
-          // 声音没合成出来也要让她看到字：这一轮照旧算接上了，只是没声。
+          // 声音没合成出来也要让她看到字：这一轮照旧算说完了，只是没声（界面上有兜底）。
           diagnostics({ event: "call.voice.failed", agentId, error: describeError(error) });
+        } finally {
+          turn.speaking = false;
         }
-        return c.json({ ok: true, transcript: asr.text, replyText, audio });
+        // 合成这两秒里她挂了就别再给：声音不该在挂断之后才响。
+        if (callSessions.get(callId) !== session) {
+          diagnostics({ event: "call.voice.orphaned", agentId, callId, turnId: turn.id });
+          return callStageError(c, "ended");
+        }
+        turn.audio = audio;
+        session.at = Date.now();
+        return c.json({ ok: true, audio });
       });
 
       app.post("/call/end", async (c) => {
@@ -15569,10 +15676,17 @@ export function apply(ctx) {
         const agentId = String(body?.agentId ?? "").trim();
         const callId = String(body?.callId ?? "");
         const session = callSessions.get(callId) ?? null;
-        callSessions.delete(callId);
-        if (!session || session.agentId !== agentId) return c.json({ ok: true, saved: false });
+        // 先认人再删：别的伙伴来挂电话，不能把她的这一场抹了。
+        if (session && session.agentId !== agentId) {
+          diagnostics({ event: "call.end.rejected", agentId, callId });
+          return callJsonError(c, 403, "CALL_FORBIDDEN", "这一场不是这位伙伴的电话");
+        }
+        if (session) callSessions.delete(callId);
+        // 已经散场了（或空闲过期被清掉）：没有可归档的就当结束，什么都不落。
+        if (!session) return c.json({ ok: true, saved: false });
         const started = Date.parse(session.startedAt) || Date.now();
         const durationMs = Math.max(0, Date.now() - started);
+        // 交给记录的都是真的收到的东西：她那句来自转写，ta 那句来自接话；没接上 / 没合成的都不补。
         if (!session.turns.length) {
           diagnostics({ event: "call.ended.empty", agentId, callId });
           return c.json({ ok: true, saved: false });

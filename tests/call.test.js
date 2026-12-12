@@ -1,10 +1,10 @@
 /**
- * 打电话（2026-12-07）。
+ * 打电话（2026-12-07；2026-12-12 拆成听、想、说三段）。
  *
  * 这一轮钉住三件事：
- * 1. 开场要真建一场，通话中一段段接；
- * 2. 每轮：她的录音转成字，ta 接一句，再把这句合成成声音带回来；
- * 3. 挂断把这段存成一条通话记录，字留在聊天里。
+ * 1. 一句话分三步：/call/listen 只转写、/call/reply 只接话、/call/speak 只合成；
+ * 2. 三步共用一个 turnId：重复请求不重跑模型和合成，并发重复的当场拒掉，挂了电话的回包不算数；
+ * 3. 挂断先把归属认清楚再归档，记录里只有真的听到、真的接上的那几句。
  */
 
 import fs from "node:fs";
@@ -14,7 +14,14 @@ import assert from "node:assert/strict";
 import { bootChahuahui, reopenThread } from "./helpers/app-harness.js";
 
 const AGENT = "nova";
+const OTHER = "mika";
 const WEBM = Buffer.from("1a45dfa3a3428681", "hex");
+const TRANSCRIPT = "我今天走了一趟老街";
+const REPLY = "老街那边晚上灯亮起来最好看";
+
+const TTS_MODEL = { protocol: "tts", providerId: "deepseek", baseUrl: "https://api.deepseek.com", apiKey: "sk-test-1234567890" };
+// 自定音色只在 OpenAI 兼容那套里能原样递过去，TTS 协议会把音色收成官方那两把。
+const CHAT_MODEL = { protocol: "chat", providerId: "mimo", model: "mimo-audio", baseUrl: "https://api.mimo.example", apiKey: "sk-test-1234567890" };
 
 function wavBytes() {
   const wav = Buffer.alloc(44 + 48000);
@@ -31,16 +38,37 @@ function wavBytes() {
   return wav;
 }
 
-async function boot(t) {
+function voiceBody(extra = {}) {
+  return { data: WEBM.toString("base64"), mimeType: "audio/webm", durationMs: 1800, ...extra };
+}
+
+function asrReady(text = TRANSCRIPT) {
+  return { ok: true, transcription: { status: "ready", text, providerId: "p", modelId: "m", protocolId: "x", durationMs: 1800 } };
+}
+
+function asrFailed(error = "听不清") {
+  return { ok: true, transcription: { status: "failed", providerId: "p", modelId: "m", protocolId: "x", error } };
+}
+
+/**
+ * @param asr  转写出口；给函数就由用例自己决定回什么（也可以挂着不给）。
+ * @param tts  "ok" 正常回一段 WAV；"fail" 让合成这条路直接报错。
+ * @param answer 接话规则；给 false 就由用例自己在模型挂起时放行。
+ * @param voice 伙伴的音色设置。
+ * stages 记下三段实际发生的顺序：transcribe → model → tts。
+ */
+async function boot(t, { asr = null, tts = "ok", answer = true, voiceModel = TTS_MODEL, voice = null } = {}) {
   const spoken = [];
+  const stages = [];
   const app = await bootChahuahui({ seed(store, ctx) {
-    store.setGlobalSettings({
-      voiceModel: { protocol: "tts", providerId: "deepseek", baseUrl: "https://api.deepseek.com", apiKey: "plain-key" },
-    });
+    store.setGlobalSettings({ voiceModel });
+    if (voice) store.setPartnerSettings(AGENT, { voice });
     const original = ctx.bus.request;
     ctx.bus.request = async (method, payload, ...rest) => {
       if (method === "media:transcribe-audio") {
-        return { ok: true, transcription: { status: "ready", text: "我今天走了一趟老街", providerId: "p", modelId: "m", protocolId: "x", durationMs: 1800 } };
+        stages.push("transcribe");
+        if (typeof asr === "function") return asr(payload, rest);
+        return asrReady();
       }
       return original(method, payload, ...rest);
     };
@@ -48,8 +76,14 @@ async function boot(t) {
     ctx.network = {
       ...(ctx.network ?? {}),
       fetch: async (url, init) => {
-        if (String(url).includes("/tools/tts")) {
+        const target = String(url);
+        if (target.includes("/tools/tts") || target.endsWith("/chat/completions")) {
+          stages.push("tts");
+          if (tts === "fail") throw new Error("合成服务没回话");
           spoken.push(JSON.parse(init.body));
+          if (target.endsWith("/chat/completions")) {
+            return { ok: true, status: 200, json: async () => ({ choices: [{ message: { audio: { data: wavBytes().toString("base64") } } }] }) };
+          }
           return { ok: true, status: 200, arrayBuffer: async () => wavBytes() };
         }
         if (typeof rawFetch === "function") return rawFetch(url, init);
@@ -58,29 +92,82 @@ async function boot(t) {
     };
   } });
   t.after(() => fs.rmSync(app.dataDir, { recursive: true, force: true }));
-  app.models.answer((req) => /【电话里】/u.test(String(req.systemPrompt)), "老街那边晚上灯亮起来最好看");
-  return { app, spoken };
+  const rawStream = app.models.stream;
+  app.models.stream = (request) => {
+    if (/【电话里】/u.test(String(request?.systemPrompt ?? ""))) stages.push("model");
+    return rawStream(request);
+  };
+  if (answer) app.models.answer((request) => /【电话里】/u.test(String(request?.systemPrompt ?? "")), REPLY);
+  return { app, spoken, stages };
 }
 
-test("接通、说一句、接一句、再合成成声音", async t => {
-  const { app, spoken } = await boot(t);
-  const started = await app.request("POST", "/call/start", { json: { agentId: AGENT } });
-  assert.equal(started.body.ok, true);
-  const callId = started.body.callId;
-  assert.ok(callId);
+async function startCall(app, agentId = AGENT) {
+  const res = await app.request("POST", "/call/start", { json: { agentId } });
+  assert.equal(res.body.ok, true, JSON.stringify(res.body));
+  assert.ok(res.body.callId);
+  return res.body.callId;
+}
 
-  const turn = await app.request("POST", "/call/turn", {
-    json: {
-      agentId: AGENT,
-      callId,
-      voice: { data: WEBM.toString("base64"), mimeType: "audio/webm", durationMs: 1800 },
-    },
-  });
-  assert.equal(turn.body.ok, true, JSON.stringify(turn.body));
-  assert.equal(turn.body.transcript, "我今天走了一趟老街");
-  assert.equal(turn.body.replyText, "老街那边晚上灯亮起来最好看");
-  assert.equal(turn.body.audio?.format, "wav");
-  assert.ok(turn.body.audio?.data, "得把声音一起带回来，前端才播得出来");
+function listen(app, callId, { agentId = AGENT, ...extra } = {}) {
+  return app.request("POST", "/call/listen", { json: { agentId, callId, voice: voiceBody(extra) } });
+}
+
+async function listenTurn(app, callId) {
+  const res = await listen(app, callId);
+  assert.equal(res.body.ok, true, JSON.stringify(res.body));
+  assert.equal(res.body.transcript, TRANSCRIPT);
+  assert.ok(String(res.body.turnId ?? "").length > 0);
+  return res.body.turnId;
+}
+
+function reply(app, callId, turnId, agentId = AGENT) {
+  return app.request("POST", "/call/reply", { json: { agentId, callId, turnId } });
+}
+
+function speak(app, callId, turnId, agentId = AGENT) {
+  return app.request("POST", "/call/speak", { json: { agentId, callId, turnId } });
+}
+
+function phoneCalls(app) {
+  return app.models.calls.filter((entry) => /【电话里】/u.test(String(entry.request?.systemPrompt ?? "")));
+}
+
+/** 等一个条件成立：只看已经发生过的事实，不猜时间。 */
+async function waitFor(predicate, what = "条件", timeoutMs = 4000) {
+  const deadline = Date.now() + timeoutMs;
+  while (!predicate()) {
+    if (Date.now() > deadline) throw new Error(`等待${what}超时`);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+}
+
+test("一句话分三段走：先转写、再接话、最后才合成", async t => {
+  const { app, spoken, stages } = await boot(t);
+  const callId = await startCall(app);
+
+  const listened = await listen(app, callId);
+  assert.equal(listened.body.ok, true, JSON.stringify(listened.body));
+  assert.equal(listened.body.transcript, TRANSCRIPT);
+  assert.equal(listened.body.replyText, undefined, "听这一段不替她接话");
+  assert.equal(listened.body.audio, undefined, "听这一段不合成");
+  assert.deepEqual(stages, ["transcribe"], "只听这一下");
+  assert.equal(spoken.length, 0);
+  assert.equal(phoneCalls(app).length, 0, "还没到接话那步");
+  assert.equal(reopenThread(app.dataDir, AGENT).length, 0, "通话中的字不往聊天里落");
+
+  const turnId = listened.body.turnId;
+  const replied = await reply(app, callId, turnId);
+  assert.equal(replied.body.ok, true, JSON.stringify(replied.body));
+  assert.equal(replied.body.replyText, REPLY);
+  assert.equal(replied.body.audio, undefined, "接话这步不合成");
+  assert.deepEqual(stages, ["transcribe", "model"]);
+  assert.equal(spoken.length, 0);
+
+  const spoke = await speak(app, callId, turnId);
+  assert.equal(spoke.body.ok, true, JSON.stringify(spoke.body));
+  assert.equal(spoke.body.audio?.format, "wav");
+  assert.ok(spoke.body.audio?.data, "得把声音一起带回来，前端才播得出来");
+  assert.deepEqual(stages, ["transcribe", "model", "tts"]);
   assert.equal(spoken.length, 1, "接的那句要真的合成一次");
   assert.match(String(spoken[0].text), /老街/u);
 
@@ -91,25 +178,226 @@ test("接通、说一句、接一句、再合成成声音", async t => {
   assert.ok(receipt, "挂断要留一份通话记录");
   assert.match(String(receipt.text), /通话/u);
   assert.equal(receipt.call?.turns?.length, 2, "一问一答都在记录里");
-  assert.equal(receipt.call.turns[0].text, "我今天走了一趟老街");
+  assert.equal(receipt.call.turns[0].text, TRANSCRIPT);
+  assert.equal(receipt.call.turns[1].text, REPLY);
 });
 
-test("挂断之后再说话：这一场已经结束，不硬接", async t => {
+test("还没接上话就要声音：不给合成，也不催模型", async t => {
+  const { app, spoken } = await boot(t);
+  const callId = await startCall(app);
+  const turnId = await listenTurn(app, callId);
+
+  const early = await speak(app, callId, turnId);
+  assert.equal(early.body.ok, false);
+  assert.equal(early.status, 409);
+  assert.equal(early.body.error?.code, "CALL_REPLY_MISSING");
+  assert.equal(spoken.length, 0, "没有那句可念的，别凭空合一段");
+  assert.equal(phoneCalls(app).length, 0);
+});
+
+test("转写没听清：不落她那句，这一轮也认不回来", async t => {
+  const { app } = await boot(t, { asr: () => asrFailed() });
+  const callId = await startCall(app);
+
+  const listened = await listen(app, callId);
+  assert.equal(listened.body.ok, false);
+  assert.equal(listened.status, 422);
+  assert.equal(listened.body.error?.code, "VOICE_UNHEARD");
+
+  const replied = await reply(app, callId, "turn_not_there");
+  assert.equal(replied.body.ok, false);
+  assert.equal(replied.status, 409);
+  assert.equal(replied.body.error?.code, "CALL_TURN_UNKNOWN");
+
+  const ended = await app.request("POST", "/call/end", { json: { agentId: AGENT, callId } });
+  assert.equal(ended.body.saved, false, "没听清的一场不算通话");
+  assert.equal(reopenThread(app.dataDir, AGENT).filter((row) => row.kind === "call").length, 0);
+});
+
+test("模型没接上：只留她已经说过的那句", async t => {
+  const { app } = await boot(t, { answer: false });
+  const callId = await startCall(app);
+  const turnId = await listenTurn(app, callId);
+
+  const pending = reply(app, callId, turnId);
+  const call = await app.models.waitForCallWhere((request) => /【电话里】/u.test(String(request?.systemPrompt ?? "")), "电话接话");
+  app.models.releaseError(call);
+  const replied = await pending;
+  assert.equal(replied.body.ok, false);
+  assert.equal(replied.status, 503);
+  assert.equal(replied.body.error?.code, "CALL_REPLY_EMPTY");
+
+  const early = await speak(app, callId, turnId);
+  assert.equal(early.status, 409, "没接上就没得念");
+
+  const ended = await app.request("POST", "/call/end", { json: { agentId: AGENT, callId } });
+  assert.equal(ended.body.saved, true);
+  const receipt = reopenThread(app.dataDir, AGENT).find((row) => row.kind === "call");
+  assert.equal(receipt.call.turns.length, 1, "只有转写能把她那句留在记录里");
+  assert.equal(receipt.call.turns[0].role, "user");
+  assert.equal(receipt.call.turns[0].text, TRANSCRIPT);
+});
+
+test("合成没成：字照回，声音给 null", async t => {
+  const { app } = await boot(t, { tts: "fail" });
+  const callId = await startCall(app);
+  const turnId = await listenTurn(app, callId);
+  assert.equal((await reply(app, callId, turnId)).body.ok, true);
+
+  const spoke = await speak(app, callId, turnId);
+  assert.equal(spoke.body.ok, true, "界面上有兜底：没声也要把字给她");
+  assert.equal(spoke.body.audio, null);
+
+  const ended = await app.request("POST", "/call/end", { json: { agentId: AGENT, callId } });
+  assert.equal(ended.body.saved, true);
+  assert.equal(reopenThread(app.dataDir, AGENT).find((row) => row.kind === "call").call.turns.length, 2);
+});
+
+test("挂了之后三段都不硬接", async t => {
+  const { app, spoken } = await boot(t);
+  const callId = await startCall(app);
+  const turnId = await listenTurn(app, callId);
+  const ended = await app.request("POST", "/call/end", { json: { agentId: AGENT, callId } });
+  assert.equal(ended.body.saved, true);
+  spoken.length = 0;
+
+  for (const res of [
+    await listen(app, callId),
+    await reply(app, callId, turnId),
+    await speak(app, callId, turnId),
+  ]) {
+    assert.equal(res.body.ok, false);
+    assert.equal(res.status, 409);
+    assert.equal(res.body.error?.code, "CALL_ENDED");
+  }
+  assert.equal(spoken.length, 0, "挂断之后别再合成");
+  assert.equal(reopenThread(app.dataDir, AGENT).find((row) => row.kind === "call").call.turns.length, 1);
+});
+
+test("错 agent 来挂电话：不掐她的，也不删这一场", async t => {
   const { app } = await boot(t);
-  const started = await app.request("POST", "/call/start", { json: { agentId: AGENT } });
-  const callId = started.body.callId;
-  await app.request("POST", "/call/end", { json: { agentId: AGENT, callId } });
-  const turn = await app.request("POST", "/call/turn", {
-    json: { agentId: AGENT, callId, voice: { data: WEBM.toString("base64"), mimeType: "audio/webm", durationMs: 1800 } },
+  const callId = await startCall(app);
+  await listenTurn(app, callId);
+
+  const wrong = await app.request("POST", "/call/end", { json: { agentId: OTHER, callId } });
+  assert.equal(wrong.body.ok, false);
+  assert.equal(wrong.status, 403);
+  assert.equal(wrong.body.error?.code, "CALL_FORBIDDEN");
+  assert.equal(reopenThread(app.dataDir, AGENT).filter((row) => row.kind === "call").length, 0, "别人的挂断不该留下记录");
+
+  const still = await listen(app, callId, { agentId: AGENT });
+  assert.equal(still.body.ok, true, "这一场还活着");
+  const otherAgent = await listen(app, callId, { agentId: OTHER });
+  assert.equal(otherAgent.status, 409, "别人的 agentId 认不到这一场");
+
+  const ended = await app.request("POST", "/call/end", { json: { agentId: AGENT, callId } });
+  assert.equal(ended.body.saved, true);
+  assert.equal(reopenThread(app.dataDir, AGENT).find((row) => row.kind === "call").call.turns.length, 2);
+});
+
+test("同一个 turnId 再要一次：不重跑模型，也不重合声音", async t => {
+  const { app, spoken } = await boot(t);
+  const callId = await startCall(app);
+  const turnId = await listenTurn(app, callId);
+
+  assert.equal((await reply(app, callId, turnId)).body.replyText, REPLY);
+  const again = await reply(app, callId, turnId);
+  assert.equal(again.body.ok, true);
+  assert.equal(again.body.replyText, REPLY);
+  assert.equal(again.body.repeated, true);
+  assert.equal(phoneCalls(app).length, 1, "模型只该跑一次");
+
+  const spoke = await speak(app, callId, turnId);
+  assert.equal(spoke.body.audio?.format, "wav");
+  const spokeAgain = await speak(app, callId, turnId);
+  assert.equal(spokeAgain.body.ok, true);
+  assert.equal(spokeAgain.body.repeated, true);
+  assert.equal(spokeAgain.body.audio?.data, spoke.body.audio?.data);
+  assert.equal(spoken.length, 1, "TTS 只该跑一次");
+});
+
+test("接话还在路上：同一个 turnId 再递进来当场拒掉", async t => {
+  const { app } = await boot(t, { answer: false });
+  const callId = await startCall(app);
+  const turnId = await listenTurn(app, callId);
+
+  const first = reply(app, callId, turnId);
+  const call = await app.models.waitForCallWhere((request) => /【电话里】/u.test(String(request?.systemPrompt ?? "")), "电话接话");
+  const second = await reply(app, callId, turnId);
+  assert.equal(second.body.ok, false);
+  assert.equal(second.status, 409);
+  assert.equal(second.body.error?.code, "CALL_BUSY");
+
+  app.models.release(call, REPLY);
+  const firstDone = await first;
+  assert.equal(firstDone.body.ok, true);
+  assert.equal(firstDone.body.replyText, REPLY);
+  assert.equal(phoneCalls(app).length, 1);
+});
+
+test("听这一句还没回来时，下一句不并着听", async t => {
+  let releaseAsr = null;
+  const { app, stages } = await boot(t, { asr: () => new Promise((resolve) => { releaseAsr = resolve; }) });
+  const callId = await startCall(app);
+
+  const first = listen(app, callId);
+  await waitFor(() => stages.includes("transcribe"), "这条录音走到转写出口");
+  const second = await listen(app, callId);
+  assert.equal(second.body.ok, false);
+  assert.equal(second.status, 409);
+  assert.equal(second.body.error?.code, "CALL_BUSY");
+
+  releaseAsr(asrReady());
+  const firstDone = await first;
+  assert.equal(firstDone.body.ok, true);
+  assert.equal(firstDone.body.transcript, TRANSCRIPT);
+});
+
+test("挂断竞态：接话还在路上她就挂了，这一轮不算", async t => {
+  const { app } = await boot(t, { answer: false });
+  const callId = await startCall(app);
+  const turnId = await listenTurn(app, callId);
+
+  const pendingReply = reply(app, callId, turnId);
+  const call = await app.models.waitForCallWhere((request) => /【电话里】/u.test(String(request?.systemPrompt ?? "")), "电话接话");
+  const ended = await app.request("POST", "/call/end", { json: { agentId: AGENT, callId } });
+  assert.equal(ended.body.ok, true);
+  assert.equal(ended.body.saved, true, "她已经说过的那句照样进记录");
+
+  app.models.release(call, REPLY);
+  const replied = await pendingReply;
+  assert.equal(replied.body.ok, false);
+  assert.equal(replied.status, 409);
+  assert.equal(replied.body.error?.code, "CALL_ENDED", "挂断之后回来的话不算这一轮");
+
+  const receipt = reopenThread(app.dataDir, AGENT).find((row) => row.kind === "call");
+  assert.equal(receipt.call.turns.length, 1);
+  assert.equal(receipt.call.turns[0].text, TRANSCRIPT);
+  assert.equal(receipt.call.turns.some((row) => row.text === REPLY), false, "晚到的那句不许塞进归档");
+});
+
+test("音色沿用接通时定下的那把", async t => {
+  const { app, spoken } = await boot(t, {
+    voiceModel: CHAT_MODEL,
+    voice: { enabled: true, voiceId: "clone_voice_01" },
   });
-  assert.equal(turn.body.ok, false);
-  assert.equal(turn.status, 409);
+  const callId = await startCall(app);
+  const turnId = await listenTurn(app, callId);
+  // 通话中途她把音色换了：这一场不该跟着换。
+  app.store.setPartnerSettings(AGENT, { voice: { enabled: true, voiceId: "clone_voice_02" } });
+  assert.equal((await reply(app, callId, turnId)).body.ok, true);
+
+  const spoke = await speak(app, callId, turnId);
+  assert.equal(spoke.body.ok, true, JSON.stringify(spoke.body));
+  assert.equal(spoken.length, 1);
+  assert.equal(spoken[0].audio?.voice, "clone_voice_01");
 });
 
 test("一句都没说的那场电话不落记录", async t => {
   const { app } = await boot(t);
-  const started = await app.request("POST", "/call/start", { json: { agentId: AGENT } });
-  const ended = await app.request("POST", "/call/end", { json: { agentId: AGENT, callId: started.body.callId } });
+  const callId = await startCall(app);
+  const ended = await app.request("POST", "/call/end", { json: { agentId: AGENT, callId } });
+  assert.equal(ended.body.ok, true);
   assert.equal(ended.body.saved, false);
   assert.equal(reopenThread(app.dataDir, AGENT).filter((row) => row.kind === "call").length, 0);
 });

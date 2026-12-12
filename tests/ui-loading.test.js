@@ -427,6 +427,11 @@ test("聊天清空后 seq 从 1 重来，轮询不会把旧窗口留在屏幕上
 function openHarness() {
   const h = panelHarness(["openPartner"]); h.context.current = null;
   h.context.partners = [{ id: "partner-a", name: "A" }, { id: "partner-b", name: "B" }];
+  // 通话那块不在这个夹具的范围里（只切了 openPartner 一片）。切伙伴时会顺手
+  // 收掉正在打的那一场，这里得有一个真的函数接住，否则那一行会 ReferenceError，
+  // 整个打开流程当场断掉。收场本身在 call-capture.test.js 与面板源码里验。
+  h.context.call = null;
+  h.context.closeCall = () => Promise.resolve();
   h.context.renderFriends = () => {}; h.context.renderAll = (list) => { h.context.painted = list; };
   // 分页的窗口状态在打开流程里要用到；这里只验打开本身，给最小替身。
   h.context.resetThreadWindow = () => { h.context.currentMessages = []; };
@@ -496,6 +501,27 @@ test("rapid A-B switch and removed current partner reject stale thread responses
   pending.resolve({ messages: [{ id: "removed-message" }] }); await flush();
   h.requests.filter((r) => r.path === "partners").forEach((r) => r.resolve({})); await again;
   assert.equal(h.context.painted[0].id, "b-message");
+});
+
+test("通话中切伙伴：先把正在打的那一场收掉，再打开新的聊天", async () => {
+  const h = openHarness();
+  const ended = [];
+  h.context.call = { agentId: "partner-a", callId: "call_1" };
+  h.context.closeCall = (options) => { ended.push(options ?? {}); return Promise.resolve(); };
+  const task = h.context.openPartner("partner-b");
+  assert.equal(ended.length, 1, "换人之前先挂断，不把旧通话带到新伙伴头上");
+  assert.equal(ended[0].hangup, true, "换人算真挂断，要把这一场交回后端");
+  h.requests[0].resolve({ messages: [] }); await task;
+  h.requests.find((r) => r.path === "partners")?.resolve({});
+
+  // 点回正在通话的那位：只收列表，不算换人，也不该把电话掐了。
+  const same = openHarness();
+  const kept = [];
+  same.context.current = "partner-a";
+  same.context.call = { agentId: "partner-a", callId: "call_2" };
+  same.context.closeCall = (options) => { kept.push(options ?? {}); return Promise.resolve(); };
+  await same.context.openPartner("partner-a");
+  assert.equal(kept.length, 0, "点当前伙伴不该收掉这一场");
 });
 
 test("引用块跟着消息一起出现：她看得见自己指的是哪一句", () => {

@@ -984,12 +984,14 @@ body.slot-embedded .chat.has-bg .composer::before {
   align-items: center;
   gap: 3px;
 }
+/* 没播到的那几根跟着波形自己的颜色走（浅一档），播到的压深。
+   以前这里写死 --ink-faint：那是页面灰，落到深色皮肤的气泡上就快看不见了。 */
 .voice-wave i {
   width: 3px;
   height: 9px;
   border-radius: 99px;
-  background: var(--ink-faint);
-  opacity: .9;
+  background: currentColor;
+  opacity: .34;
 }
 /* 播过的那几根：没播到的留浅，播到的压深，这一深一浅就是进度 */
 .voice-wave i.done { background: currentColor; opacity: .9; }
@@ -1007,7 +1009,9 @@ body.slot-embedded .chat.has-bg .composer::before {
   color: var(--voice-bg, var(--primary-ink));
   border-color: var(--voice-border, var(--line));
 }
-.voice-duration { flex: none; min-width: 20px; color: var(--ink-faint); font-size: 11px; text-align: right; }
+/* 时长用气泡自己的正文色（两侧各自读 --bubble-*-fg / 皮肤给的那组），只压淡一档。
+   跟着页面灰走的话，浅色皮偏淡、深色皮直接糊掉。 */
+.voice-duration { flex: none; min-width: 20px; color: inherit; opacity: .78; font-size: 11px; text-align: right; }
 .voice-unplayed-dot {
   flex: none;
   width: 7px;
@@ -1017,21 +1021,35 @@ body.slot-embedded .chat.has-bg .composer::before {
   box-shadow: 0 0 0 2px rgba(232, 155, 176, .18);
 }
 .voice-unplayed-dot[hidden] { display: none; }
+/* 「转文字／收起文字」是这条消息唯一的第二个动作，得看得出能点。
+   以前只有一层淡灰小字、连底和边都没有，压在有花纹的聊天背景上几乎找不到
+   （2026-12-12 她的截图）。改成常驻的小胶囊：纸底 + 描边 + 淡影，
+   放在气泡外面也咬得住背景。 */
 .voice-transcript-toggle {
   flex: none;
   align-self: center;
-  border: 0;
   margin-left: 2px;
-  padding: 3px 4px;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--ink-faint);
+  min-height: 24px;
+  padding: 3px 10px;
+  border: 1px solid var(--line, #e7dfd0);
+  border-radius: var(--r-pill, 999px);
+  background: var(--paper, #fffdf9);
+  color: var(--ink-soft, #767066);
   font: inherit;
   font-size: 11px;
+  line-height: 1.4;
   white-space: nowrap;
   cursor: pointer;
+  box-shadow: var(--sh-1);
+  transition: background .14s ease, color .14s ease, border-color .14s ease, transform .14s ease;
 }
-.voice-transcript-toggle:hover { background: var(--accent-soft); color: var(--primary-ink); }
+.voice-transcript-toggle:hover {
+  background: var(--accent-soft, #eef7f2);
+  color: var(--primary-ink, #2f6b52);
+  border-color: var(--accent-soft, #eef7f2);
+}
+.voice-transcript-toggle:active { transform: scale(.96); }
+.voice-transcript-toggle:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 .voice-transcript-line { margin-top: 6px; }
 .voice-transcript {
   max-width: min(330px, 100%);
@@ -3604,6 +3622,10 @@ button.music-src-tag:hover { background: #d7ebe1; color: var(--primary-ink, #2f6
 }
 .call-view[data-mode="speaking"] .call-state { color: var(--primary-deep); }
 .call-view[data-mode="thinking"] .call-state { color: var(--ink-soft); }
+.call-view[data-mode="listening"] .call-state { color: var(--primary-deep); }
+.call-view[data-mode="muted"] .call-state { color: var(--ink-soft); }
+.call-view[data-mode="synthesizing"] .call-state { color: var(--ink-soft); }
+.call-view[data-mode="error"] .call-state { color: var(--rose, #d8646a); }
 .call-stage {
   display: flex;
   flex-direction: column;
@@ -3669,6 +3691,7 @@ button.music-src-tag:hover { background: #d7ebe1; color: var(--primary-ink, #2f6
 }
 .call-hold:active { transform: scale(.985); }
 .call-hold.is-recording { background: var(--rose, #d8646a); }
+.call-hold.is-muted { background: var(--ink-soft, #8a8175); }
 .call-hold:disabled { opacity: .5; cursor: default; }
 .call-hangup {
   flex: none;

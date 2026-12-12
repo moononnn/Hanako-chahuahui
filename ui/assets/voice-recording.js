@@ -7,7 +7,7 @@
  *
  * 所以在这里用浏览器的 OfflineAudioContext.decodeAudioData 解开、重采样到
  * 16k、混成单声道，再编码成 PCM16 WAV；MIME 就是 audio/wav，不靠改后缀装样子。
- * 普通语音（finishVoice）和通话（finishCallVoice）两条路共用这一个 helper。
+ * 普通语音用这里的解码器；连续通话直接采 PCM，只复用这里的 WAV 编码。
  *
  * 两分钟封顶由调用方管；16k 单声道 PCM16 两分钟约 3.7MB，稳稳在后端 12MiB 内。
  */

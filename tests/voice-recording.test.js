@@ -3,7 +3,9 @@
  *
  * 钉住三件事：
  * 1. PCM16 WAV 的头字段和样本逐点对——这是上传给宿主转写的那份字节；
- * 2. 普通语音与通话两个出口确实共用 voice-recording.js，MIME 都是 audio/wav；
+ * 2. 普通语音那个出口走 voice-recording.js 的转换，MIME 是 audio/wav；
+ *    通话（2026-12-12 起免按键）不再经 MediaRecorder 收容器，收进来就是 PCM，
+ *    直接由 call-capture.js 编码成 WAV，两条出口共用的是同一份 WAV 编码器；
  * 3. 没有网页音频接口时给的是人话提示，不会把原始 webm 冒充成 wav。
  *
  * 这里只用 Node 里的纯函数、源码接线和隔离 harness；不碰真实麦克风，
@@ -82,17 +84,21 @@ test("PCM16 WAV：头字段是单声道 16k，样本钳位后逐点对齐", () =
   assert.equal(at(7), 0, "NaN 当 0，不写出坏帧");
 });
 
-test("两条出口共用同一个转换 helper，上传 MIME 都是 audio/wav", () => {
+test("普通语音仍走转换 helper；通话直接收 PCM 编成 WAV", () => {
   assert.match(PANEL, /import \{ recordedVoiceToWav \} from "\.\/assets\/voice-recording\.js"/);
   assert.equal(VOICE_WAV_MIME, "audio/wav", "helper 声明的容器就是宿主认的那个");
-  assert.equal(PANEL.split("recordedVoiceToWav(blob)").length - 1, 2, "恰好两个出口各转一次");
+  assert.equal(PANEL.split("recordedVoiceToWav(blob)").length - 1, 1, "现在只剩普通语音这一个出口");
 
-  for (const name of ["finishVoice", "finishCallVoice"]) {
-    const body = panelFunction(name);
-    assert.match(body, /recordedVoiceToWav\(blob\)/, `${name} 要过转换 helper`);
-    assert.match(body, /await blobToBase64\(wav\)/, `${name} 上传的是转出来的 wav`);
-    assert.match(body, /mimeType: "audio\/wav"/, `${name} 不许再报原始容器的 MIME`);
-  }
+  const body = panelFunction("finishVoice");
+  assert.match(body, /recordedVoiceToWav\(blob\)/, "普通语音要过转换 helper");
+  assert.match(body, /await blobToBase64\(wav\)/, "上传的是转出来的 wav");
+  assert.match(body, /mimeType: "audio\/wav"/, "普通语音不许再报原始容器的 MIME");
+
+  // 通话那条：AudioContext 收到的是 PCM，直接编码成 WAV，没有容器要转。
+  assert.doesNotMatch(PANEL, /finishCallVoice/, "通话不再用 MediaRecorder 那套收完整段再转");
+  assert.match(PANEL, /import \{[^}]*segmentToWavBytes[^}]*\} from "\.\/assets\/call-capture\.js"/);
+  assert.match(PANEL, /segmentToWavBytes\(segment\)/, "通话把断好的一句直接编成 wav");
+  assert.match(PANEL, /mimeType: "audio\/wav"/, "两个出口报给后端的都是 audio/wav");
 });
 
 test("解码这条路拿不到音频接口时：报可辨识的错，不静默冒充 wav", async () => {

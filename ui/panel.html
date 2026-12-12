@@ -214,10 +214,11 @@
         </div>
       </div>
       <div class="wait-cup-layer" id="wait-cup-layer" aria-hidden="true"><span class="wait-cup-slot" id="wait-cup-slot"></span></div>
-      <!-- 打电话（2026-12-07）：盖住整个聊天区。录音、转写、回复、播报，一轮一轮来。 -->
+      <!-- 打电话（2026-12-12）：盖住整个聊天区。接通就开麦，本地按音量断句，
+           听清、回话、合成一段段来；原来的说话键改成静音/恢复。 -->
       <div class="call-view" id="call-view" hidden role="dialog" aria-modal="true" aria-label="通话">
         <div class="call-top">
-          <span class="call-state" id="call-state">正在接通…</span>
+          <span class="call-state" id="call-state" aria-live="polite">正在接通…</span>
           <span class="call-timer" id="call-timer">00:00</span>
         </div>
         <div class="call-stage">
@@ -225,9 +226,9 @@
           <div class="call-name" id="call-name"></div>
           <div class="call-caption" id="call-caption" hidden></div>
         </div>
-        <div class="call-transcript" id="call-transcript"></div>
+        <div class="call-transcript" id="call-transcript" aria-live="polite"></div>
         <div class="call-actions">
-          <button class="call-hold" id="call-hold" type="button">点一下说话</button>
+          <button class="call-hold" id="call-hold" type="button" aria-pressed="false" title="再点一下恢复收音">静音</button>
           <button class="call-hangup" id="call-hangup" type="button">挂断</button>
         </div>
       </div>
@@ -407,6 +408,7 @@
     import { analyzeBackgroundUrl, buttonThemeFromSample } from "./assets/background-adaptive.js";
     import { ensureAudio, normalizeSettings, play as playMessageSound, profileFor } from "./assets/message-sound.js";
     import { recordedVoiceToWav } from "./assets/voice-recording.js";
+    import { createCallCapture, segmentToWavBytes } from "./assets/call-capture.js";
 
     const el = {
       shell: document.getElementById("shell"),
@@ -4731,7 +4733,9 @@
       let data;
       try { data = JSON.parse(text); } catch { data = { ok: false, raw: text.slice(0, 300) }; }
       if (!res.ok || data.ok === false) {
-        throw new Error(data?.error?.message || data?.raw || `HTTP ${res.status}`);
+        const error = new Error(data?.error?.message || data?.raw || `HTTP ${res.status}`);
+        error.code = data?.error?.code;
+        throw error;
       }
       return data;
     }
@@ -8391,6 +8395,8 @@
         foldAfterPick();
         return;
       }
+      // 通话中切了人：先把这一场收掉（麦、播放器都放下），不把旧通话带到新伙伴头上。
+      if (call && call.agentId !== agentId) void closeCall({ hangup: true });
       rememberComposerDraft();
       inputOwner = agentId;
       inputRevision += 1;
@@ -9092,18 +9098,25 @@
     });
     el.voiceButton?.addEventListener("contextmenu", (event) => event.preventDefault());
 
-    // ── 打电话（2026-12-07）─────────────────────────────────────────
+    // ── 打电话：接通就一直听着（2026-12-12）────────────────────────
     //
-    // 一场电话就是同一套录音和转写，只多一个循环：她说一句 → 听清 → ta 接一句
-    // → 播出来 → 回到「在听」。挂断了把这段存成一条通话记录。
+    // 不再按一下说一句：接通就开麦，声音在本地按音量断句（call-capture.js），
+    // 安静时一句都不上传。她说一句 → 只把这一句发去听清（call/listen）→
+    // 字幕一到就上屏 → 再要一句回话（call/reply）→ 字先上屏 →
+    // 要合成（call/speak）→ 有声音就放，放完自动接着听。
+    // 等请求、放声音的时候暂停收句：伙伴从扬声器里出来的声音不能又录回去。
+    //
+    // 通话是会话制的：挂断、切伙伴、页面收起都会把这一场的 session 作废，
+    // 每个 await 回来先核对 session，对不上就整段丢掉，不往新界面写。
+    const CALL_TURN_TIMEOUT_MS = 180000;
+
     let call = null;
-    let callRecorder = null;
-    let callChunks = [];
-    let callStream = null;
-    let callStartedAt = 0;
-    let callSending = false;
-    let callStarting = false;
-    let callPlayer = null;
+    // 每接一通用一个新号：旧那一场的结束回包回来时，不能拿它盖掉新通话的状态。
+    let callGeneration = 0;
+
+    function callLiving(session) {
+      return Boolean(session) && call === session && Boolean(session.callId);
+    }
 
     function setCallState(text, mode = "") {
       if (el.callState) el.callState.textContent = text;
@@ -9116,60 +9129,195 @@
     }
 
     function callNote(role, text) {
-      if (!el.callTranscript || !text) return;
+      const line = String(text ?? "").trim();
+      if (!el.callTranscript || !line) return;
       const row = document.createElement("div");
       row.className = `call-line call-line-${role}`;
-      row.textContent = text;
+      row.textContent = line;
       el.callTranscript.appendChild(row);
       el.callTranscript.scrollTop = el.callTranscript.scrollHeight;
     }
 
-    function releaseCallStream() {
-      if (!callStream) return;
-      for (const track of callStream.getTracks()) { try { track.stop(); } catch { /* 已经停了 */ } }
-      callStream = null;
+    function setCallCaption(text) {
+      if (!el.callCaption) return;
+      const line = String(text ?? "").trim();
+      el.callCaption.hidden = !line;
+      el.callCaption.textContent = line;
     }
 
-    function stopCallPlayer() {
-      if (!callPlayer) return;
-      try { callPlayer.pause(); } catch { /* 已经停了 */ }
-      callPlayer = null;
+    function setCallHold(label, muted = false) {
+      if (!el.callHold) return;
+      el.callHold.textContent = label;
+      el.callHold.classList.toggle("is-muted", muted);
+      el.callHold.setAttribute("aria-pressed", muted ? "true" : "false");
     }
 
-    function playCallAudio(audio) {
+    /** 停播放器：先把 promise settle 掉，await 那条才不会悬在那儿。 */
+    function stopCallPlayer(session) {
+      const entry = session?.player;
+      if (!entry) return;
+      session.player = null;
+      try { entry.settle(); } catch { /* 已经收过尾了 */ }
+    }
+
+    function playCallAudio(session, audio) {
       return new Promise((resolve) => {
-        if (!audio?.data) { resolve(); return; }
+        if (!callLiving(session) || !audio?.data) { resolve(); return; }
         let player;
         try {
           player = new Audio(`data:${audio.mimeType || "audio/wav"};base64,${audio.data}`);
         } catch { resolve(); return; }
-        callPlayer = player;
+        const entry = { settle: null };
         let done = false;
-        const finish = () => { if (done) return; done = true; if (callPlayer === player) callPlayer = null; resolve(); };
+        const finish = () => {
+          if (done) return;
+          done = true;
+          try { player.pause(); } catch { /* 还没开始放 */ }
+          if (session.player === entry) session.player = null;
+          resolve();
+        };
+        entry.settle = finish;
+        session.player = entry;
         player.addEventListener("ended", finish);
         player.addEventListener("error", finish);
         void player.play().catch(finish);
       });
     }
 
+    function resumeListening(session) {
+      if (!callLiving(session)) return;
+      if (session.muted) {
+        setCallState(session.capture ? "已静音" : "麦克风关着", "muted");
+        return;
+      }
+      session.capture?.setPaused(false);
+      setCallState("在听你说话", "listening");
+    }
+
+    async function startCallListening(session) {
+      if (!callLiving(session) || session.capture) return;
+      const capture = createCallCapture({
+        onSegment(segment) {
+          if (!callLiving(session) || session.capture !== capture) return;
+          if (session.busy || session.muted) return;
+          void callTurn(session, segment);
+        },
+      });
+      session.capture = capture;
+      setCallState("在开麦…", "listening");
+      try {
+        await capture.start();
+      } catch (error) {
+        if (!callLiving(session) || session.capture !== capture) { capture.stop(); return; }
+        // 权限或设备出问题：把原因写到通话界面上，麦和设备当场放掉，留一个重试口。
+        session.capture = null;
+        capture.stop();
+        session.muted = true;
+        const message = String(error?.message || "麦克风打不开");
+        console.warn("[call] capture failed", message);
+        setCallState("麦克风打不开", "error");
+        callNote("system", message);
+        setStatus(message);
+        setCallHold("重开麦克风", true);
+        return;
+      }
+      if (!callLiving(session) || session.capture !== capture) { capture.stop(); return; }
+      if (session.muted) { capture.setPaused(true); return; }
+      setCallState("在听你说话", "listening");
+      setCallHold("静音", false);
+    }
+
+    async function callTurn(session, segment) {
+      if (!callLiving(session) || session.busy) return;
+      session.busy = true;
+      session.turnSeq += 1;
+      const turnSeq = session.turnSeq;
+      const stale = () => !callLiving(session) || session.turnSeq !== turnSeq;
+      // 一开始就暂停收句：这一轮后面要等请求、放声音，不能把自己这边的动静录进去。
+      session.capture?.setPaused(true);
+      setCallState("在听清…", "thinking");
+      try {
+        // 通话这条不走录音器那套容器：收进来的本来就是 PCM，直接编码成 16k WAV。
+        const data = await blobToBase64(new Blob([segmentToWavBytes(segment)], { type: "audio/wav" }));
+        if (stale()) return;
+        const heard = await api("POST", "call/listen", {
+          agentId: session.agentId,
+          callId: session.callId,
+          voice: { data, mimeType: "audio/wav", durationMs: Math.round(segment.durationMs) },
+        }, { timeoutMs: CALL_TURN_TIMEOUT_MS });
+        if (stale()) return;
+        const transcript = String(heard?.transcript ?? "").trim();
+        const turnId = String(heard?.turnId ?? "");
+        if (!transcript || !turnId) throw new Error("这句没听清，再说一次");
+        callNote("me", transcript); // 自己那句：不等回话，先上屏，能回看
+        setCallState("在想…", "thinking");
+        const replied = await api("POST", "call/reply", {
+          agentId: session.agentId,
+          callId: session.callId,
+          turnId,
+        }, { timeoutMs: CALL_TURN_TIMEOUT_MS });
+        if (stale()) return;
+        const replyText = String(replied?.replyText ?? "").trim();
+        if (!replyText) throw new Error("这轮没接上话");
+        callNote("ta", replyText); // 伙伴那句：不等合成，字先上屏
+        setCallCaption(replyText);
+        // 合成和真的出声是两件事：合成那几秒还没声音，不能先说「正在说话」。
+        setCallState("在准备语音…", "synthesizing");
+        const spoken = await api("POST", "call/speak", {
+          agentId: session.agentId,
+          callId: session.callId,
+          turnId,
+        }, { timeoutMs: CALL_TURN_TIMEOUT_MS });
+        if (stale()) return;
+        if (spoken?.audio) {
+          setCallState("正在说话", "speaking");
+          await playCallAudio(session, spoken.audio);
+        } else {
+          callNote("system", "这句语音没合成出来，字幕还在");
+        }
+      } catch (error) {
+        if (stale()) return;
+        const message = String(error?.message || "这句没送出去");
+        if (error?.code === "CALL_ENDED") {
+          void closeCall();
+          setStatus(message);
+          return;
+        }
+        setStatus(message);
+        callNote("system", message);
+      } finally {
+        if (!stale()) {
+          session.busy = false;
+          resumeListening(session); // 放完了（或这一轮出错）自动接着听
+        }
+      }
+    }
+
     async function closeCall({ hangup = false } = {}) {
       const session = call;
-      call = null;
       if (!session) return;
-      if (session.timer) clearInterval(session.timer);
-      stopCallPlayer();
-      releaseCallStream();
-      if (callRecorder && callRecorder.state !== "inactive") { try { callRecorder.stop(); } catch { /* 已经停了 */ } }
-      callRecorder = null;
-      callChunks = [];
-      if (el.callView) { el.callView.hidden = true; el.callView.classList.remove("is-open"); }
+      call = null;
+      session.turnSeq += 1; // 在路上那些请求回来一律作废
+      session.busy = false;
+      if (session.timer) { clearInterval(session.timer); session.timer = null; }
+      stopCallPlayer(session);
+      if (session.capture) { session.capture.stop(); session.capture = null; }
+      setCallCaption("");
+      setCallHold("静音", false);
+      if (el.callView) {
+        el.callView.hidden = true;
+        el.callView.classList.remove("is-open");
+        el.callView.dataset.mode = "";
+      }
       if (!hangup || !session.callId) return;
       try {
         const ended = await api("POST", "call/end", { agentId: session.agentId, callId: session.callId }, { timeoutMs: 15000 });
+        // 等这个回包的几秒里她可能已经又接了一通：旧结束只当没看见，不去盖新界面。
+        if (call || session.generation !== callGeneration) return;
         if (ended.saved && current === session.agentId) await appendNew(session.agentId);
-        setStatus(ended.saved ? "通话结束" : "通话结束，这轮没等到人接");
+        if (!call && session.generation === callGeneration) setStatus(ended.saved ? "通话结束" : "通话结束，这轮没等到人接");
       } catch {
-        setStatus("通话已挂断");
+        if (!call && session.generation === callGeneration) setStatus("通话已挂断");
       }
     }
 
@@ -9180,101 +9328,73 @@
       if (el.callName) el.callName.textContent = partner?.name || agentId;
       if (el.callAvatar) void paintAvatar(el.callAvatar, agentId, partner?.name || agentId);
       if (el.callTranscript) el.callTranscript.innerHTML = "";
-      if (el.callCaption) { el.callCaption.hidden = true; el.callCaption.textContent = ""; }
+      setCallCaption("");
       if (el.callTimer) el.callTimer.textContent = "00:00";
+      setCallHold("静音", false);
       setCallState("正在接通…");
       if (el.callView) { el.callView.hidden = false; el.callView.classList.add("is-open"); }
-      call = { agentId, callId: "", startedAt: Date.now(), timer: null };
+      const session = {
+        agentId,
+        callId: "",
+        startedAt: Date.now(),
+        timer: null,
+        capture: null,
+        muted: false,
+        busy: false,
+        player: null,
+        turnSeq: 0,
+        generation: ++callGeneration,
+      };
+      call = session;
       try {
         const started = await api("POST", "call/start", { agentId }, { timeoutMs: 15000 });
-        if (!call) return;
-        call.callId = started.callId;
-        call.startedAt = Date.now();
+        const callId = String(started?.callId ?? "");
+        if (call !== session) {
+          // 接通比挂断慢了一步：这一场没人要了，替她把后端那场也收掉，不留空会话。
+          if (callId) void api("POST", "call/end", { agentId, callId }, { timeoutMs: 15000 }).catch(() => {});
+          return;
+        }
+        if (!callId) throw new Error("这会儿打不通");
+        session.callId = callId;
+        session.startedAt = Date.now();
         callNote("system", started.greeting || "接通了");
-        setCallState("在听你说话");
-        call.timer = setInterval(() => {
-          if (!call) return;
-          if (el.callTimer) el.callTimer.textContent = callClock(Date.now() - call.startedAt);
+        session.timer = setInterval(() => {
+          if (call !== session) return;
+          if (el.callTimer) el.callTimer.textContent = callClock(Date.now() - session.startedAt);
         }, 1000);
+        await startCallListening(session); // 接通就自动开麦，不用按键
       } catch (error) {
+        if (call !== session) return;
         const message = String(error?.message || "这会儿打不通");
         void closeCall();
         setStatus(message);
       }
     }
 
-    async function startCallVoice() {
-      if (!call || callStarting || callSending || callRecorder) return;
-      const mime = voiceMime();
-      if (!mime) { setStatus("这台设备录不了音"); return; }
-      callStarting = true;
-      try {
-        callStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
-      } catch (error) {
-        console.warn("[call] getUserMedia failed", error?.name, error?.message);
-        setStatus(micErrorText(error));
-        return;
-      } finally {
-        callStarting = false;
-      }
-      try {
-        callRecorder = new MediaRecorder(callStream, { mimeType: mime });
-      } catch {
-        releaseCallStream();
-        setStatus("这台设备录不了音");
-        return;
-      }
-      callChunks = [];
-      callStartedAt = Date.now();
-      callRecorder.addEventListener("dataavailable", (event) => { if (event.data?.size) callChunks.push(event.data); });
-      callRecorder.addEventListener("stop", () => { void finishCallVoice(); });
-      callRecorder.start();
-      el.callHold.classList.add("is-recording");
-      el.callHold.textContent = "点一下结束";
-    }
-
-    function stopCallVoice() {
-      if (callRecorder && callRecorder.state !== "inactive") { try { callRecorder.stop(); } catch { /* 已经停了 */ } }
-    }
-
-    async function finishCallVoice() {
+    function toggleCallMute() {
       const session = call;
-      const recorder = callRecorder;
-      callRecorder = null;
-      const elapsed = Date.now() - callStartedAt;
-      // 通话这条和上面普通语音走同一个转换 helper，MIME 也必须是 audio/wav。
-      const blob = new Blob(callChunks, { type: recorder?.mimeType || callChunks[0]?.type || "" });
-      callChunks = [];
-      releaseCallStream();
-      if (el.callHold) { el.callHold.classList.remove("is-recording"); el.callHold.textContent = "点一下说话"; }
-      if (!session || elapsed < 500 || !blob.size) return;
-      callSending = true;
-      if (el.callHold) el.callHold.disabled = true;
-      setCallState("在想…", "thinking");
-      try {
-        const wav = await recordedVoiceToWav(blob);
-        const data = await blobToBase64(wav);
-        const turn = await api("POST", "call/turn", {
-          agentId: session.agentId,
-          callId: session.callId,
-          voice: { data, mimeType: "audio/wav", durationMs: Math.min(elapsed, 120000) },
-        }, { timeoutMs: 180000 });
-        callNote("me", turn.transcript);
-        callNote("ta", turn.replyText);
-        if (el.callCaption) { el.callCaption.hidden = false; el.callCaption.textContent = turn.replyText; }
-        if (turn.audio) {
-          setCallState("正在说话", "speaking");
-          await playCallAudio(turn.audio);
+      if (!session) return;
+      if (!session.muted) {
+        session.muted = true;
+        if (session.capture) {
+          session.capture.setPaused(true);
+          setCallState("已静音", "muted");
+        } else {
+          setCallState("麦克风关着", "muted");
         }
-        if (call) setCallState("在听你说话");
-      } catch (error) {
-        const message = String(error?.message || "这句没送出去");
-        setStatus(message);
-        if (/听不清|没听|过了/.test(message)) callNote("system", message);
-        if (call) setCallState("在听你说话");
-      } finally {
-        callSending = false;
-        if (el.callHold) el.callHold.disabled = false;
+        setCallHold("继续听", true);
+        return;
+      }
+      session.muted = false;
+      setCallHold("静音", false);
+      if (!session.capture) {
+        void startCallListening(session); // 上一次没拿到麦：再试一下
+        return;
+      }
+      // 正在等回话/放声音的时候不要抢着恢复：收句留给这一轮结束时统一开。
+      if (!session.busy) {
+        session.capture.setPaused(false);
+        setCallState("在听你说话", "listening");
       }
     }
 
@@ -9283,10 +9403,11 @@
     el.callHold?.addEventListener("click", (event) => {
       event.preventDefault();
       if (el.callHold.disabled) return;
-      if (callRecorder) { stopCallVoice(); return; }
-      void startCallVoice();
+      toggleCallMute();
     });
     el.callHold?.addEventListener("contextmenu", (event) => event.preventDefault());
+    // 页面收起/卸载：麦和播放器当场放掉，不留一路没人管的录音。
+    window.addEventListener("pagehide", () => { if (call) void closeCall(); });
     el.pendingQuoteClear.addEventListener("click", () => {
       clearPendingQuote();
       setStatus("已取消引用");

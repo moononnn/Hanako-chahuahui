@@ -606,17 +606,39 @@
 [data-me-skin="outline"] .row.me .bubble,
 [data-ta-skin="outline"] .row.ta .bubble { border-width: 2px; }
 
-/* 深底那几套（星夜、赛博、霓虹雨）：语音胶囊那几样自带颜色会糊掉，换成浅的。
-   写成 :is() 一份名单：以后再加一套深底皮，只改这一行就行。 */
-:is([data-ta-skin="star"], [data-ta-skin="neon"], [data-ta-skin="rain"]) .voice-play {
+/* 深底那几套（星夜、赛博、霓虹雨）：语音胶囊自带的那点颜色在深底上糊成一片，
+   换成跟那侧正文同色的浅色。
+   这两枚属性都挂在 .chat 上，早先只写属性、没限定是哪一侧：伙伴一穿赛博，
+   她自己那条浅色皮肤的播放键、波形、时长也一并被刷成淡紫白，整条几乎看不见
+   （2026-12-12 她的截图：桃桃兔 对 霓虹）。所以只认「同侧」的深底皮，两侧各读
+   各的气泡正文色，不再写死一种浅紫。
+   以后再加一套深底皮，把 id 加进这两个 :is() 名单就行。 */
+:is([data-ta-skin="star"], [data-ta-skin="neon"], [data-ta-skin="rain"]) .row.ta .voice-play,
+:is([data-me-skin="star"], [data-me-skin="neon"], [data-me-skin="rain"]) .row.me .voice-play {
   background: rgba(255, 255, 255, .18);
-  color: #f3f0ff;
+  color: inherit;
   border-color: rgba(255, 255, 255, .42);
 }
-:is([data-ta-skin="star"], [data-ta-skin="neon"], [data-ta-skin="rain"]) .voice-wave { color: #dcd6ff; }
-:is([data-ta-skin="star"], [data-ta-skin="neon"], [data-ta-skin="rain"]) .voice-duration { color: rgba(236, 234, 255, .72); }
-:is([data-ta-skin="star"], [data-ta-skin="neon"], [data-ta-skin="rain"]) .voice-unplayed-dot { box-shadow: 0 0 0 2px rgba(255, 255, 255, .18); }
-:is([data-ta-skin="star"], [data-ta-skin="neon"], [data-ta-skin="rain"]) .voice-transcript { color: #eceaff; }
+:is([data-ta-skin="star"], [data-ta-skin="neon"], [data-ta-skin="rain"]) .row.ta .voice-play:hover,
+:is([data-me-skin="star"], [data-me-skin="neon"], [data-me-skin="rain"]) .row.me .voice-play:hover {
+  background: rgba(255, 255, 255, .28);
+}
+:is([data-ta-skin="star"], [data-ta-skin="neon"], [data-ta-skin="rain"]) .row.ta .voice-wave,
+:is([data-me-skin="star"], [data-me-skin="neon"], [data-me-skin="rain"]) .row.me .voice-wave {
+  color: inherit;
+}
+/* 暂停还得看得出是暂停：底色退淡、描边也跟着暗一档，不跟正在播的一个块头 */
+:is([data-ta-skin="star"], [data-ta-skin="neon"], [data-ta-skin="rain"]) .row.ta .voice-bubble.is-paused .voice-play,
+:is([data-me-skin="star"], [data-me-skin="neon"], [data-me-skin="rain"]) .row.me .voice-bubble.is-paused .voice-play {
+  background: rgba(255, 255, 255, .08);
+  border-color: rgba(255, 255, 255, .26);
+}
+:is([data-ta-skin="star"], [data-ta-skin="neon"], [data-ta-skin="rain"]) .row.ta .voice-unplayed-dot {
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, .18);
+}
+/* 时长与转写不用在这里另写：它们读的是气泡自己的正文色（见 panel.css）。
+   原先还多写了一条 .voice-transcript 的浅紫，可它本来就是 .row.* .bubble，
+   皮肤正文色特异度更高，那条从没真正生效过，反倒会串到「我」那边去。 */
 
 /* ============================================================
    设置页的小预览：用同一组变量，画两枚小气泡
