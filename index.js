@@ -39,6 +39,7 @@ import { buildAmbientContextText, buildDaybookText, buildFestivalResponseText, d
 // 茶话会自己的一天（2026-10-31）：天气与节日不借拾光记，自己查自己记。
 import {
   buildOwnDayContext,
+  decideWeatherMention,
   ownFestivalHasHint,
   ownFestivalOf,
   ownWeatherEvents,
@@ -6239,7 +6240,28 @@ export function apply(ctx) {
             day: today,
             period: daybookEntry(snapshot, "")?.period === true,
           });
-          contextText = buildAmbientContextText(snapshot, { periodNote: decision.include, userName: USER_NAME });
+          // 「窗外情境」也守同一道冷却（2026-12-12）：天气提醒那条早就有三小时口径，
+          // 主动消息这条路却是每轮都把同一片天再摆一遗。她 22:03 刚说过那边没下雪，
+          // 22:46 的跟进又带着「小雪轻飘」出去，于是就有了「你那边真飘起来了」。
+          const ambientWeather = decideWeatherMention({
+            weather: daybookEntry(snapshot, "")?.weather ?? null,
+            lastState: {
+              weatherLastMentionAt: store.getProactiveState(agentId).weatherLastMentionAt,
+              weatherLastFactKey: store.getProactiveState(agentId).weatherLastFactKey,
+            },
+            now,
+          });
+          contextText = buildAmbientContextText(snapshot, {
+            periodNote: decision.include,
+            userName: USER_NAME,
+            includeWeather: ambientWeather.should,
+          });
+          if (ambientWeather.should && ambientWeather.factKey) {
+            store.setProactiveState(agentId, {
+              weatherLastMentionAt: Date.now(),
+              weatherLastFactKey: ambientWeather.factKey,
+            });
+          }
           periodNotePending = decision.include;
           const previous = store.getGlobalSettings().proactivePeriodNote;
           if (JSON.stringify(previous ?? null) !== JSON.stringify(decision.state)) {

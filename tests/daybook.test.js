@@ -115,6 +115,20 @@ test("主动消息只取共享天气，不重复搬整段日子账本", () => {
   assert.equal(buildAmbientContextText({ schemaVersion: DAYBOOK_SCHEMA_VERSION, weather: null }), "");
 });
 
+test("冷却期内不摆窗外那块：同一片天不在两条主动消息里各说一遍（2026-12-12）", () => {
+  // 她 22:03 说过那边没下雪，22:46 的跟进又带着「小雪轻飘」出去，成了「你那边真飘起来了」。
+  // 冷却由 decideWeatherMention 在调用方判，这里只钉住：说不带就真的一个字不带。
+  const text = buildAmbientContextText(SNAPSHOT, { includeWeather: false });
+  assert.ok(!text.includes("【窗外情境】"));
+  assert.ok(!text.includes("窗外阴着"));
+  assert.ok(!text.includes("°C"));
+  assert.equal(text, "", "只有天气时，不带天气就没有情境可给");
+  // 身体那块不受天气冷却影响：它自己的周期由头还是照样给。
+  const period = buildAmbientContextText(SNAPSHOT, { includeWeather: false, periodNote: true });
+  assert.ok(period.includes("【她现在的身体】"));
+  assert.ok(!period.includes("【窗外情境】"));
+});
+
 test("生理期作为主动找我的由头：给的时候写清边界，不提第几天也不给医疗建议", () => {
   const off = buildAmbientContextText(SNAPSHOT, { periodNote: false });
   assert.ok(!off.includes("【她现在的身体】"), "没轮到这一轮就不许带身体状态");

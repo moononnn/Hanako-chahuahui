@@ -2566,7 +2566,11 @@ test("生理期也能成为主动找我的由头：一个周期只给一次，�
   assert.match(app, /periodNoteDecision,/, "周期判断得用共用那段纯逻辑");
   assert.match(app, /if \(daybookOn\(\)\) \{\s*\n\s*const snapshot = await readDaybook\(ctx\);/, "生理期由头归「拾光记今日情境」这一个开关管，不另开一层");
   assert.match(app, /const decision = periodNoteDecision\(store\.getGlobalSettings\(\)\.proactivePeriodNote, \{\s*\n\s*day: today,\s*\n\s*period: daybookEntry\(snapshot, ""\)\?\.period === true,/, "只认共享快照里的那个布尔，不去猜天数");
-  assert.match(app, /buildAmbientContextText\(snapshot, \{ periodNote: decision\.include, userName: USER_NAME \}\)/);
+  assert.match(app, /buildAmbientContextText\(snapshot, \{\s*\n\s*periodNote: decision\.include,/, "情境文本仍由这次快照拼，带 periodNote");
+  // 窗外情境也守三小时冷却（2026-12-12）：她刚说过那边没下雪，下一轮主动又把同一片天摆出去。
+  assert.match(app, /const ambientWeather = decideWeatherMention\(\{/, "主动消息的窗外情境要过同一道天气冷却");
+  assert.match(app, /includeWeather: ambientWeather\.should,/, "冷却期内不带窗外那块");
+  assert.match(app, /weatherLastFactKey: ambientWeather\.factKey,/, "摆过一次要记账，否则下一轮还会再摆");
   assert.match(app, /if \(periodNotePending\) \{\s*\n\s*store\.setGlobalSettings\(\{ proactivePeriodNote: \{ day: dayKey\(now\), noted: true \} \}\)/, "记账得在真的发出去之后，不能在拼提示词时就算数");
   assert.match(app, /periodNotePending = decision\.include;/);
   // 记账必须落在 appendPartnerMessage 之后：前面那些空正文、重复措辞、清楚度复核拦下的都不算。
