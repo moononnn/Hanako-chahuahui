@@ -59,7 +59,14 @@ test("伙伴做的表情也能右键：收进表情包、另存为", () => {
   assert.match(panel, /\/\^img_\/u\.test\(stickerId\)/, "自制表情（img_）可以收，图库表情（stk_）不乱收");
   assert.match(panel, /stickerMenuButton\("另存为图片"/, "多一个另存入口");
   assert.match(panel, /function saveChatImageAs\(img, id\)/, "另存要真把字节拿出来写成文件");
-  assert.match(panel, /link\.download = name/, "用下载的方式落地");
+  // 2026-12-11：她点另存直接被回「已另存」、没处选位置（link.download 静默落下载目录）。
+  // 正路改成宿主的保存对话框，她挑好位置才写盘。
+  assert.match(panel, /hana\.resources\.saveFile\(\{ suggestedName: name, mimeType: type, contentBase64 \}\)/, "另存走宿主保存框");
+  assert.match(panel, /const contentBase64 = await blobToBase64\(blob\)/, "字节要转成 base64 交给宿主");
+  assert.match(panel, /if \(kind === "saved"\) \{ setStatus\("已另存"\); return; \}/, "saved 才报已另存");
+  assert.match(panel, /if \(kind === "canceled"\)/, "取消不是失败，也不当成存好了");
+  assert.match(panel, /function saveChatImageByDownload\(blob, name\)/, "宿主没这条路才退回下载");
+  assert.match(panel, /link\.download = name/, "退路仍用下载的方式落地");
   // 伙伴生的图不需要「允许参考」：它本身就是参考别的表情做出来的。
   assert.match(panel, /!String\(img\?\.dataset\?\.chatSticker \|\| ""\)\.trim\(\) && String\(img\?\.dataset\?\.senderRole \|\| ""\) === "user"/, "参考授权只给她自己发的图");
 });

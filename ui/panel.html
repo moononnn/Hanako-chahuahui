@@ -4045,7 +4045,7 @@
       }
     }
 
-    /** 把这张图存到本地（浏览器的下载目录），文件名带上它是聊天里的哪张。 */
+    /** 把这张图存到本地：交给宿主弹系统保存框，她自己挑位置和文件名。 */
     async function saveChatImageAs(img, id) {
       closeImageCollectMenu();
       setStatus("正在另存…");
@@ -4055,21 +4055,46 @@
         const response = await fetch(src);
         if (!response.ok) throw new Error("取不到原图");
         const blob = await response.blob();
-        const type = String(blob.type || "image/png");
+        // 宿主只认干净的 MIME；带 charset 之类的参数会被它当非法值退回来。
+        const type = String(blob.type || "image/png").split(";")[0].trim() || "image/png";
         const ext = type.includes("jpeg") ? "jpg" : (type.split("/")[1] || "png");
         const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "");
-        const name = `茶话会_${String(id || "图片")}_${stamp}.${ext}`.replace(/[\\/:*?"<>|]/g, "_");
-        const link = document.createElement("a");
-        link.href = URL.createObjectURL(blob);
-        link.download = name;
-        document.body.appendChild(link);
-        link.click();
-        link.remove();
-        setTimeout(() => URL.revokeObjectURL(link.href), 5000);
+        const name = `茶话会_${String(id || "图片")}_${stamp}.${ext}`.replace(/[\\/:*?"<>|]/g, "_").slice(0, 120);
+        // 2026-12-11：她点了另存却直接说「已另存」，没有选位置的地方——那是 link.download 在
+        // 宿主里静默落到下载目录。正路走宿主的保存对话框：她选好位置宿主才写盘。
+        if (typeof hana?.resources?.saveFile === "function") {
+          try {
+            const contentBase64 = await blobToBase64(blob);
+            const result = await hana.resources.saveFile({ suggestedName: name, mimeType: type, contentBase64 });
+            const kind = String(result?.kind || "");
+            if (kind === "saved") { setStatus("已另存"); return; }
+            if (kind === "canceled") { setStatus("取消另存了"); return; }
+            if (kind === "conflict") { setStatus("那个文件刚被别处改过，没敢覆盖，换个名字或位置再存一次"); return; }
+            throw new Error(kind ? `另存返回 ${kind}` : "另存没有回音");
+          } catch (hostError) {
+            // 宿主这条路走不通（老版本、卡片没授权）才退回下载目录，并且如实说清楚。
+            if (/cancel/i.test(String(hostError?.message || ""))) throw hostError;
+            saveChatImageByDownload(blob, name);
+            setStatus(`宿主没给保存框（${hostError.message}），已落到下载文件夹`);
+            return;
+          }
+        }
+        saveChatImageByDownload(blob, name);
         setStatus("已另存");
       } catch (error) {
         setStatus(`没存下来：${error.message}`);
       }
+    }
+
+    /** 最后一级退路：走浏览器下载，落到默认下载目录。 */
+    function saveChatImageByDownload(blob, name) {
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(blob);
+      link.download = name;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(link.href), 5000);
     }
 
     async function paintReferenceUseAction(event, owner, attachmentId, request) {

@@ -136,6 +136,7 @@ import { migrateLegacyFacts } from "./lib/fact-migration.js";
 import { applyAdaptationCorrection, buildAdaptationCorrectionSpec, listAdaptationForUser, parseAdaptationCorrection, revokeAdaptationGuide } from "./lib/adaptation-correction.js";
 import { inferObservedGuide } from "./lib/observed.js";
 import { dayKey } from "./lib/days.js";
+import { normalizeLifeDay, pickProfileHits, touchProfileHits, touchDayHits, promoteProfileRows, lifeDayText, lifeProfileText } from "./lib/life-log.js";
 import { advanceRelationship, disclosureRatio, getStage, mergeRelationship, relationshipNote, retractRelationshipSource, SEED_PICK_TIERS, SEED_TIER_IDS, seedByPick, seedFromTrace, traceSizeFromFiles, zeroSeed } from "./lib/relationship.js";
 import {
   adaptationCandidate,
@@ -1201,6 +1202,28 @@ export function apply(ctx) {
     } catch {
       return null;
     }
+  };
+
+  /**
+   * 伙伴自己的生活（2026-12-11）：当天说过、拍过的都算账；旧事只在被问到时才给。
+   * 当天账每轮注入，跨天自然作废；档案按她这一句命中才注入。任何一步读不到都回空串，别把整条回复拖垮。
+   */
+  const lifeTextFor = (agentId, herText = "") => {
+    try {
+      const day = normalizeLifeDay(store.getProactiveState(agentId)?.lifeDay, dayKey(new Date()));
+      let profile = store.getLifeProfile(agentId);
+      const picked = pickProfileHits(profile, { text: String(herText ?? "") });
+      const touched = picked.ids.length ? touchProfileHits(profile, picked.ids) : profile;
+      // 当天账的 hits 得自己涨，否则普通自述永远到不了升级阈值（「我也整了一碗」这句会死在当天）。
+      // 只存一次：写回去的就是 dayNow，后面别再拿旧 day 写一遍。
+      const dayHit = touchDayHits(day, { text: String(herText ?? "") });
+      const dayNow = dayHit.changed ? dayHit.day : day;
+      if (dayHit.changed) store.setProactiveState(agentId, { lifeDay: dayNow });
+      const promoted = promoteProfileRows(dayNow, touched);
+      if (promoted !== profile) store.saveLifeProfile(agentId, promoted);
+      return [lifeDayText(dayNow, { person: USER_NAME }), lifeProfileText(picked.rows, { person: USER_NAME })]
+        .filter(Boolean).join("\n");
+    } catch { return ""; }
   };
 
   /**
@@ -11255,6 +11278,8 @@ export function apply(ctx) {
       }),
       // 今日穿搭（2026-11-26）：让她知道自己今天穿着什么，被人评价时接得住。
       apparelText: apparelContextText(todayLookOf(agentId)?.look, USER_NAME),
+      // 你自己这边的生活（2026-12-11）：当天说过、拍过的都算账；旧事只在被问到时给。
+      lifeText: lifeTextFor(agentId, latestUser?.text),
       // 口吻样本（2026-11-30）：从 ta 自己更早的发言里抽几句当口气参照。
       // 只取「跳过最近窗口」的那批——最近那批正是现在这股冷腔，拿它当样本等于自己跟自己学。
       // 守卫（同日第二层）：检测到漂移时，样本从「漂移开始之前」那段挑、多给两句，
