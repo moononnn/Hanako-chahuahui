@@ -222,7 +222,7 @@
           <span class="call-timer" id="call-timer">00:00</span>
         </div>
         <div class="call-stage">
-          <div class="call-avatar" id="call-avatar"></div>
+          <div class="call-avatar" id="call-avatar"><span class="ph">?</span><img class="im" alt="" hidden></div>
           <div class="call-name" id="call-name"></div>
           <div class="call-caption" id="call-caption" hidden></div>
         </div>
@@ -6622,6 +6622,7 @@
       const head = document.createElement("button");
       head.type = "button";
       head.className = "call-receipt-head";
+      head.setAttribute("aria-expanded", "false");
       const icon = document.createElement("span");
       icon.className = "call-receipt-icon";
       icon.textContent = "☎";
@@ -6645,6 +6646,7 @@
       }
       head.addEventListener("click", () => {
         body.hidden = !body.hidden;
+        head.setAttribute("aria-expanded", String(!body.hidden));
         toggle.textContent = body.hidden ? "查看" : "收起";
       });
       card.append(head, body);

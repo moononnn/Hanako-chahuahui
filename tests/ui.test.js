@@ -3367,3 +3367,36 @@ test("自己发出的邀请能撤回：不许一直卡在「邀请已发出」�
   assert.match(togetherCoreSrc, /export async function performTogetherAction\(/);
   assert.match(fs.readFileSync(new URL("../lib/listen-together-tool.js", import.meta.url), "utf8"), /performTogetherAction\(/, "宿主那层壳也得走核心");
 });
+
+test("通话页的头像跟聊天头一个结构：能贴图，也能露出首字", () => {
+  // 2026-12-12 现场：通话页那个 .call-avatar 是个空 div，paintAvatar/applyAvatarImage
+  // 找的 .ph 和 .im 一个都没有，头像那块永远是空的。
+  const box = panel.match(/<div class="call-avatar" id="call-avatar">([\s\S]*?)<\/div>/);
+  assert.ok(box, "通话页上该有个头像容器");
+  assert.match(box[1], /<span class="ph">/, "首字那块（.ph）得在容器里");
+  assert.match(box[1], /<img class="im"[^>]*\shidden(\s|>)/, "贴图那块（.im）也得在，默认收着");
+
+  const css = panelCss.match(/\.call-avatar \{[\s\S]*?\n\}/);
+  assert.ok(css, "头像样式得在");
+  assert.match(css[0], /width: 92px;/, "尺寸照原样，不趁机改版");
+  assert.match(css[0], /height: 92px;/);
+  assert.match(css[0], /display: grid;[\s\S]*?place-items: center;/, "拉不到图时首字要居中");
+  assert.match(panelCss, /\.call-avatar \.im\[hidden\][^{]*\{[^}]*display: none;/, "display:block 会盖掉 [hidden]：没头像时得真收起来");
+});
+
+test("通话记录：折叠真能收起来，按钮的 aria-expanded 跟着状态走", () => {
+  // 同一批问题：.call-receipt-body 的 display:flex 盖掉了 UA 的 [hidden]，
+  // 「查看/收起」点了半天正文一直摊着。
+  assert.match(panelCss, /\.call-receipt-body\[hidden\][^{]*\{[^}]*display: none;/, "display:flex 会盖掉 [hidden]，得单独兜一条");
+  const start = panel.indexOf("function renderCallReceipt(");
+  const end = panel.indexOf("function renderVoiceMessage(");
+  assert.ok(start > 0 && end > start, "面板里该有通话记录那张卡");
+  const block = panel.slice(start, end);
+  assert.match(block, /head\.setAttribute\("aria-expanded", "false"\)/, "一上来是收着的，读屏也得知道");
+  assert.match(
+    block,
+    /body\.hidden = !body\.hidden;[\s\S]{0,120}?head\.setAttribute\("aria-expanded", String\(!body\.hidden\)\)/,
+    "点一下 aria-expanded 跟着翻",
+  );
+  assert.match(block, /toggle\.textContent = body\.hidden \? "查看" : "收起"/, "字还是原来的查看/收起");
+});

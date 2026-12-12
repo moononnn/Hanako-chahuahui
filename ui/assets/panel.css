@@ -3640,6 +3640,12 @@ button.music-src-tag:hover { background: #d7ebe1; color: var(--primary-ink, #2f6
   overflow: hidden;
   background: var(--accent-soft, #eef6f1);
   box-shadow: 0 12px 26px rgba(120, 96, 64, .16);
+  /* 拉不到头像就露首字（paintAvatar 往 .ph 里写）：居中摆着，跟聊天头那个小头像一个道理。 */
+  display: grid;
+  place-items: center;
+  color: var(--primary-ink);
+  font-size: 34px;
+  font-weight: 700;
 }
 .call-avatar img,
 .call-avatar canvas {
@@ -3648,6 +3654,10 @@ button.music-src-tag:hover { background: #d7ebe1; color: var(--primary-ink, #2f6
   object-fit: cover;
   display: block;
 }
+/* 上面那个 display:block 会盖掉浏览器默认的 [hidden]：图一旦挂上去，
+   光把它标成 hidden 是没用的。换到没头像的伙伴身上时得真关掉，露出首字。 */
+.call-avatar .im[hidden],
+.call-avatar .ph[hidden] { display: none; }
 .call-name { font-size: 16px; font-weight: 600; }
 .call-caption {
   max-width: 88%;
@@ -3727,4 +3737,7 @@ button.music-src-tag:hover { background: #d7ebe1; color: var(--primary-ink, #2f6
 .call-receipt-icon { color: var(--primary-deep, #3f7f68); }
 .call-receipt-toggle { margin-left: auto; color: var(--ink-soft); font-size: 12px; }
 .call-receipt-body { display: flex; flex-direction: column; gap: 6px; padding: 4px 12px 12px; }
+/* 上面那条 display:flex 会盖掉浏览器默认的 [hidden]：折叠那一下本该收起正文，
+   结果一直摊着。这里把隐藏摆回真正隐藏，只认这一块。 */
+.call-receipt-body[hidden] { display: none; }
 

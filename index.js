@@ -15494,6 +15494,21 @@ export function apply(ctx) {
         return callJsonError(c, 409, "CALL_ENDED", "这一场电话已经结束了");
       }
 
+      /**
+       * 递给模型的一条历史：形状照 app-contract 来——
+       * 她说的给字符串，ta 自己说过的给 parts 数组。
+       *
+       * 宿主只收这个形状（2026-12-12 14:07 现场：两次 models.stream.failed
+       * 都是「assistant.content must be an array.」，紧跟着 call.reply.failed，
+       * 那句回复压根没轮到合成——这里按字符串递了 ta 的历史，整条流当场被打回）。
+       */
+      function callHistoryMessage(role, text) {
+        const body = String(text ?? "");
+        return role === "assistant"
+          ? { role: "assistant", content: [{ type: "text", text: body }] }
+          : { role: "user", content: body };
+      }
+
       /** 电话里的那一句：只要口语、短、不分条，不描述画面也不发链接。 */
       async function draftCallReply(agentId, session) {
         const knowing = store.getKnowing(agentId);
@@ -15509,8 +15524,9 @@ export function apply(ctx) {
         const recent = store.getThread(agentId).messages
           .filter((row) => !row.recalled && row.role && String(row.text ?? "").trim() && ["user", "assistant"].includes(row.role))
           .slice(-8)
-          .map((row) => ({ role: row.role, content: String(row.text).slice(0, 800) }));
-        const said = session.turns.slice(-12).map((row) => ({ role: row.role === "assistant" ? "assistant" : "user", content: row.text }));
+          .map((row) => callHistoryMessage(row.role, String(row.text).slice(0, 800)));
+        const said = session.turns.slice(-12)
+          .map((row) => callHistoryMessage(row.role === "assistant" ? "assistant" : "user", row.text));
         const result = await generateReply(ctx, {
           systemPrompt: [
             renderPersona(persona, { userName: USER_NAME, nameFallback: true }),

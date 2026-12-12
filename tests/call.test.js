@@ -51,15 +51,39 @@ function asrFailed(error = "听不清") {
 }
 
 /**
+ * 宿主对消息形状是真挑的（2026-12-12 14:07 现场）：
+ * assistant 的正文只收 parts 数组，递字符串整条流当场打回——
+ * `models.stream.failed` = 「assistant.content must be an array.」，紧跟着 `call.reply.failed`，
+ * 那句回复压根没轮到合成。以前的桩子什么都收，所以这条路一直没人发现；
+ * 这里按 app-contract 把形状钉住：user 给字符串，assistant 给 [{type:"text",text}]。
+ */
+function callShapeProblem(request) {
+  for (const row of Array.isArray(request?.messages) ? request.messages : []) {
+    if (row?.role === "assistant") {
+      if (!Array.isArray(row.content)) return "assistant.content must be an array.";
+      if (!row.content.length) return "assistant.content must not be empty.";
+      for (const part of row.content) {
+        if (part?.type !== "text" || typeof part.text !== "string") return "assistant.content only accepts text parts.";
+      }
+      continue;
+    }
+    if (row?.role === "user" && typeof row.content !== "string") return "user.content must be a string.";
+  }
+  return null;
+}
+
+/**
  * @param asr  转写出口；给函数就由用例自己决定回什么（也可以挂着不给）。
  * @param tts  "ok" 正常回一段 WAV；"fail" 让合成这条路直接报错。
  * @param answer 接话规则；给 false 就由用例自己在模型挂起时放行。
  * @param voice 伙伴的音色设置。
  * stages 记下三段实际发生的顺序：transcribe → model → tts。
+ * shapeViolations 记下电话那条流递错的形状（桩子照宿主的原话把它打回去）。
  */
 async function boot(t, { asr = null, tts = "ok", answer = true, voiceModel = TTS_MODEL, voice = null } = {}) {
   const spoken = [];
   const stages = [];
+  const shapeViolations = [];
   const app = await bootChahuahui({ seed(store, ctx) {
     store.setGlobalSettings({ voiceModel });
     if (voice) store.setPartnerSettings(AGENT, { voice });
@@ -94,11 +118,18 @@ async function boot(t, { asr = null, tts = "ok", answer = true, voiceModel = TTS
   t.after(() => fs.rmSync(app.dataDir, { recursive: true, force: true }));
   const rawStream = app.models.stream;
   app.models.stream = (request) => {
-    if (/【电话里】/u.test(String(request?.systemPrompt ?? ""))) stages.push("model");
+    if (/【电话里】/u.test(String(request?.systemPrompt ?? ""))) {
+      stages.push("model");
+      const problem = callShapeProblem(request);
+      if (problem) {
+        shapeViolations.push({ error: problem, messages: request.messages });
+        return Promise.reject(new Error(problem));
+      }
+    }
     return rawStream(request);
   };
   if (answer) app.models.answer((request) => /【电话里】/u.test(String(request?.systemPrompt ?? "")), REPLY);
-  return { app, spoken, stages };
+  return { app, spoken, stages, shapeViolations };
 }
 
 async function startCall(app, agentId = AGENT) {
@@ -391,6 +422,48 @@ test("音色沿用接通时定下的那把", async t => {
   assert.equal(spoke.body.ok, true, JSON.stringify(spoke.body));
   assert.equal(spoken.length, 1);
   assert.equal(spoken[0].audio?.voice, "clone_voice_01");
+});
+
+test("接话带历史：她的照旧是字符串，ta 自己说过的那几句是 parts 数组", async t => {
+  const { app, shapeViolations } = await boot(t);
+  // 聊天记录里先有几句，ta 也说过一句：这段历史跟着电话一起递过去。
+  app.store.appendMessage(AGENT, { role: "user", text: "今天有点累" });
+  app.store.appendMessage(AGENT, { role: "assistant", text: "那就早点睡" });
+  const callId = await startCall(app);
+
+  const firstTurn = await listenTurn(app, callId);
+  const replied = await reply(app, callId, firstTurn);
+  assert.equal(replied.body.ok, true, JSON.stringify(replied.body));
+  assert.equal(replied.body.replyText, REPLY);
+  assert.deepEqual(shapeViolations.map((row) => row.error), [], "带近期历史的这条流不该被宿主认成错形状");
+
+  // 下一轮：这一场里 ta 刚接的那句也要带进上下文，形状一样得对。
+  const secondTurn = await listenTurn(app, callId);
+  const again = await reply(app, callId, secondTurn);
+  assert.equal(again.body.ok, true, JSON.stringify(again.body));
+  assert.equal(again.body.replyText, REPLY);
+  assert.deepEqual(shapeViolations.map((row) => row.error), [], "第二轮也不能再糊涂");
+
+  const calls = phoneCalls(app);
+  assert.equal(calls.length, 2, "两轮都走模型");
+  for (const [index, entry] of calls.entries()) {
+    const rows = entry.request.messages;
+    const assistantRows = rows.filter((row) => row.role === "assistant");
+    assert.ok(assistantRows.length > 0, `第 ${index + 1} 轮得真的带上 ta 说过的话`);
+    for (const row of assistantRows) {
+      assert.ok(Array.isArray(row.content), "ta 的正文要给 parts 数组");
+      assert.equal(row.content[0]?.type, "text");
+      assert.equal(typeof row.content[0]?.text, "string");
+    }
+    for (const row of rows.filter((one) => one.role === "user")) {
+      assert.equal(typeof row.content, "string", "她说的照旧给字符串");
+    }
+  }
+  // 第二轮该带上上一轮 ta 刚接的那句（不能只记住她说的）
+  assert.ok(
+    calls[1].request.messages.some((row) => row.role === "assistant" && row.content?.[0]?.text === REPLY),
+    "同一边电话里的上一句也要进上下文",
+  );
 });
 
 test("一句都没说的那场电话不落记录", async t => {
