@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import { buildMoodProbe } from "../lib/mood-probe.js";
 import { dayKey } from "../lib/days.js";
 
@@ -68,7 +69,14 @@ test("没传读取函数也不炸：给空账，不给假数", () => {
   assert.match(text, /未结算/);
 });
 
-test("真注册进 app 的那个探针：从今日账和真实流水里取数，不改任何东西", async () => {
+test("真注册进 app 的那个探针：从今日账和真实流水里取数，不改任何东西", async (t) => {
+  // 发布包里这个探针整块被哨兵剥掉（2026-12-13 发布副本测试踩到）：
+  // 先看源码里还有没有它，没有就如实 skip；有就必须真的注册上。
+  const source = fs.readFileSync(new URL("../index.js", import.meta.url), "utf8");
+  if (!source.includes("chahuahui_mood_probe")) {
+    t.skip("发布形态：内测探针被哨兵整块剥离");
+    return;
+  }
   const { bootChahuahui } = await import("./helpers/app-harness.js");
   const { readMoodLog } = await import("../lib/mood-log.js");
   const app = await bootChahuahui({
