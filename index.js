@@ -598,7 +598,7 @@ import {
   listHostImageProviders,
   mimeOfImageBytes,
 } from "./lib/host-image.js";
-import { normalizeImageTier, chatImagePrompt, parseChatImage, pickPhotoShare, pickPhotoOpportunity, pickPhotoMoment, pickReasonPhoto, pickSelfSticker, hasImagePromise, stripImagePromises, hasStickerPromise, photoSharePrompt, streetViewPhotoPrompt, shouldDegradePhotoShare, photoShareBlockers, imageSceneExclusions, registerDevImageTier, IMAGE_TIERS, GLOBAL_IMAGE_LIMITS } from "./lib/chat-image.js";
+import { normalizeImageTier, chatImagePrompt, parseChatImage, pickPhotoShare, pickPhotoOpportunity, pickPhotoMoment, pickReasonPhoto, pickSelfSticker, hasImagePromise, stripImagePromises, hasStickerPromise, photoSharePrompt, streetViewPhotoPrompt, shouldDegradePhotoShare, photoShareBlockers, imageSceneExclusions, IMAGE_TIERS, GLOBAL_IMAGE_LIMITS } from "./lib/chat-image.js";
 // 她按住说话的语音条（2026-12-07）：录音落盘 + 宿主转写，伙伴读到的是字。
 import { normalizeUserVoice, transcribeUserVoice } from "./lib/voice-input.js";
 // 今日穿搭（2026-11-26）：一天一套，跨天作废；只负责状态与提示词，不另开生图通道。
@@ -806,8 +806,8 @@ if (DEV_TOOLS && fs.existsSync(new URL("./lib/local-dev.js", import.meta.url))) 
 // 发布前若发现 test 档进了包，按 PUBLISHING.md「红线与坑」拦下（见 AGENTS.md 同名一节）。
 if (DEV_TOOLS && fs.existsSync(new URL("./lib/dev-image-tier.js", import.meta.url))) {
   try {
-    const { DEV_IMAGE_TIER } = await import("./lib/dev-image-tier.js");
-    if (registerDevImageTier(DEV_IMAGE_TIER)) devImageTierActive = DEV_IMAGE_TIER.id;
+    const { DEV_IMAGE_TIER, DEV_IMAGE_TIER_ACTIVE } = await import("./lib/dev-image-tier.js");
+    if (DEV_IMAGE_TIER_ACTIVE) devImageTierActive = DEV_IMAGE_TIER.id;
   } catch { /* 私有模块形状不对就当没有这个档位，不影响正常生图 */ }
 }
 // __CHAHUAHUI_DEV_ONLY_END__

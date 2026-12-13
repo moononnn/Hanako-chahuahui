@@ -107,11 +107,6 @@
         "file": "manifest.json",
         "from": "    \"app/resources.write\",",
         "to": ""
-      },
-      {
-        "file": "index.js",
-        "from": ", registerDevImageTier",
-        "to": ""
       }
     ]
   },

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  registerDevImageTier, normalizeImageTier, photoShareChance, chatImagePrompt, pickPhotoShare,
+  registerExtraImageTier, normalizeImageTier, photoShareChance, chatImagePrompt, pickPhotoShare,
   GLOBAL_IMAGE_LIMITS, PARTNER_IMAGE_LIMITS, IMAGE_TIERS,
 } from "../lib/chat-image.js";
 
@@ -11,17 +11,17 @@ import {
  * 这组用例锁住「三样必须一起给」，以后少给一样就当场红。
  */
 test("开发档位只给额度不算生效：概率和意愿缺一就整档退回", () => {
-  assert.equal(registerDevImageTier({ id: "probe_only_limits", global: 50, partner: 50 }), false, "没有概率和意愿不能注册");
+  assert.equal(registerExtraImageTier({ id: "probe_only_limits", global: 50, partner: 50 }), false, "没有概率和意愿不能注册");
   assert.equal(normalizeImageTier("probe_only_limits"), "off", "注册失败就不该被当成有效档位");
   assert.equal(IMAGE_TIERS.includes("probe_only_limits"), false, "失败的注册不能留下档位名");
   assert.equal(GLOBAL_IMAGE_LIMITS.probe_only_limits, undefined);
 
-  assert.equal(registerDevImageTier({ id: "probe_no_willing", global: 50, partner: 50, chance: 0.5 }), false, "有概率没意愿也不行");
-  assert.equal(registerDevImageTier({ id: "probe_bad_chance", global: 50, partner: 50, chance: 0, willingness: "x" }), false, "概率为 0 等于关着");
+  assert.equal(registerExtraImageTier({ id: "probe_no_willing", global: 50, partner: 50, chance: 0.5 }), false, "有概率没意愿也不行");
+  assert.equal(registerExtraImageTier({ id: "probe_bad_chance", global: 50, partner: 50, chance: 0, willingness: "x" }), false, "概率为 0 等于关着");
 });
 
 test("三样给齐：档位、额度、发图概率、提示词意愿都到位", () => {
-  const ok = registerDevImageTier({
+  const ok = registerExtraImageTier({
     id: "probe_full", global: 50, partner: 50, chance: 0.7,
     willingness: "【发图意愿：测试档】这一档愿意主动发图。",
   });
