@@ -695,6 +695,8 @@
     /** 从设置页跳进来的单次建档动作；消费后立刻清掉 URL，避免 bootChat 重入。 */
     let launchAction = null;
     let statusTimer = null;
+    /** 头像单击的短延时：这期间来了双击就让它（戳一下）优先。 */
+    let avatarSettingsTimer = 0;
 
     /**
      * 左边那块伙伴展板收不收。
@@ -8019,8 +8021,12 @@
       el.settingsView.hidden = true;
       el.settingsFrame.src = "about:blank";
     }
-    function openSettingsView() {
-      el.settingsFrame.src = `settings.html?embedded=1&t=${Date.now()}`;
+    function openSettingsView(partnerId = "") {
+      // 点头像进来的话，把伙伴带上：设置页自己会直接翻到 ta 那一页（2026-12-12）。
+      const wanted = String(partnerId ?? "").trim();
+      el.settingsFrame.src = wanted
+        ? `settings.html?embedded=1&partner=${encodeURIComponent(wanted)}&t=${Date.now()}`
+        : `settings.html?embedded=1&t=${Date.now()}`;
       el.settingsView.hidden = false;
     }
     function favoriteTime(at) {
@@ -9470,15 +9476,30 @@
     window.addEventListener("keydown", (event) => {
       if (event.key === "Escape" && !el.imageLightbox.hidden) closeImageLightbox();
     });
-    el.chatAvatar.addEventListener("dblclick", () => void doAction(current));
+    el.chatAvatar.addEventListener("dblclick", () => {
+      // 双击是「戳一下」，它会把前面那次单击的延时取消掉。
+      clearTimeout(avatarSettingsTimer);
+      void doAction(current);
+    });
+    // 单击头像 = 去这位伙伴的设置页（2026-12-12）。
+    // 跟双击戳一下共用同一个元素，所以单击要等一小会儿：这期间来了双击就让路。
+    el.chatAvatar.addEventListener("click", () => {
+      if (!current) return;
+      clearTimeout(avatarSettingsTimer);
+      avatarSettingsTimer = setTimeout(() => openSettingsView(current), 240);
+    });
     // 双击是鼠标语言，键盘也得能用同一个动作（回车/空格）
     el.chatAvatar.tabIndex = 0;
     el.chatAvatar.setAttribute("role", "button");
-    el.chatAvatar.setAttribute("aria-label", "戳一下");
+    el.chatAvatar.setAttribute("aria-label", "打开伙伴设置");
+    el.chatAvatar.title = "点一下看设置，双击戳一下";
+    // 键盘走同一个动作：标签写的是「打开伙伴设置」，回车就该干这件事（2026-12-12）；
+    // 「戳一下」留在双击上，鼠标用户照旧。
     el.chatAvatar.addEventListener("keydown", (event) => {
       if (event.key === "Enter" || event.key === " ") {
         event.preventDefault();
-        void doAction(current);
+        if (!current) return;
+        openSettingsView(current);
       }
     });
     el.input.addEventListener("keydown", (event) => {

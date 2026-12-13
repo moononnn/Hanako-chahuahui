@@ -2023,6 +2023,16 @@ test("表情抽屉：打开时按钮也得回一声，亮法跟图片按钮一�
   assert.match(panel, /el\.emojiButton\.classList\.remove\("is-open", "is-pop"\);/, "收起就灭掉，别留一块亮在那儿");
 });
 
+test("点头像直接去这位伙伴的设置页（2026-12-12）", () => {
+  assert.match(panel, /function openSettingsView\(partnerId = ""\)/, "设置页入口能带伙伴");
+  assert.match(panel, /settings\.html\?embedded=1&partner=\$\{encodeURIComponent\(wanted\)\}/, "带 partner 参数打开");
+  assert.match(panel, /el\.chatAvatar\.addEventListener\("click",[\s\S]{0,160}?openSettingsView\(current\)/, "单击头像走设置");
+  assert.match(panel, /let avatarSettingsTimer = 0;/, "单击要等一小会儿，别抢双击的戳一下");
+  assert.match(panel, /clearTimeout\(avatarSettingsTimer\);[\s\S]{0,60}?doAction\(current\)/, "双击照旧是戳一下");
+  assert.match(settings, /get\("partner"\)/, "设置页认得这个参数");
+  assert.match(settings, /setTab\("partners"\);\s*await openPartner\(wantedPartner\)/, "直接翻到那位伙伴");
+});
+
 test("工具栏收纳：录音那颗点完不收，图片和音乐收（2026-12-12）", () => {
   // 录一句得点两下：开始、结束。第一下就把那格收回去，她就得重新展开才能停——
   // 实机试一次就碰上了。所以只有图片、音乐这两颗点完自动收回。

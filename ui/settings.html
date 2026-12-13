@@ -6597,6 +6597,12 @@
         // 地区三个下拉也套手帐风的外壳（原生 select 只留值和事件）。
         dressSelects(document);
         await reloadSettings();
+        // 从聊天页点头像进来的：直接翻到那位伙伴的设置页（2026-12-12）。
+        const wantedPartner = String(new URLSearchParams(window.location.search).get("partner") ?? "").trim();
+        if (wantedPartner) {
+          setTab("partners");
+          await openPartner(wantedPartner);
+        }
         void refreshVideoStatus();
         // 生图模型列表得单独问宿主；拉不到不影响其它设置显示，也不阻塞页面。
         void loadImageModels();
