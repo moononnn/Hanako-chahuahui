@@ -5216,8 +5216,9 @@
         ? countComposerLines(horizontalWidth) >= 2
         : countComposerLines(stackedWidth) >= 2;
       if (shouldStack === stacked) return;
-      // 转竖排时那一列只站得下两颗，展开的先收起来。
-      if (shouldStack) setComposerMore(false);
+      // 横竖切换时把展开的先收起来：两种布局的展开方式不同（横向滑出 / 向上浮层），
+      // 带着开着状态跨过去会莫名地蹦一下。
+      setComposerMore(false);
       flipComposerTools(() => el.composerRow.classList.toggle("is-stacked", shouldStack));
     }
     function settleComposerAfterLayout() {

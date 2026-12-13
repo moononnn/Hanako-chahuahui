@@ -1717,8 +1717,35 @@ body.slot-embedded .chat.has-bg .composer::before {
 .plus-btn svg { transition: transform .28s cubic-bezier(.22, .68, .36, 1); }
 .composer-tools.is-open .plus-btn svg { transform: rotate(135deg); }
 .composer-tools.is-open .plus-btn { color: var(--primary-deep); border-color: var(--primary); background: var(--accent-soft); }
-/* 字写多了转竖排，那一列本来就窄：不展开，免得三个按钮叠成一条长龙。 */
-.composer-row.is-stacked .composer-more { display: none; }
+/*
+ * 竖排（字写多了）时那一列只站得下一颗：展开区不再撑宽那一列，
+ * 改成浮在上方的小碟子（2026-12-12 实机反馈）：输入框一长，按加号什么都不出来。
+ * 位置相对 composer-row，left: 0 对齐最左那颗，不挡输入框也不改列宽。
+ */
+.composer-row.is-stacked .composer-more {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 8px);
+  z-index: 6;
+  width: auto;
+  padding: 6px;
+  gap: var(--tool-gap);
+  border: 1px solid var(--line-soft);
+  border-radius: var(--r-md);
+  background: var(--paper);
+  box-shadow: var(--sh-2);
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(4px) scale(.96);
+  transform-origin: left bottom;
+  transition: opacity .16s ease, transform .22s cubic-bezier(.22, .68, .36, 1), visibility .22s;
+}
+.composer-row.is-stacked .composer-tools.is-open .composer-more {
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+  pointer-events: auto;
+}
 @media (prefers-reduced-motion: reduce) {
   .composer-more,
   .plus-btn svg { transition: none; }
