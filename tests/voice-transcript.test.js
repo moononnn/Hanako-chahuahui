@@ -11,6 +11,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 
 import {
+  classifyTranscriptFailure,
   customTranscriptReady,
   normalizeTranscriptConfig,
   transcriptEndpoint,
@@ -189,4 +190,35 @@ test("设置里存得住、读回来 Key 只给星号、测试路由拿探针音
   assert.equal(probes.length, 1, "测试要真的发一次转写请求");
   assert.equal(probes[0].input.providerId, "openai", "测试用的就是设置里那一条模型");
   assert.equal(probes[0].input.modelId, "whisper-1");
+});
+
+/** 宿主按 manifest.network.allowedHosts 卡域名时，得说清是「没放行」而不是「连不上」（2026-12-12）。 */
+test("自定义地址没在名单里：报 blocked，不报成网络故障", async () => {
+  const blocked = Object.assign(
+    new Error('Plugin network.fetch host "api.openai.com" is not declared in manifest network.allowedHosts'),
+    { code: "PLUGIN_NETWORK_HOST_NOT_ALLOWED" },
+  );
+  const result = await transcribeWithCustomEndpoint({
+    fetchImpl: async () => { throw blocked; },
+    config: { source: "custom", baseUrl: "https://api.openai.com/v1", modelName: "whisper-1", apiKey: "sk-x" },
+    bytes: Buffer.from("RIFFxxxxWAVE"),
+    format: "wav",
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.reason, "host-blocked", "原因要单独一档，不能混成 network");
+  assert.match(result.message, /不在茶话会声明的域名里/u);
+  assert.match(result.message, /本机服务/u);
+  assert.equal(classifyTranscriptFailure(`${result.error} ${result.message}`), "blocked");
+});
+
+/** 真连不上还是 network：两档不能互相吃掉。 */
+test("连接失败仍然归 network 一档", async () => {
+  const result = await transcribeWithCustomEndpoint({
+    fetchImpl: async () => { throw new Error("fetch failed"); },
+    config: { source: "custom", baseUrl: "http://127.0.0.1:8080/v1", modelName: "whisper-1", apiKey: "sk-x" },
+    bytes: Buffer.from("RIFFxxxxWAVE"),
+    format: "wav",
+  });
+  assert.equal(result.reason, "network");
+  assert.equal(classifyTranscriptFailure(`${result.error} ${result.message}`), "network");
 });

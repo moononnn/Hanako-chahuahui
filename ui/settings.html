@@ -534,7 +534,7 @@
         <small class="detail-field-note" id="global-audio-note"></small>
       </article>
       <article class="setting-card" id="voice-transcript-card">
-        <div class="card-title"><div><h3>听我说话（语音转写）</h3><p>你发语音、打电话时，那段录音先转成字，伙伴读到的就是这句字。默认交给 Hana 已配好的转写模型；也可以自己填一个 OpenAI 兼容的转写地址（本机跑的 whisper 之类就填本机地址），两边都只是换「谁把那句话听出来」。</p></div></div>
+        <div class="card-title"><div><h3>听我说话（语音转写）</h3><p>你发语音、打电话时，那段录音先转成字，伙伴读到的就是这句字。默认交给 Hana 已配好的转写模型；也可以自己填一个 OpenAI 兼容的转写地址。注意：宿主只放行应用声明过的域名，所以云端服务目前填了也连不上，本机跑的 whisper 之类把地址填成 <code>http://127.0.0.1:端口/v1</code> 就能用。两边都只是换「谁把那句话听出来」。</p></div></div>
         <div class="detail-field" id="voice-transcript-host"></div>
         <div class="detail-actions">
           <button class="soft-button" id="voice-transcript-save" type="button">保存</button>
@@ -2463,9 +2463,11 @@
         } else {
           const why = data?.kind === "auth"
             ? "Key 没过（401/403）"
-            : data?.kind === "network"
-              ? "那个地址连不上"
-              : (data?.detail || data?.reason || "没通过");
+            : data?.kind === "blocked"
+              ? "这个地址不在应用声明的域名里，宿主不让连。本机服务（127.0.0.1 / localhost）可以直接用"
+              : data?.kind === "network"
+                ? "那个地址连不上"
+                : (data?.detail || data?.reason || "没通过");
           note.textContent = `没通：${why}`;
         }
       } catch (error) {

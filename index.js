@@ -15710,7 +15710,9 @@ export function apply(ctx) {
         const raw = `${result?.error ?? ""} ${result?.message ?? ""} ${result?.reason ?? ""}`;
         const kind = classifyTranscriptFailure(raw);
         const configProblem = /not.?configured|没配好|missing-key|没给转写这扇门|not-configured/iu.test(raw) || kind === "auth";
-        const reachable = Boolean(result?.ok) || (!configProblem && kind !== "network" && result?.reason !== "not-configured");
+        // blocked 也算没通：宿主拦下域名这事，不能报成“链路到了”（2026-12-12）。
+        const reachable = Boolean(result?.ok)
+          || (!configProblem && kind !== "network" && kind !== "blocked" && result?.reason !== "not-configured");
         return c.json({
           ok: true,
           reachable,
