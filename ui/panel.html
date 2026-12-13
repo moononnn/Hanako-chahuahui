@@ -8025,6 +8025,126 @@
       const text = bubbleTimeText(at);
       return text || "以前";
     }
+
+    /** 把旧卡片里的音频地址放掉：重画、关窗、取消收藏都走这里，别让 blob 一直挂着。 */
+    function releaseFavoriteVoices() {
+      for (const node of el.favoritesList.querySelectorAll(".favorite-voice")) {
+        node.dispatchEvent(new Event("favorites-release"));
+      }
+    }
+
+    /**
+     * 收藏里的语音条（2026-12-12）：跟聊天里那条同一套控件——圆播放键、波形、时长、转文字。
+     * 收藏只存了整段文字，没有逐字时间轴，所以波形只走进度，不做逐字点亮。
+     */
+    function favoriteVoicePlayer(item) {
+      const wrap = document.createElement("div");
+      wrap.className = "favorite-voice";
+      const bubble = document.createElement("div");
+      bubble.className = "voice-bubble";
+      const main = document.createElement("div");
+      main.className = "voice-main";
+      const play = document.createElement("button");
+      play.type = "button";
+      play.className = "voice-play";
+      play.setAttribute("aria-label", "播放语音");
+      const icon = document.createElement("span");
+      icon.className = "voice-play-icon";
+      icon.textContent = "▶";
+      play.appendChild(icon);
+      const wave = document.createElement("span");
+      wave.className = "voice-wave";
+      for (let index = 0; index < 11; index += 1) wave.appendChild(document.createElement("i"));
+      const duration = document.createElement("span");
+      duration.className = "voice-duration";
+      duration.textContent = formatVoiceDuration(item.voice?.durationMs);
+      main.append(play, wave, duration);
+      bubble.appendChild(main);
+      wrap.appendChild(bubble);
+
+      const toggle = document.createElement("button");
+      toggle.type = "button";
+      toggle.className = "voice-transcript-toggle";
+      toggle.textContent = "转文字";
+      wrap.appendChild(toggle);
+      const transcript = document.createElement("div");
+      transcript.className = "favorite-voice-text";
+      transcript.textContent = item.text || "这条语音没有留下文字";
+      transcript.hidden = true;
+      wrap.appendChild(transcript);
+      toggle.addEventListener("click", () => {
+        transcript.hidden = !transcript.hidden;
+        toggle.textContent = transcript.hidden ? "转文字" : "收起文字";
+      });
+
+      const audio = new Audio();
+      audio.preload = "metadata";
+      let audioLoading = null;
+      let objectUrl = "";
+      const loadAudio = () => {
+        if (!audioLoading) {
+          audioLoading = hana.api.fetch(`favorites/${encodeURIComponent(item.id)}/voice`)
+            .then((response) => {
+              if (!response.ok) throw new Error("语音文件不在了");
+              return response.blob();
+            })
+            .then((blob) => {
+              objectUrl = URL.createObjectURL(blob);
+              audio.src = objectUrl;
+            })
+            // 没加载成功就把缓存清掉，下次点还能重试
+            .catch((error) => { audioLoading = null; throw error; });
+        }
+        return audioLoading;
+      };
+      audio.addEventListener("loadedmetadata", () => {
+        duration.textContent = formatVoiceDuration(audio.duration * 1000);
+      });
+      const bars = [...wave.querySelectorAll("i")];
+      let lastDone = -1;
+      const paintWave = () => {
+        const ratio = audio.duration ? Math.min(1, audio.currentTime / audio.duration) : 0;
+        const done = audio.ended ? bars.length : Math.round(ratio * bars.length);
+        if (done === lastDone) return;
+        lastDone = done;
+        bars.forEach((bar, index) => bar.classList.toggle("done", index < done));
+      };
+      audio.addEventListener("timeupdate", paintWave);
+      const setPlaying = (on) => {
+        const held = !on && !audio.ended && audio.currentTime > 0;
+        bubble.classList.toggle("is-playing", on);
+        bubble.classList.toggle("is-paused", held);
+        icon.textContent = on ? "Ⅱ" : "▶";
+        play.setAttribute("aria-label", on ? "暂停语音" : held ? "继续播放语音" : "播放语音");
+      };
+      audio.addEventListener("play", () => setPlaying(true));
+      audio.addEventListener("pause", () => setPlaying(false));
+      audio.addEventListener("ended", () => { setPlaying(false); paintWave(); });
+      play.addEventListener("click", async () => {
+        if (!audio.paused) { audio.pause(); return; }
+        if (!audio.src) {
+          play.disabled = true;
+          bubble.classList.add("is-loading");
+          try {
+            await loadAudio();
+          } catch (error) {
+            setStatus(error.message || "这条语音播不出来");
+            return;
+          } finally {
+            play.disabled = false;
+            bubble.classList.remove("is-loading");
+          }
+        }
+        try { await audio.play(); } catch { setStatus("这条语音播不出来"); }
+      });
+      wrap.addEventListener("favorites-release", () => {
+        audio.pause();
+        audio.removeAttribute("src");
+        if (objectUrl) { URL.revokeObjectURL(objectUrl); objectUrl = ""; }
+        audioLoading = null;
+      }, { once: true });
+      return wrap;
+    }
     async function removeFavoriteItem(id) {
       try {
         await api("DELETE", `favorites/${encodeURIComponent(id)}`);
@@ -8033,6 +8153,7 @@
       } catch (error) { setStatus(error.message || "这条收藏没取消掉"); }
     }
     async function renderFavorites() {
+      releaseFavoriteVoices();
       el.favoritesList.replaceChildren();
       try {
         const data = await api("GET", "favorites");
@@ -8057,28 +8178,7 @@
           const body = document.createElement("div");
           body.className = "favorite-item-body";
           if (item.kind === "voice") {
-            const play = document.createElement("button");
-            play.type = "button";
-            play.className = "favorite-play";
-            play.textContent = "▶ 播放语音";
-            play.addEventListener("click", async () => {
-              play.disabled = true;
-              try {
-                const response = await hana.api.fetch(`favorites/${encodeURIComponent(item.id)}/voice`);
-                if (!response.ok) throw new Error("语音文件不在了");
-                const audio = new Audio(URL.createObjectURL(await response.blob()));
-                await audio.play();
-                audio.addEventListener("ended", () => URL.revokeObjectURL(audio.src), { once: true });
-              } catch (error) { setStatus(error.message || "这条语音播不出来"); }
-              finally { play.disabled = false; }
-            });
-            body.appendChild(play);
-            if (item.text) {
-              const transcript = document.createElement("span");
-              transcript.className = "favorite-transcript";
-              transcript.textContent = item.text;
-              body.appendChild(transcript);
-            }
+            body.appendChild(favoriteVoicePlayer(item));
           } else {
             body.textContent = item.text || "（空消息）";
           }
@@ -8105,7 +8205,10 @@
       el.favoritesView.hidden = false;
       void renderFavorites();
     }
-    function closeFavoritesView() { el.favoritesView.hidden = true; }
+    function closeFavoritesView() {
+      releaseFavoriteVoices();
+      el.favoritesView.hidden = true;
+    }
     window.addEventListener("message", (event) => {
       if (event.source !== el.settingsFrame.contentWindow) return;
       if (event.data?.type === "chahuahui:close-settings") {

@@ -182,9 +182,25 @@ body.slot-embedded .slot-band-title {
 .favorite-item-foot { display: flex; justify-content: flex-end; margin-top: 8px; }
 .favorite-remove { border: 0; padding: 4px 7px; border-radius: var(--r-sm); background: transparent; color: var(--ink-faint); font: inherit; font-size: 11px; cursor: pointer; }
 .favorite-remove:hover { background: #fdeff3; color: var(--blossom); }
-.favorite-play { border: 1px solid var(--line); border-radius: var(--r-md); padding: 7px 11px; background: var(--accent-soft); color: var(--primary-ink); font: inherit; cursor: pointer; }
-.favorite-play:disabled { opacity: .55; cursor: wait; }
-.favorite-transcript { display: block; margin-top: 6px; color: var(--ink-soft); }
+/* 收藏里的语音条（2026-12-12）：跟聊天里那条同一套控件（播放键 / 波形 / 时长 / 转文字），
+   不再是自己那颗「播放语音」按钮。卡片里没有气泡皮肤，所以给它一层主题淡底当答。 */
+.favorite-voice { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.favorite-voice .voice-bubble {
+  padding: 7px 11px;
+  border-radius: var(--r-md);
+  background: var(--accent-soft);
+  color: var(--primary-ink);
+}
+.favorite-voice-text {
+  width: 100%;
+  margin-top: 2px;
+  color: var(--ink-soft);
+  font-size: 13px;
+  line-height: 1.7;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.favorite-voice-text[hidden] { display: none; }
 
 /* ── 好友列表 ─────────────────────────── */
 .friends {
