@@ -660,6 +660,15 @@
           <span class="track"><span></span></span><span class="switch-label">关闭</span>
         </button>
       </article>
+      <article class="setting-card compact">
+        <div class="setting-copy">
+          <h3>允许伙伴打电话过来</h3>
+          <p>打开之后，熟悉起来的伙伴偶尔会打一通电话：屏幕下方浮出一条邀请，接不接都在你。打多密由它自己的性子和你们的熟悉程度决定，一天最多两通、一周最多七通；响了没人接就算没接，不会追着再响。</p>
+        </div>
+        <button class="switch" id="call-invite-switch" type="button" role="switch" aria-checked="false">
+          <span class="track"><span></span></span><span class="switch-label">关闭</span>
+        </button>
+      </article>
       <article class="setting-card">
         <div class="subsetting">
           <div class="card-title"><div><h3>安静时间</h3><p id="quiet-copy">这段时间默认都在休息，特别惦记时仍可留一句。嫌受限就整段关掉。</p></div></div>
@@ -1707,6 +1716,8 @@
         ["rhythm-switch", rhythmOn, false, "打开", "关闭"],
         ["rhythm-style-switch", styleOn, !rhythmOn, "参考", "不参考"],
         ["rhythm-proactive-switch", proactiveOn, false, "允许", "关闭"],
+        // 打电话属于「主动联系」这一层：总闸关着的时候这一项也不该开。
+        ["call-invite-switch", globalSettings.callInviteEnabled === true, !proactiveOn, "允许", "关闭"],
       ]) {
         const button = document.getElementById(id);
         button.disabled = disabled;
@@ -4003,6 +4014,10 @@
     document.getElementById("rhythm-style-switch").addEventListener("click", async () => {
       const next = globalSettings.rhythmStyleEnabled === false;
       if (await saveGlobal({ rhythmStyleEnabled: next }, next ? "以后会参考表达习惯" : "已关闭表达习惯参考")) paintGlobal();
+    });
+    document.getElementById("call-invite-switch").addEventListener("click", async () => {
+      const next = globalSettings.callInviteEnabled !== true;
+      if (await saveGlobal({ callInviteEnabled: next }, next ? "以后伙伴可以打电话找你" : "已关闭，伙伴不会再打过来")) paintGlobal();
     });
     document.getElementById("rhythm-proactive-switch").addEventListener("click", async () => {
       const next = globalSettings.rhythmProactiveEnabled !== true;

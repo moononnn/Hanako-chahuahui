@@ -317,6 +317,18 @@
           <div><strong>引用这条消息</strong><span id="pending-quote-text"></span></div>
           <button type="button" id="pending-quote-clear" aria-label="取消引用">×</button>
         </div>
+        <!-- 来电邀请（2026-12-13）：只在响铃这几分钟里存在，接听进通话页，挂断就散。
+             聊天记录里那一条是事后账，跟这块不是同一份。 -->
+        <div class="call-invite" id="call-invite" hidden>
+          <div class="call-invite-head">
+            <span class="call-invite-name" id="call-invite-name"></span>
+            <span class="call-invite-note" id="call-invite-note"></span>
+          </div>
+          <div class="call-invite-actions">
+            <button class="call-invite-btn is-reject" id="call-invite-reject" type="button">挂断</button>
+            <button class="call-invite-btn is-accept" id="call-invite-accept" type="button">接听</button>
+          </div>
+        </div>
         <div class="composer-row" id="composer-row">
           <button class="jump-bottom" id="jump-bottom" type="button" title="回到底部" aria-label="回到底部" hidden>
             <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5 7.5 5 5 5-5"/></svg>
@@ -426,6 +438,11 @@
       callTranscript: document.getElementById("call-transcript"),
       callHold: document.getElementById("call-hold"),
       callHangup: document.getElementById("call-hangup"),
+      callInvite: document.getElementById("call-invite"),
+      callInviteName: document.getElementById("call-invite-name"),
+      callInviteNote: document.getElementById("call-invite-note"),
+      callInviteAccept: document.getElementById("call-invite-accept"),
+      callInviteReject: document.getElementById("call-invite-reject"),
       imageFile: document.getElementById("image-file"),
       pendingImage: document.getElementById("pending-image"),
       pendingImageView: document.getElementById("pending-image-view"),
@@ -6572,6 +6589,20 @@
     const TIME_DIVIDER_GAP_MS = 10 * 60 * 1000;
 
     /**
+     * 来电那一笔（2026-12-13）：响了没接、她挂了，都只落这一行小提示。
+     * 接通了的不走这里，挂断时会有那张带原话的通话卡。
+     */
+    function renderCallInviteRow(m) {
+      const state = String(m.callInvite?.state ?? "");
+      const line = state === "rejected" ? "来电被她挂断了" : state === "missed" ? "来电没人接" : String(m.text ?? "想给你打个电话");
+      const row = noticeBubble(line);
+      row.classList.add("call-invite-row");
+      row.dataset.messageId = m.id;
+      el.stream.appendChild(row);
+      return true;
+    }
+
+    /**
      * 通话记录（2026-12-07）。
      *
      * 通话本身不往聊天里一句一句落字，挂断了才存这么一条：标题是时长，
@@ -6824,6 +6855,8 @@
         row.dataset.messageId = m.id;
         renderMusicInviteCard(row, m);
         el.stream.appendChild(row);
+      } else if (m.kind === "call-invite" && m.callInvite) {
+        renderCallInviteRow(m);
       } else if (m.kind === "call" && m.call) {
         renderCallReceipt(m);
       } else if (m.kind === "poke" || m.kind === "action") {
@@ -7890,6 +7923,8 @@
           await loadPartners();
           if (current) await appendNew(current);
           reportRead();
+          // 有没有人打电话过来（2026-12-13）：跟拉消息同一拍，不另开定时器。
+          await checkCallInvite();
           await refreshTodoProposals();
           // 聊天开着就查一起听，不能等状态条先出现才刷新；面板关着也能发现新状态。
           if ((current || !el.musicStage.hidden) && Date.now() - lastTogetherPollAt > 12000) {
@@ -9235,7 +9270,7 @@
       }
     }
 
-    async function openCall() {
+    async function openCall(preset = null) {
       if (!current || call) return;
       const agentId = current;
       const partner = partners.find((row) => row.id === agentId);
@@ -9261,6 +9296,19 @@
       };
       call = session;
       try {
+        // 她接的是 ta 主动打来的那一通：后端已经把这一场开好了，直接进去。
+        if (preset?.callId) {
+          session.callId = String(preset.callId);
+          session.startedAt = Date.now();
+          callNote("system", preset.greeting || "接通了");
+          session.timer = setInterval(() => {
+            if (call !== session) return;
+            if (el.callTimer) el.callTimer.textContent = callClock(Date.now() - session.startedAt);
+          }, 1000);
+          setCallState("在听你说话", "listening");
+          await startCallListening(session);
+          return;
+        }
         const started = await api("POST", "call/start", { agentId }, { timeoutMs: 15000 });
         const callId = String(started?.callId ?? "");
         if (call !== session) {
@@ -9312,6 +9360,101 @@
       }
     }
 
+    // ── 来电邀请（2026-12-13）──────────────────────────
+    // 她定下的：响，但只响一次；悬浮条挂三分钟，接听进通话页，挂断就散。
+    // 聊天记录里另有一笔（没接 / 挂断），跟这块不是同一份。
+    const callInvite = { token: "", agentId: "", expiresAt: 0, timer: null };
+    let ringtone = null;
+    let ringtoneFor = "";
+
+    function stopRingtone() {
+      if (ringtone) {
+        try { ringtone.pause(); ringtone.currentTime = 0; } catch { /* 浏览器不给就随它去 */ }
+        ringtone = null;
+      }
+      ringtoneFor = "";
+    }
+
+    /** 一段播完就停，不循环：她说过循环会乱。 */
+    function playRingtone(agentId) {
+      const tone = String(partners.find((row) => row.id === agentId)?.callRingtone ?? "") || "bright";
+      if (ringtoneFor === tone && ringtone && !ringtone.paused) return;
+      stopRingtone();
+      try {
+        ringtone = new Audio(`assets/ringtone-${tone}.wav`);
+        ringtone.volume = 0.8;
+        ringtoneFor = tone;
+        void ringtone.play().catch(() => { /* 自动播放被拦就当静音 */ });
+      } catch { ringtone = null; }
+    }
+
+    function hideCallInvite() {
+      if (callInvite.timer) { clearTimeout(callInvite.timer); callInvite.timer = null; }
+      callInvite.token = "";
+      callInvite.agentId = "";
+      if (el.callInvite) el.callInvite.hidden = true;
+    }
+
+    function showCallInvite(invite, partnerName) {
+      const token = String(invite?.token ?? "");
+      if (!token) return;
+      const changed = token !== callInvite.token;
+      callInvite.token = token;
+      callInvite.agentId = String(invite.agentId ?? "");
+      callInvite.expiresAt = Date.parse(invite.expiresAt) || 0;
+      if (el.callInviteName) el.callInviteName.textContent = partnerName || "ta";
+      if (el.callInviteNote) el.callInviteNote.textContent = "想给你打个电话";
+      if (el.callInvite) el.callInvite.hidden = false;
+      if (!changed) return;
+      playRingtone(callInvite.agentId);
+      if (callInvite.timer) clearTimeout(callInvite.timer);
+      const left = Math.max(0, callInvite.expiresAt - Date.now());
+      callInvite.timer = setTimeout(() => { stopRingtone(); hideCallInvite(); }, left + 500);
+    }
+
+    async function checkCallInvite() {
+      // 正在通话就不查：已经在里面了，来第二通也接不了。
+      if (call) return;
+      try {
+        const data = await api("GET", "call/invite");
+        const invite = data?.invite ?? null;
+        if (!invite) {
+          if (callInvite.token) { stopRingtone(); hideCallInvite(); }
+          return;
+        }
+        const name = partners.find((row) => row.id === invite.agentId)?.name || "";
+        showCallInvite(invite, name);
+      } catch { /* 查不到就当没有，不打扰 */ }
+    }
+
+    async function answerCallInvite(action) {
+      const token = callInvite.token;
+      const agentId = callInvite.agentId;
+      if (!token) return;
+      stopRingtone();
+      if (el.callInviteAccept) el.callInviteAccept.disabled = true;
+      if (el.callInviteReject) el.callInviteReject.disabled = true;
+      hideCallInvite();
+      try {
+        const res = await api("POST", "call/invite/answer", { agentId, token, action }, { timeoutMs: 20000 });
+        if (action === "reject") {
+          if (current === agentId) await appendNew(agentId);
+          return;
+        }
+        if (!res?.accepted) { setStatus("这通电话已经过去了"); return; }
+        if (current !== agentId) await openPartner(agentId);
+        await openCall({ callId: res.callId, greeting: res.greeting });
+      } catch (error) {
+        setStatus(String(error?.message || "这通电话已经过去了"));
+      } finally {
+        if (el.callInviteAccept) el.callInviteAccept.disabled = false;
+        if (el.callInviteReject) el.callInviteReject.disabled = false;
+      }
+    }
+
+    el.callInviteAccept?.addEventListener("click", () => { void answerCallInvite("accept"); });
+    el.callInviteReject?.addEventListener("click", () => { void answerCallInvite("reject"); });
+
     el.callButton?.addEventListener("click", () => { void openCall(); });
     el.callHangup?.addEventListener("click", () => { void closeCall({ hangup: true }); });
     el.callHold?.addEventListener("click", (event) => {
@@ -9321,7 +9464,7 @@
     });
     el.callHold?.addEventListener("contextmenu", (event) => event.preventDefault());
     // 页面收起/卸载：麦和播放器当场放掉，不留一路没人管的录音。
-    window.addEventListener("pagehide", () => { if (call) void closeCall(); });
+    window.addEventListener("pagehide", () => { stopRingtone(); if (call) void closeCall(); });
     el.pendingQuoteClear.addEventListener("click", () => {
       clearPendingQuote();
       setStatus("已取消引用");

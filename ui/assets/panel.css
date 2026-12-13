@@ -3792,3 +3792,47 @@ button.music-src-tag:hover { background: #d7ebe1; color: var(--primary-ink, #2f6
    结果一直摊着。这里把隐藏摆回真正隐藏，只认这一块。 */
 .call-receipt-body[hidden] { display: none; }
 
+
+/* 来电邀请（2026-12-13）：输入框上方那一条，只在响铃的三分钟里存在。
+   暖底、轻投影，跟输入区其他浮层一个调子；两个按钮右边并排，接听是草绿。 */
+.call-invite {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 8px;
+  padding: 9px 12px;
+  border-radius: 14px;
+  background: linear-gradient(180deg, rgba(255, 252, 246, 0.98), rgba(250, 243, 231, 0.98));
+  border: 1px solid rgba(176, 152, 116, 0.28);
+  box-shadow: 0 8px 22px rgba(96, 76, 48, 0.12);
+  animation: call-invite-in 0.22s ease-out;
+}
+.call-invite[hidden] { display: none; }
+@keyframes call-invite-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+.call-invite-head { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.call-invite-name { font-size: 13px; font-weight: 600; color: #5a4a33; }
+.call-invite-note {
+  font-size: 12px;
+  color: #8a775c;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.call-invite-actions { display: flex; gap: 6px; flex: none; }
+.call-invite-btn {
+  font: inherit;
+  font-size: 12px;
+  line-height: 1;
+  padding: 7px 13px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  cursor: pointer;
+  transition: transform 0.12s ease, filter 0.12s ease;
+}
+.call-invite-btn.is-reject { background: #f3ece1; color: #7b6a52; border-color: rgba(176, 152, 116, 0.32); }
+.call-invite-btn.is-accept { background: #7fa877; color: #fff; }
+.call-invite-btn:active { transform: scale(0.97); }
+.call-invite-btn:disabled { opacity: 0.6; cursor: default; }

@@ -88,6 +88,14 @@ import {
   parseTogetherInviteReply,
   INVITE_TTL_MS,
 } from "./lib/together-invite.js";
+// ta 自己想打电话过来（2026-12-13）：共享池、拒接降温、3 分钟期限都在这本账上。
+import {
+  createCallInviteBook,
+  callChance,
+  decideCallInvite,
+  callInviteSpec,
+  parseCallInviteReply,
+} from "./lib/call-invite.js";
 import { judgeByTitle, judgeTrack } from "./lib/music-judge.js";
 import { createMusicPlays } from "./lib/music-plays.js";
 import { createFocusCompanion, focusReminderSpec, focusChatText } from "./lib/focus-companion.js";
@@ -858,6 +866,8 @@ export function apply(ctx) {
   const musicSolo = createMusicSolo(ctx.dataDir);
   /** ta 自己想起来邀她听歌的账（2026-12-04）。跟「放歌时搭一句」是两本账。 */
   const togetherInviteBook = createTogetherInviteBook(ctx.dataDir);
+  /** ta 自己想打电话过来的账（2026-12-13）。开了主动消息的伙伴共用一天 2 通、一周 7 通。 */
+  const callInviteBook = createCallInviteBook(ctx.dataDir);
   /*
    * 开机把上一场一起听收掉（2026-12-04）。
    *
@@ -1402,6 +1412,124 @@ export function apply(ctx) {
     const list = (Array.isArray(lists) ? lists : [])
       .find((row) => (row?.tracks ?? []).some((track) => String(track.id) === String(one.id))) ?? null;
     return { track: one, listId: list?.id ?? "", listName: list?.name ?? "" };
+  }
+
+  // ── ta 主动打过来（2026-12-13）─────────────────────
+  //
+  // 她定下的几条：频率不进设置页，交给性格与熟悉程度；共享池一天 2 通、一周 7 通；
+  // 邀请挂 3 分钟，过了就是没接；她挂断和没接分开记。
+  // 这里只负责「问 ta 想不想」和「把那一笔记下来」，接听与挂断在 /call/invite/answer。
+
+  /** 挂上去的那一条：屏幕上方那条悬浮条读它，聊天里也留一笔。 */
+  function appendCallInvite(agentId, { token, note = "" } = {}) {
+    const line = String(note ?? "").trim() || "想给你打个电话";
+    try {
+      return store.appendMessage(agentId, {
+        role: "assistant",
+        kind: "call-invite",
+        text: line.slice(0, 120),
+        proactive: true,
+        form: "word",
+        callInvite: { token: String(token ?? ""), state: "ringing", at: new Date().toISOString() },
+      });
+    } catch { return null; }
+  }
+
+  /** 没接成的那一笔。接听了不落这个，通话卡由 /call/end 落。 */
+  function appendCallInviteResult(agentId, { token, state }) {
+    const line = state === "rejected" ? "来电被她挂断了" : "来电没人接";
+    try {
+      return store.appendMessage(agentId, {
+        role: "assistant",
+        kind: "call-invite",
+        text: line,
+        proactive: true,
+        form: "word",
+        callInvite: {
+          token: String(token ?? ""),
+          state: state === "rejected" ? "rejected" : "missed",
+          at: new Date().toISOString(),
+        },
+      });
+    } catch { return null; }
+  }
+
+  /** 挂着过期的：落一笔没接，别让悬浮条一直等着。 */
+  function expireCallInvite(now = new Date()) {
+    const expired = callInviteBook.takeExpired(now);
+    if (!expired) return null;
+    appendCallInviteResult(expired.agentId, { token: expired.token, state: "missed" });
+    diagnostics({ event: "call.invite.expired", agentId: expired.agentId });
+    return expired;
+  }
+
+  let callInviteTickPromise = null;
+  async function runCallInviteTick() {
+    if (callInviteTickPromise) return callInviteTickPromise;
+    callInviteTickPromise = runCallInviteTickInternal().finally(() => { callInviteTickPromise = null; });
+    return callInviteTickPromise;
+  }
+
+  async function runCallInviteTickInternal() {
+    if (focusCompanion.active()) return { ok: true, reason: "focus" };
+    expireCallInvite();
+    // 开关默认关：她没在设置里打开就不打。这条比什么都优先。
+    if (store.getGlobalSettings().callInviteEnabled !== true) return { ok: true, reason: "off" };
+    if (callInviteBook.pending()) return { ok: true, reason: "pending" };
+
+    let partners = [];
+    try { partners = (await listPartners()).filter((one) => isSettled(one.id)); } catch { return { ok: false, reason: "no-partners" }; }
+
+    for (const partner of partners) {
+      const agentId = partner.id;
+      const settings = store.getPartnerSettings(agentId);
+      if (settings.proactiveEnabled === false) continue;
+      // 她忙、刚聊过、睡了：都轮不到来电。跟主动消息共用同一道出站门。
+      const gate = autonomousGateNow(agentId, "proactive", { ignoreSleep: false });
+      if (!gate.ok) continue;
+
+      const knowing = store.getKnowing(agentId);
+      const relationship = effectiveRelationship(knowing);
+      const snap = callInviteBook.snapshot(agentId);
+      const decision = decideCallInvite({
+        now: new Date(),
+        pool: snap.pool,
+        agent: snap.agent,
+        pending: Boolean(snap.pending),
+        relationship,
+      });
+      if (!decision.ok) continue;
+      // 池子还有名额才谈得上抽签；性子与熟悉度都在这一个数里。
+      const chance = callChance({ tier: settings.tier, relationship, personality: knowing.personality });
+      if (!(Math.random() < chance)) continue;
+
+      let lastUser = null;
+      try { lastUser = [...store.getThread(agentId).messages].reverse().find((m) => m.role === "user" && !m.recalled) ?? null; } catch { lastUser = null; }
+      const gapMinutes = lastUser?.at ? (Date.now() - Date.parse(lastUser.at)) / 60000 : null;
+      const spec = callInviteSpec({
+        lastTalkMinutes: Number.isFinite(gapMinutes) ? gapMinutes : null,
+        lastUserLine: lastUser?.text ?? "",
+      });
+      let wanted = { call: false, note: "" };
+      try {
+        wanted = parseCallInviteReply(await askCheap(spec.systemPrompt, spec.userText, 300));
+      } catch (error) {
+        diagnostics({ event: "call.invite.plan.failed", agentId, error: describeError(error) });
+        continue;
+      }
+      if (!wanted.call) {
+        diagnostics({ event: "call.invite.declined", agentId });
+        continue;
+      }
+
+      const token = `callinv_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+      if (!appendCallInvite(agentId, { token, note: wanted.note })) continue;
+      callInviteBook.begin(agentId, token);
+      diagnostics({ event: "call.invite.sent", agentId, token });
+      // 一轮只打一通：共享池就一个池子，不该同一次巡检里两个人一起拨。
+      return { ok: true, sent: [{ agentId, token }] };
+    }
+    return { ok: true, sent: [] };
   }
 
   /**
@@ -2224,6 +2352,8 @@ export function apply(ctx) {
     // 聊天气泡的装扮：换一套壳，认白名单里的那几套。
     "bubbleSkin",
     "rhythmEnabled", "rhythmStyleEnabled", "rhythmProactiveEnabled", "rhythmResetAt", "voiceEnabled", "voiceDelivery", "voiceProfiles", "voiceProfile", "videoShareMaxPerDay",
+    // 允许伙伴主动打电话过来（2026-12-13）：默认关，属于主动联系那一层。
+    "callInviteEnabled",
     // 新闻每日上限（2026-11-26）：所有伙伴合计，0 关闭、1~4 条；跟视频各算各的天。
     "newsShareMaxPerDay",
     // 公共事件（2026-10-24）：节目祝福与天气提醒各自一个开关，总闸关了两个都不发。
@@ -15605,6 +15735,77 @@ export function apply(ctx) {
         return stripTimeHeader(cleanVoice(result.text, "voice")).trim().slice(0, 200);
       }
 
+      /**
+       * 她现在有没有一通挂着（2026-12-13）。
+       *
+       * 前端拉消息时顺便问一句：悬浮条按这个出现，三分钟一过就自己散，
+       * 同时落一笔没接（只落一次，两人抢着拉不会重复写）。
+       */
+      app.get("/call/invite", (c) => {
+        // 不带 agentId：挂着的那一通可能来自任何一位伙伴，界面自己核是谁。
+        if (store.getGlobalSettings().callInviteEnabled !== true) return c.json({ ok: true, invite: null });
+        expireCallInvite();
+        const pending = callInviteBook.pending();
+        if (!pending) return c.json({ ok: true, invite: null });
+        return c.json({ ok: true, invite: {
+          agentId: pending.agentId,
+          token: pending.token,
+          at: pending.at,
+          expiresAt: pending.expiresAt,
+        } });
+      });
+
+      /**
+       * 接听或挂断（2026-12-13）。
+       *
+       * 接听就开一场，开场白由 ta 自己先说一句（不再是那句固定的「我在听」）；
+       * 挂断只落一笔账，铃声在前端当场停。
+       */
+      app.post("/call/invite/answer", async (c) => {
+        const body = await c.req.json().catch(() => ({}));
+        const agentId = String(body?.agentId ?? "").trim();
+        const token = String(body?.token ?? "");
+        const action = body?.action === "reject" ? "reject" : "accept";
+        if (!isValidPartnerId(agentId)) return callJsonError(c, 400, "INVALID_PARTNER_ID", "伙伴 ID 不合法");
+        const pending = callInviteBook.pending();
+        // 已经过期、已经接过、或者不是这一位的：一律当过去，不重新造一通。
+        if (!pending || pending.token !== token || pending.agentId !== agentId) {
+          return callJsonError(c, 409, "CALL_INVITE_GONE", "这通电话已经过去了");
+        }
+        if (action === "reject") {
+          callInviteBook.settle(token, "rejected");
+          appendCallInviteResult(agentId, { token, state: "rejected" });
+          diagnostics({ event: "call.invite.rejected", agentId });
+          return c.json({ ok: true, accepted: false });
+        }
+        const globalSettings = store.getGlobalSettings();
+        const partnerSettings = store.getPartnerSettings(agentId);
+        const voiceId = effectivePartnerVoice(partnerSettings, globalSettings)?.voiceId ?? "";
+        const callId = `call_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+        callSessions.set(callId, {
+          agentId, callId, startedAt: new Date().toISOString(), at: Date.now(), voiceId,
+          turns: [], pending: new Map(), listening: false,
+        });
+        callInviteBook.settle(token, "accepted");
+        const row = store.getThread(agentId).messages.find((m) => m?.callInvite?.token === token) ?? null;
+        const note = String(row?.text ?? "").trim();
+        const phase = (() => {
+          const hour = new Date().getHours();
+          return hour < 6 ? "凌晨" : hour < 9 ? "清早" : hour < 12 ? "上午" : hour < 14 ? "中午" : hour < 18 ? "下午" : hour < 22 ? "晚上" : "深夜";
+        })();
+        let opening = "";
+        try {
+          opening = await askCheap(
+            "你在给她打电话，她刚接起来。说第一句：口语，短，一句，二十字以内；不写旁白、不描述动作、不发链接。",
+            `现在是${phase}。${note ? `你拨出去时想说的是：「${note}」。` : ""}她接起来了，你说什么？`,
+            120,
+          );
+        } catch { opening = ""; }
+        const greeting = stripTimeHeader(cleanVoice(String(opening ?? ""), "voice")).trim().slice(0, 80) || "喂，是我。";
+        diagnostics({ event: "call.invite.accepted", agentId, callId });
+        return c.json({ ok: true, accepted: true, callId, greeting });
+      });
+
       app.post("/call/start", async (c) => {
         const body = await c.req.json().catch(() => ({}));
         const agentId = String(body?.agentId ?? "").trim();
@@ -19024,6 +19225,8 @@ export function apply(ctx) {
       .then(() => runMusicGrowTick())
       // ta 自己想起来邀她听歌（2026-12-04）：不看她听不听，看 ta 自己想不想。
       .then(() => runTogetherInviteTick())
+      // ta 想打个电话过来（2026-12-13）：最重的一件，摆最后。
+      .then(() => runCallInviteTick())
       .catch((error) =>
         ctx.logger.error(`[${name}] 巡检出错: ${error?.message || error}`),
       );
