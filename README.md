@@ -34,7 +34,7 @@ hanako那边很棒！不过，因为hana agent的能力太多，所以我经常�
 - **打开链接会拉起一个无头浏览器（`app/process.spawn`）**：你在聊天里发过链接、又让 ta 去看看时，它会用本机已装的 Chrome / Edge 开一个临时档的浏览器（跑完就删，不碰你自己的浏览器数据）去访问**那一条链接**。注意这条访问**不受应用的域名白名单限制**（否则一半页面都打不开），页面自己发的请求也会出去。限制是：只接受 https、内网与本机地址（环控段、私有段、CGNAT、IPv6 私有段与 IPv4 映射）全拦、域名先解析再看落地地址、跳转后再看一次最终地址；子请求也逐条过闸。设置里「打开链接」关掉就完全不跑。
 - **辅助听音会把音频发出去**：开启「辅助听音」后，ta 听 B 站视频时会截一段音频上传到你配的那条听音服务（默认 `api.xiaomimimo.com`，也可以自己填地址）做成摘要。没配、没开就一次都不传。
 - **你的形象图会送去识图与生图**：伙伴自拍、参考照生成与调整时，提示词和你提供的参考图会先过识别模型、再生图（走 Hana 自己的通路与额度）。不想用就不开生图。
-- **完整的对外域名清单**：`api.bilibili.com`、`passport.bilibili.com`、`passport.biligame.com`、`aisubtitle.hdslb.com`、`*.hdslb.com`、`*.bilivideo.com`、`comment.bilibili.com`、`www.bilibilitoy.com`（就是那个 B 站互动测试页，走无头浏览器访问）、`www.bing.com`、`api.tavily.com`、`api.deepseek.com`、`google.serper.dev`、`api.search.brave.com`、`api.anysearch.com`、`top.baidu.com`、`www.toutiao.com`、`api.minimaxi.com`、`api.xiaomimimo.com`、`*.aliyuncs.com`、`api.open-meteo.com`、`geocoding-api.open-meteo.com`、`commons.wikimedia.org`、`thumb.wikimedia.org`、`upload.wikimedia.org`、`music.163.com`、`*.music.126.net`、`met.liiiu.cn`、`api.qijieya.cn`、`api.amarea.cn`，再加上你在设置里自己填的语音 / 听音 / 搜索 / 生图服务地址。
+- **完整的对外域名清单**：`api.bilibili.com`、`passport.bilibili.com`、`passport.biligame.com`、`aisubtitle.hdslb.com`、`*.hdslb.com`、`*.bilivideo.com`、`comment.bilibili.com`、`www.bilibilitoy.com`（就是那个 B 站互动测试页，走无头浏览器访问）、`www.bing.com`、`api.tavily.com`、`api.deepseek.com`、`google.serper.dev`、`api.search.brave.com`、`api.anysearch.com`、`top.baidu.com`、`www.toutiao.com`、`api.minimaxi.com`、`api.xiaomimimo.com`、`api.openai.com`、`api.groq.com`、`api.siliconflow.cn`、`*.aliyuncs.com`、`api.open-meteo.com`、`geocoding-api.open-meteo.com`、`commons.wikimedia.org`、`thumb.wikimedia.org`、`upload.wikimedia.org`、`music.163.com`、`*.music.126.net`、`met.liiiu.cn`、`api.qijieya.cn`、`api.amarea.cn`，再加上你在设置里自己填的语音 / 听音 / 搜索 / 生图服务地址。
 
 **还有一条，我想单独说：**
 
@@ -207,7 +207,7 @@ hanako那边很棒！不过，因为hana agent的能力太多，所以我经常�
 - **联网搜索会发关键词**：ta 要搜什么，关键词发给当时在用的那家搜索服务——默认是必应；如果你在设置里换成了 Tavily、Serper、Brave、AnySearch 或 DeepSeek 的搜索，就发给那一家。赶上需要看热榜的时候，会读取百度、头条的公开榜单（只读榜单，不发送你的话或关键词）。搜回来的公开页面标题和摘要会带进对话。含你私人信息的词（名字、私事、联系方式、平台账号）不会被发出去。
 - **发图由宿主去办**：伙伴发照片、参考照生成与调整都走 Hana 的 `app/media.generate`，由宿主自己的通路和额度承担；茶话会不会直接去请求任何生图服务，也不存生图密钥。提示词里会写清要拍的画面，那里面可能带着你们刚聊过的东西。
 - **语音合成会发文本**：开启语音后，ta 那句要念出来的话会作为请求体发给你在设置里填的语音服务地址。默认走 MiniMax 或 MiMo；**你填了自定义地址，内容就发到那个地址去**，请只填你信得过的服务。
-- **你说的话要先转成字**：发语音条和打电话时，你那段录音会交给 Hana 已配好的转写模型（和主对话框同一个账号那条通路）；如果你在设置「听我说话（语音转写）」里自己填了接口，录音就发到那个地址去。宿主只放行应用声明过的域名，所以自定义那条现在只能接本机服务（`127.0.0.1` / `localhost`，例如本机跑的 whisper），填云端地址会被宿主拦下、页面会直接告诉你拦在哪。转出来的字会进聊天记录与通话记录，原录音按消息编号留在 `Hana 用户目录/app-data/chahuahui/v2/voice/`（通话里的临时录音转完就删）。
+- **你说的话要先转成字**：发语音条和打电话时，你那段录音会交给 Hana 已配好的转写模型（和主对话框同一个账号那条通路）；如果你在设置「听我说话（语音转写）」里自己填了接口，录音就发到那个地址去。宿主只放行应用声明过的域名，所以自定义那条现在能直接用的是本机服务（`127.0.0.1` / `localhost`，例如本机跑的 whisper），以及声明过的 `api.openai.com`、`api.groq.com`、`api.siliconflow.cn` 三家；填别家的云端地址会被宿主拦下，页面会直接告诉你拦在哪。转出来的字会进聊天记录与通话记录，原录音按消息编号留在 `Hana 用户目录/app-data/chahuahui/v2/voice/`（通话里的临时录音转完就删）。
 - **声音克隆要你自己去做**：茶话会不会上传任何音频、也不提供克隆入口。如果你在 MiniMax 那边用自己的声音做了克隆或用文字设计了一个音色，把生成出来的 ID 填进设置就行；那个 ID 属于你的账号，茶话会只是照着它合成。**请只克隆自己的声音**，克隆他人需要对方明确的授权。
 - **朗读 Key 存在哪**：朗读模型的 Key 加密保存在茶话会自己的数据文件（`Hana 用户目录/app-data/chahuahui/`）里，转写那格的 Key 走同一套。默认先用系统加密接口；这台机器上要是用不上，会退回用本机标识派生的密钥加密（AES-GCM），两种都是密文，不会落明文；两种锁都拿不到时宁可不写盘，不会退成明文。文件本身只有你的 Windows 账户能读写，但**同一台机器上的其他程序仍有可能读到它**，介意的话就把这条朗读配置删掉，Key 随时能重新填。旧版本留下的明文 Key 会被提示出来，重新填一次 Key 再保存，才会回到密文。
 - **表情包只读不写**：只读图库快照并记下发出去的图片 id，不复制图片、不上传聊天内容。
