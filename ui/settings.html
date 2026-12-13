@@ -1155,6 +1155,24 @@
       if (name === "mobile") void mobilePanel?.refresh();
     }
 
+    /**
+     * 从设置页交回聊天页的一个动作（2026-12-12）。
+     * 收藏也走这里：它不是一张设置页，只借索引当一个入口。
+     * 以前这份定义藏在 openPartner 里，索引那边根本取不到（她点收藏没反应就是这个）。
+     */
+    function openPanelAction(action, value = "") {
+      if (window.parent !== window) {
+        window.parent.postMessage({ type: "chahuahui:open-panel-action", action, value }, "*");
+        return;
+      }
+      const url = new URL("./panel.html", window.location.href);
+      url.searchParams.set("t", Date.now().toString());
+      url.searchParams.set(action, value);
+      const session = new URL(window.location.href).searchParams.get("appSurfaceSession");
+      if (session) url.searchParams.set("appSurfaceSession", session);
+      window.location.assign(url.toString());
+    }
+
     function showIndex() {
       stopVideoQr();
       for (const node of Object.values(el.panels)) node.hidden = true;
@@ -5455,19 +5473,6 @@
           button.textContent = "换回这一版";
           say(`没换回去：${error.message}`, "err");
         }
-      }
-
-      function openPanelAction(action, value = "") {
-        if (window.parent !== window) {
-          window.parent.postMessage({ type: "chahuahui:open-panel-action", action, value }, "*");
-          return;
-        }
-        const url = new URL("./panel.html", window.location.href);
-        url.searchParams.set("t", Date.now().toString());
-        url.searchParams.set(action, value);
-        const session = new URL(window.location.href).searchParams.get("appSurfaceSession");
-        if (session) url.searchParams.set("appSurfaceSession", session);
-        window.location.assign(url.toString());
       }
 
       // ── 和小花聊聊：在现在这一版上改，不像「重新认识」那样推倒重来 ──

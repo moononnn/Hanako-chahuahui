@@ -10703,7 +10703,7 @@
         const query = new URLSearchParams(window.location.search);
         launchAction = query.get("create") === "1"
           ? { create: true }
-          : query.get("favorites") === "1" ? { favorites: true }
+          : query.has("favorites") ? { favorites: true }
             : query.get("reshape") ? { reshape: query.get("reshape") } : query.get("recognize") ? { recognize: query.get("recognize") } : null;
         if (launchAction) {
           const cleanUrl = new URL(window.location.href);
