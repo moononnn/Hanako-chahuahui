@@ -2295,21 +2295,15 @@ test("每位伙伴一间房：设置页挑图，聊天窗按浓度铺上去", ()
   assert.match(settings, /api\("DELETE", `background\/\$\{encodeURIComponent\(agentId\)\}`\)/);
   assert.match(settings, /roomImage\.style\.cssText = .*object-fit:cover/, "示例聊天预览要铺满背景");
 
-  // 聊天窗：背景入口与当前伙伴的背景不串
+  // 聊天窗：顶栏不再管背景（2026-12-12 搬进设置），只留通话与设置，背景铺法仍然在这里
   assert.match(panel, /id="btn-settings"/);
   assert.match(panel, /settings\.html\?embedded=1/);
-  assert.match(panel, /id="btn-appearance"[^>]*title="聊天背景"/);
-  assert.match(panel, /<strong>聊天背景<\/strong>/);
-  assert.doesNotMatch(panel, /更多茶话会设置/);
-  assert.match(panel, /id="appearance-gallery"/);
-  assert.match(panel, /className = "appearance-remove"/);
-  assert.match(panel, /background-delete-layer/);
-  assert.match(panel, /确认删除/);
-  assert.doesNotMatch(panel, /再点一次，才会从背景图库里删除这张图/);
-  assert.match(panel, /background\/\$\{encodeURIComponent\(pending\.agentId\)\}\?file=\$\{encodeURIComponent\(pending\.file\)\}&remove=1/);
-  assert.match(panel, /id="appearance-opacity"/);
-  assert.match(panel, /if \(el\.appearancePopover\.hidden\) return;[\s\S]*?if \(!inPopover && !inButton\) closeAppearance\(\)/, "点聊天背景面板外要自动收起");
-  assert.match(panel, /if \(event\.key !== "Escape"\) return;[\s\S]*?closeAppearance\(\)/, "Escape 也能收起聊天背景");
+  assert.doesNotMatch(panel, /id="btn-appearance"/, "聊天背景按钮已搬进设置页");
+  assert.doesNotMatch(panel, /id="btn-message-sound"/, "提示音开关只在设置页");
+  assert.doesNotMatch(panel, /id="btn-favorites"/, "收藏入口已搬进设置页");
+  assert.match(panel, /id="btn-call"/, "电话留在顶栏：它不是设置也不是输入工具");
+  assert.doesNotMatch(panel, /appearance-popover/, "聊天页里那层背景面板已经拆掉，不再留死入口");
+  assert.doesNotMatch(panel, /background-delete-layer/, "删背景的确认框也归设置页");
   assert.match(panel, /function clearChatBackground\(\)/);
   assert.match(panel, /async function syncChatBackground\(agentId, background\)/);
   assert.match(panel, /if \(chatBgFor === agentId && chatBgStamp === stamp && chatBgUrl\) \{/, "背景还在下载时，重复同步不能提前返回");
@@ -2317,9 +2311,11 @@ test("每位伙伴一间房：设置页挑图，聊天窗按浓度铺上去", ()
   assert.match(panel, /let chatBackgroundSyncSeq = 0;/, "背景请求要有自己的代次");
   assert.match(panel, /if \(syncSeq !== chatBackgroundSyncSeq \|\| chatBgFor !== agentId \|\| chatBgStamp !== stamp\) return/, "回来时已经换人换图，就别把上一张贴上去");
   assert.match(panel, /if \(syncSeq !== chatBackgroundSyncSeq \|\| chatBgFor !== agentId \|\| chatBgStamp !== stamp\) return;\s*el\.chat\.classList\.remove\("has-bg"\)/, "旧背景失败也不能清掉新房间");
-  assert.match(panel, /let appearanceLoadSeq = 0;/, "背景面板读取也要有代次");
+  // 收藏：入口在设置索引里，点下去交回聊天页画那张列表
+  assert.match(settings, /data-panel-action="favorites"/, "设置索引里留一个收藏入口");
+  assert.match(settings, /if \(link\.dataset\.panelAction\) \{[\s\S]*?openPanelAction\(link\.dataset\.panelAction\)/, "收藏不是设置页，点开就走面板动作");
+  assert.match(panel, /if \(action === "favorites"\) \{[\s\S]*?openFavoritesView\(\)/, "设置页点收藏回到聊天页画列表");
   assert.match(panel, /let partnersLoadSeq = 0;[\s\S]*?const loadSeq = \+\+partnersLoadSeq;[\s\S]*?if \(loadSeq !== partnersLoadSeq \|\| orderRevision !== partnerOrderRevision/, "切换伙伴时旧的伙伴列表回包不能把新房间背景清掉");
-  assert.match(panel, /if \(loadSeq !== appearanceLoadSeq \|\| current !== agentId\) return;/, "旧伙伴的图库回包不能覆盖当前面板");
   assert.match(panel, /const currentPartner = partners\.find\(\(p\) => p\.id === current\);[\s\S]*?if \(currentPartner\?\.background\) void syncChatBackground\(current, currentPartner\.background\)/, "旧列表没有背景时不能把当前房间清成默认");
   assert.doesNotMatch(panel, /void syncChatBackground\(current, partners\.find\(\(p\) => p\.id === current\)\?\.background \?\? null\)/, "轮询不能用缺失背景的旧回包清房间");
   assert.match(panelCss, /\.typing i \{[\s\S]{0,220}?background: var\(--bubble-ta-fg, var\(--primary\)\);/, "深色背景下正在输入的小点也要跟着主题");
@@ -2621,8 +2617,8 @@ test("新消息提示音等消息显示后再响，每条回复只响一次", ()
   assert.match(app, /if \(!replaceMessageId && entry\.role === "assistant"\) emitPartnerMessageArrived\(agentId, stored\.id\)/);
   assert.match(panel, /hana\.appEvents\?\.on\?\.\(MESSAGE_ARRIVAL_EVENT, receiveMessageArrival\)/);
   assert.match(panel, /import \{ ensureAudio, normalizeSettings, play as playMessageSound, profileFor \} from "\.\/assets\/message-sound\.js"/);
-  assert.match(panel, /提示音已开启，但页面没能发出声音/, "音频没解锁时不能假报试听成功");
-  assert.match(panel, /hana\.storage\.global\.set\(MESSAGE_SOUND_KEY, next\)/);
+  assert.doesNotMatch(panel, /提示音已开启，但页面没能发出声音/, "开关搬去设置页，聊天页不再报自己的试听结果");
+  assert.doesNotMatch(panel, /hana\.storage\.global\.set\(MESSAGE_SOUND_KEY, next\)/, "聊天页不再写提示音设置，只跟着 storage 变");
   assert.match(panel, /playMessageChime\(typeof payload\?\.agentId === "string" \? payload\.agentId : null\)/, "谁来的消息就响 ta 自己那份音色");
   const arrivalHandler = panel.match(/function receiveMessageArrival\(payload\) \{([\s\S]*?)\n    \}/)?.[1] ?? "";
   assert.match(arrivalHandler, /queueMessageSoundUntilVisible\(payload\)/, "到达事件先等对应消息渲染");

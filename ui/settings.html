@@ -89,6 +89,8 @@
         <div class="index-list">
           <button class="index-link" type="button" data-tab-target="chat"><svg class="index-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 20h16M7 16l8-12 3 2-8 12-4 1z"/></svg><span>外观与称呼</span><span class="index-arrow" aria-hidden="true"></span></button>
           <button class="index-link" type="button" data-tab-target="sound"><svg class="index-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 9h4l5-4v14l-5-4H4z M16 9a4 4 0 0 1 0 6m2-8a7 7 0 0 1 0 10"/></svg><span>提示音与语音</span><span class="index-arrow" aria-hidden="true"></span></button>
+          <!-- 收藏原来在聊天页顶栏（2026-12-12）：那颗按钮已经拿掉，留一个入口在这里，点开回到聊天页那张列表。 -->
+          <button class="index-link" type="button" data-panel-action="favorites"><svg class="index-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6.5 4h11v16L12 16.4 6.5 20V4z"/></svg><span>收藏</span><span class="index-arrow" aria-hidden="true"></span></button>
         </div>
       </section>
       <section class="index-group">
@@ -1169,7 +1171,13 @@
 
     indexNode.addEventListener("click", (event) => {
       const link = event.target.closest(".index-link");
-      if (link) setTab(link.dataset.tabTarget);
+      if (!link) return;
+      // 收藏这类不是设置页：它只借索引当一个入口，点开就交回聊天页去画。
+      if (link.dataset.panelAction) {
+        openPanelAction(link.dataset.panelAction);
+        return;
+      }
+      setTab(link.dataset.tabTarget);
     });
     // 工具栏就这一个返回：分项 → 该伙伴目录 → 伙伴名单 → 设置总目录，一层一层退。
     indexBack.addEventListener("click", stepBack);

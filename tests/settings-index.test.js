@@ -108,8 +108,8 @@ test('目录在窄窗仍是单列整行，子页不摆分类条', () => {
   assert.match(settingsCss, /\.index-list \{[^}]*display: grid;/s);
   assert.match(settingsCss, /\.index-list \.index-link \{[^}]*width: 100%;[^}]*min-height: 44px;/s);
   assert.doesNotMatch(settings, /<nav class="tabs"/);
-  // 新增「关于我」后是十个入口；图标数跟着目录走，不是写死的目标。
-  assert.equal([...settings.matchAll(/class="index-icon"[^>]*aria-hidden="true"/g)].length, 10);
+  // 新增「收藏」后是十一个入口（它不在设置页里，只借索引当一个入口）；图标数跟着目录走，不是写死的目标。
+  assert.equal([...settings.matchAll(/class="index-icon"[^>]*aria-hidden="true"/g)].length, 11);
   assert.match(settingsCss, /\.index-list \.index-link \{[^}]*font-weight: 400;/s);
 });
 
