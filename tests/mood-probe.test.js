@@ -19,7 +19,7 @@ test("探针只读：把今天的账和这些天的流水拼成一页，不额�
     rows: [
       { agentId: "hanako", day: today, kind: "faint", key: "tpl:抱", gain: 0.06, moodId: "sad" },
       { agentId: "hanako", day: today, kind: "faint", key: "tpl:抱", gain: 0.027, moodId: "sad" },
-      { agentId: "yumi", day: today, kind: "deep", key: "text:别的伙伴", gain: 1.1, moodId: "moved" },
+      { agentId: "partner2", day: today, kind: "deep", key: "text:别的伙伴", gain: 1.1, moodId: "moved" },
     ],
     readMood: () => moodOf(),
     readSettings: () => ({ badge: { type: "custom", title: "有点闷" }, badgeSince: "2026-12-07T09:00:00.000Z" }),
@@ -51,14 +51,14 @@ test("账还没结算到今天：如实说上次是哪天，不假装是今天",
 
 test("多个伙伴各成一段；没数据的也不空白一片", () => {
   const { perPartner } = buildMoodProbe({
-    partners: [{ id: "hanako", name: "小花" }, { id: "yumi", name: "悠米" }],
-    ids: ["hanako", "yumi"],
+    partners: [{ id: "hanako", name: "小花" }, { id: "partner2", name: "阿岚" }],
+    ids: ["hanako", "partner2"],
     rows: [],
     readMood: () => moodOf(),
     readSettings: () => ({ badge: null }),
     now,
   });
-  assert.deepEqual(perPartner.map((row) => row.name), ["小花", "悠米"]);
+  assert.deepEqual(perPartner.map((row) => row.name), ["小花", "阿岚"]);
   assert.equal(perPartner[1].days, 0);
 });
 

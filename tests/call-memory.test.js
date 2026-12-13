@@ -42,9 +42,9 @@ function callRow(overrides = {}) {
 }
 
 test("展开通话记录：时长留下，双方原话都带上", () => {
-  const text = messageSpeech(callRow(), { userName: "玥儿", partnerName: "小花" });
+  const text = messageSpeech(callRow(), { userName: "阿青", partnerName: "小花" });
   assert.match(text, /通话 3 分 20 秒/u);
-  assert.match(text, /玥儿：我今天走了一趟老街/u);
+  assert.match(text, /阿青：我今天走了一趟老街/u);
   assert.match(text, /小花：老街那边晚上灯亮起来最好看/u);
 });
 
@@ -54,14 +54,14 @@ test("普通消息原样返回，不套壳", () => {
 });
 
 test("已经展开过的副本不再拼一遍", () => {
-  const once = messageSpeech(callRow(), { userName: "玥儿", partnerName: "小花" });
-  const twice = messageSpeech({ ...callRow(), text: once }, { userName: "玥儿", partnerName: "小花" });
+  const once = messageSpeech(callRow(), { userName: "阿青", partnerName: "小花" });
+  const twice = messageSpeech({ ...callRow(), text: once }, { userName: "阿青", partnerName: "小花" });
   assert.equal(twice, once);
 });
 
 test("只有时长的记录（对方一句没说）不硬编内容", () => {
   const row = callRow({ call: { turns: [] } });
-  assert.equal(messageSpeech(row, { userName: "玥儿", partnerName: "小花" }), "通话 3 分 20 秒");
+  assert.equal(messageSpeech(row, { userName: "阿青", partnerName: "小花" }), "通话 3 分 20 秒");
 });
 
 test("句数太多时只留最近几句，并说清前面还有", () => {
@@ -69,25 +69,25 @@ test("句数太多时只留最近几句，并说清前面还有", () => {
     role: index % 2 === 0 ? "user" : "assistant",
     text: `第${index + 1}句`,
   }));
-  const text = messageSpeech(callRow({ call: { turns } }), { userName: "玥儿", partnerName: "小花", maxTurns: 4 });
+  const text = messageSpeech(callRow({ call: { turns } }), { userName: "阿青", partnerName: "小花", maxTurns: 4 });
   assert.match(text, /前面还有 26 句没列/u);
   assert.match(text, /第30句/u);
   assert.doesNotMatch(text, /第26句/u, "只留最近四句");
 });
 
 test("摘要素材读得到电话里的话，不是只有时长", () => {
-  const lines = summaryUnits([callRow()], "玥儿", "小花");
+  const lines = summaryUnits([callRow()], "阿青", "小花");
   assert.equal(lines.length, 1);
   assert.match(lines[0], /老街/u);
 });
 
 test("关系档案与日账的原话素材同样带原话", () => {
-  const text = renderForSummary([callRow()], "玥儿", "小花");
-  assert.match(text, /玥儿：我今天走了一趟老街/u);
+  const text = renderForSummary([callRow()], "阿青", "小花");
+  assert.match(text, /阿青：我今天走了一趟老街/u);
 });
 
 test("下一轮回复上下文看得到电话里说过什么", () => {
-  const messages = threadToMessages([callRow()], 24, { userName: "玥儿" });
+  const messages = threadToMessages([callRow()], 24, { userName: "阿青" });
   assert.equal(messages.length, 1);
   const body = String(messages[0].content?.[0]?.text ?? "");
   assert.match(body, /我今天走了一趟老街/u);
@@ -96,7 +96,7 @@ test("下一轮回复上下文看得到电话里说过什么", () => {
 });
 
 test("翻旧话不把通话记录当一句引文", () => {
-  const result = lookupHistoryMessages("老街", [callRow()], { userName: "玥儿", partnerName: "小花" });
+  const result = lookupHistoryMessages("老街", [callRow()], { userName: "阿青", partnerName: "小花" });
   assert.equal(result.ok, false);
   assert.equal(result.reason, "no-candidates");
 });

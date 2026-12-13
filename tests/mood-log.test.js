@@ -24,7 +24,7 @@ test("流水只追加：写进去的能原样读回来，坏行不抛", () => {
 test("按伙伴和天数筛，缺目录就当没有", () => {
   const dir = tmp();
   appendMoodLog(dir, { agentId: "hanako", kind: "faint", gain: 0.06, now: new Date() });
-  appendMoodLog(dir, { agentId: "yumi", kind: "faint", gain: 0.06, now: new Date() });
+  appendMoodLog(dir, { agentId: "partner2", kind: "faint", gain: 0.06, now: new Date() });
   assert.equal(readMoodLog(dir, { agentId: "hanako" }).length, 1);
   assert.equal(readMoodLog(dir, { agentId: "nobody" }).length, 0);
   assert.equal(readMoodLog(path.join(dir, "not-here")).length, 0);
