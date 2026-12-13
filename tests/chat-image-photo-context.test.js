@@ -135,7 +135,10 @@ test("主动图片：给了依据就写进去，没有值得分享的画面可�
   assert.match(withContext, /今天想喝热咖啡/);
   assert.match(withContext, /我一会儿也去冲一杯/);
   assert.match(withContext, /不要求此刻正在发生/);
-  assert.match(withContext, /不能把它说成自己刚刚才有的新经历/);
+  // 2026-12-11 改了口径：从「不许说成刚有的新经历」改成「发出去就算你此刻的生活，后面要认」。
+  // 旧断言守的是被推翻的那条规矩，留着它只会把人劝回旧路。
+  assert.match(withContext, /照这个认/);
+  assert.match(withContext, /只有她那边的人和东西不能算到你头上/);
   assert.match(withContext, /没有值得给的画面就只说话/);
   assert.match(withContext, /配文和图说的是同一件事/);
   assert.match(withContext, /涂鸦、插画、视觉笑话/);

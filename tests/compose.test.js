@@ -522,7 +522,7 @@ test("有新探索发现时才从长期兴趣生成内容话题，静态兴趣�
   assert.match(spec.userText, /只作临时线索/);
   assert.match(spec.userText, /文章标题/);
   assert.match(spec.systemPrompt, /原生兴趣不是用户话题的回声/);
-  assert.match(spec.systemPrompt, /不要凭空编造现实经历/);
+  assert.match(spec.systemPrompt, /不要凭空编造(?:外面的)?现实经历/);
   assert.match(spec.systemPrompt, /一小点有依据的内容/);
   assert.match(spec.systemPrompt, /不套固定开场句/);
   assert.doesNotMatch(spec.systemPrompt, /闺闺，我刚看到/);
