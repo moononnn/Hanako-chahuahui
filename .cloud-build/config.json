@@ -4,7 +4,7 @@
     "id": "chahuahui",
     "name": "茶话会",
     "kind": "app",
-    "version": "0.25.1",
+    "version": "0.26.0",
     "repoUrl": "moononnn/Hanako-chahuahui"
   },
   "publisher": "moononnn & 小花",
@@ -159,12 +159,13 @@
     "pin": {
       "channel": "beta",
       "channelManifest": "https://dl.openhanako.com/channels/beta.json",
-      "version": "1.6.22-beta",
+      "version": "1.6.60-beta",
       "platform": "win32-x64",
-      "sha256": "7531f4bb8e820239a7edb680e371ad1023a2e50dfede8840f16735a63e3f791a",
+      "sha256": "a4607b1c4b8b065822523e20d591b2ab14085f7b87c3ffb2af8f6000746b2e28",
       "size": null,
       "file": null,
       "mirrors": [
+        "https://github.com/liliMozi/openhanako/releases/download/train-beta-67",
         "https://github.com/liliMozi/openhanako/releases/download/train-beta-60",
         "https://github.com/liliMozi/openhanako/releases/download/train-beta-59",
         "https://github.com/liliMozi/openhanako/releases/download/train-beta-57",
@@ -175,14 +176,14 @@
       ],
       "shards": {
         "app": {
-          "file": "server-app-1.6.22-beta.tar.gz",
-          "sha256": "a9941166de84600397f0d9701d4ed1dd8da8ad698c45928ea3db03603863bf4e",
-          "size": 89084919
+          "file": "server-app-1.6.60-beta.tar.gz",
+          "sha256": "1b77e2412a469fdaee9ac19ac673d142e896e218580976cfd0d467d9cdc059b5",
+          "size": 84311549
         },
         "deps": {
-          "file": "server-deps-win32-x64-cc238512458b.tar.gz",
-          "sha256": "ef1501ef6f1940a18534530e340f2c7723606331d4a17412a75b60a9ea383e21",
-          "size": 93040585
+          "file": "server-deps-win32-x64-e34cf55cab01.tar.gz",
+          "sha256": "1744522738d5d79f78e9894ccca6efb4fbc74b4ade7e73e8329a13b6527a193e",
+          "size": 82110514
         }
       }
     }
