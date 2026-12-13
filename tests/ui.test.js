@@ -2023,6 +2023,24 @@ test("表情抽屉：打开时按钮也得回一声，亮法跟图片按钮一�
   assert.match(panel, /el\.emojiButton\.classList\.remove\("is-open", "is-pop"\);/, "收起就灭掉，别留一块亮在那儿");
 });
 
+test("工具栏收纳：录音那颗点完不收，图片和音乐收（2026-12-12）", () => {
+  // 录一句得点两下：开始、结束。第一下就把那格收回去，她就得重新展开才能停——
+  // 实机试一次就碰上了。所以只有图片、音乐这两颗点完自动收回。
+  assert.match(
+    panel,
+    /for \(const button of \[el\.imageButton, el\.musicButton\]\) \{[\s\S]*?setComposerMore\(false\)/,
+    "只有图片和音乐点完自动收",
+  );
+  assert.doesNotMatch(
+    panel,
+    /\[el\.imageButton, el\.musicButton, el\.voiceButton\][\s\S]{0,80}setComposerMore\(false\)/,
+    "录音不收：她还得再点一下结束",
+  );
+  // 录制时的红底不能再靠外扩阴影：那排按钮装在 overflow:hidden 里，阴影会被裁成偏心的红块。
+  assert.match(panelCss, /\.emoji-btn\.voice-btn\.is-recording \{[\s\S]*?box-shadow: inset/, "录制态用内圈描边");
+  assert.doesNotMatch(panelCss, /\.emoji-btn\.voice-btn\.is-recording \{[^{]*?box-shadow: 0 0 0 4px/, "不能用会被裁的外扩阴影");
+});
+
 test("表情包抽屉：点外面就收，不再挂「收起」按钮", () => {
   assert.doesNotMatch(panel, /put\("收起"/, "那个按钮去掉了");
   assert.doesNotMatch(panelCss, /\.emoji-close/, "样式也别留半截死代码");

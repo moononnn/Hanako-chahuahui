@@ -4521,7 +4521,9 @@
       if (open) closeEmojiDrawer();
       setComposerMore(open);
     });
-    for (const button of [el.imageButton, el.musicButton, el.voiceButton]) {
+    // 图片、音乐点完就收；录音那颗不收——她还得再点一下结束，
+    // 收回去她还得重新展开一次才能停（2026-12-12 实机反馈）。
+    for (const button of [el.imageButton, el.musicButton]) {
       button?.addEventListener("click", () => setComposerMore(false));
     }
 
