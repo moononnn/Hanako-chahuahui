@@ -533,6 +533,15 @@
         </div>
         <small class="detail-field-note" id="global-audio-note"></small>
       </article>
+      <article class="setting-card" id="voice-transcript-card">
+        <div class="card-title"><div><h3>听我说话（语音转写）</h3><p>你发语音、打电话时，那段录音先转成字，伙伴读到的就是这句字。默认交给 Hana 已配好的转写模型；也可以自己填一个 OpenAI 兼容的转写地址（本机跑的 whisper 之类就填本机地址），两边都只是换「谁把那句话听出来」。</p></div></div>
+        <div class="detail-field" id="voice-transcript-host"></div>
+        <div class="detail-actions">
+          <button class="soft-button" id="voice-transcript-save" type="button">保存</button>
+          <button class="soft-button" id="voice-transcript-test" type="button">测试转写</button>
+        </div>
+        <small class="detail-field-note" id="voice-transcript-note"></small>
+      </article>
       <article class="setting-card" id="voice-model-card">
         <div class="card-title"><div><h3>朗读模型</h3><p>伙伴发语音时用它把字念出来。茶话会自己的一套配置：填好接口、模型名和 Key 就能存下来，可以存多条随时切换供应商；每位伙伴具体用哪个嗓子、多久发一次，在「伙伴设置」里挑。</p></div></div>
         <div class="detail-field">
@@ -1746,6 +1755,7 @@
       paintGlobalModel();
       paintGlobalAmbientModel();
       paintGlobalRecognitionModel();
+      paintVoiceTranscript();
       paintGlobalVision();
       paintGlobalAudio();
       paintGlobalMusic();
@@ -2230,6 +2240,239 @@
       note.textContent = !modelCatalog.length
         ? "没读到 Hana 的模型列表，先跟默认走。"
         : (globalSettings.recognitionModel ? "" : "现在跟着默认模型走。要是给伙伴配了便宜的小模型，这里最好单独指一个强一点的。");
+    }
+
+    /**
+     * 她发语音时用哪条转写（2026-12-12）。
+     *
+     * 两种来源共用一个对象：切回宿主时，之前挑好的供应商/模型还在；
+     * 切到自定义时，地址和模型名也留着。改完点保存才落盘。
+     */
+    let transcriptModels = null;
+    let transcriptDraft = null;
+
+    async function loadTranscriptModels() {
+      if (transcriptModels) return transcriptModels;
+      try {
+        const data = await api("GET", "voice-transcript/models");
+        transcriptModels = {
+          models: Array.isArray(data?.models) ? data.models : [],
+          source: String(data?.source ?? ""),
+          reason: String(data?.reason ?? ""),
+        };
+      } catch (error) {
+        transcriptModels = { models: [], source: "", reason: error.message || "没读到模型清单" };
+      }
+      return transcriptModels;
+    }
+
+    function transcriptDraftOf() {
+      if (!transcriptDraft) {
+        const saved = globalSettings.voiceTranscript || {};
+        transcriptDraft = {
+          source: saved.source === "custom" ? "custom" : "host",
+          provider: saved.provider || "",
+          model: saved.model || "",
+          baseUrl: saved.baseUrl || "",
+          modelName: saved.modelName || "",
+          // 回显的是星号，草稿里留空表示「没改」；只有她重填才算换 Key。
+          apiKey: "",
+          language: saved.language || "zh",
+        };
+      }
+      return transcriptDraft;
+    }
+
+    function transcriptField(labelText, id, value, placeholder, type = "text") {
+      const label = document.createElement("label");
+      label.className = "inline-field";
+      const span = document.createElement("span");
+      span.textContent = labelText;
+      const input = document.createElement("input");
+      input.id = id;
+      input.type = type;
+      input.value = value;
+      if (placeholder) input.placeholder = placeholder;
+      input.addEventListener("input", () => {
+        const draft = transcriptDraftOf();
+        if (id === "voice-transcript-base-url") draft.baseUrl = input.value.trim();
+        else if (id === "voice-transcript-model-name") draft.modelName = input.value.trim();
+        else if (id === "voice-transcript-key") draft.apiKey = input.value.trim();
+      });
+      label.append(span, input);
+      return label;
+    }
+
+    function fillTranscriptModelSelect(select, draft) {
+      select.replaceChildren();
+      const follow = document.createElement("option");
+      follow.value = "";
+      follow.textContent = "跟随系统默认";
+      select.appendChild(follow);
+      const groups = new Map();
+      for (const item of transcriptModels?.models ?? []) {
+        const provider = String(item?.provider ?? "");
+        const model = String(item?.model ?? "");
+        if (!provider || !model) continue;
+        const label = String(item?.providerLabel || provider);
+        if (!groups.has(label)) groups.set(label, []);
+        groups.get(label).push({ key: `${provider}/${model}`, text: String(item?.label || model) });
+      }
+      for (const [label, items] of groups) {
+        const group = document.createElement("optgroup");
+        group.label = label;
+        for (const item of items) {
+          const opt = document.createElement("option");
+          opt.value = item.key;
+          opt.textContent = item.text;
+          group.appendChild(opt);
+        }
+        select.appendChild(group);
+      }
+      const wanted = draft.provider && draft.model ? `${draft.provider}/${draft.model}` : "";
+      if (wanted && ![...select.options].some((opt) => opt.value === wanted)) {
+        // 已选但清单里没列出：留个口子，别把她配好的东西默默抹成默认。
+        const opt = document.createElement("option");
+        opt.value = wanted;
+        opt.textContent = `${wanted}（清单里没列出）`;
+        select.appendChild(opt);
+      }
+      select.value = wanted;
+    }
+
+    function paintVoiceTranscript() {
+      const host = document.getElementById("voice-transcript-host");
+      const note = document.getElementById("voice-transcript-note");
+      if (!host) return;
+      const draft = transcriptDraftOf();
+      host.replaceChildren();
+
+      const sourceRow = document.createElement("label");
+      sourceRow.className = "inline-field";
+      const sourceText = document.createElement("span");
+      sourceText.textContent = "用哪条";
+      const sourceSelect = document.createElement("select");
+      sourceSelect.id = "voice-transcript-source";
+      for (const [value, text] of [["host", "跟随 Hana 配好的转写"], ["custom", "自己填接口（本地模型也填这里）"]]) {
+        const opt = document.createElement("option");
+        opt.value = value;
+        opt.textContent = text;
+        sourceSelect.appendChild(opt);
+      }
+      sourceSelect.value = draft.source;
+      sourceSelect.addEventListener("change", () => {
+        draft.source = sourceSelect.value === "custom" ? "custom" : "host";
+        paintVoiceTranscript();
+      });
+      sourceRow.append(sourceText, sourceSelect);
+      host.appendChild(sourceRow);
+
+      if (draft.source === "host") {
+        const row = document.createElement("label");
+        row.className = "inline-field";
+        const span = document.createElement("span");
+        span.textContent = "转写模型";
+        const select = document.createElement("select");
+        select.id = "voice-transcript-model";
+        select.addEventListener("change", () => {
+          const [provider, model] = select.value.split("/");
+          draft.provider = select.value ? provider : "";
+          draft.model = select.value ? model : "";
+        });
+        fillTranscriptModelSelect(select, draft);
+        row.append(span, select);
+        host.appendChild(row);
+        if (!transcriptModels) {
+          void loadTranscriptModels().then(() => {
+            if (!select.isConnected) return;
+            fillTranscriptModelSelect(select, draft);
+            paintVoiceTranscriptNote();
+          });
+        }
+      } else {
+        host.appendChild(transcriptField("接口地址", "voice-transcript-base-url", draft.baseUrl, "https://api.openai.com/v1 或 http://127.0.0.1:8080/v1"));
+        host.appendChild(transcriptField("模型名", "voice-transcript-model-name", draft.modelName, "whisper-1"));
+        host.appendChild(transcriptField("Key", "voice-transcript-key", "", globalSettings.voiceTranscript?.apiKey ? "已保存，没换就别动" : "本地模型没设 Key 就随便填一个", "password"));
+      }
+      dressSelects(host);
+      paintVoiceTranscriptNote();
+    }
+
+    function paintVoiceTranscriptNote() {
+      const note = document.getElementById("voice-transcript-note");
+      if (!note) return;
+      const draft = transcriptDraftOf();
+      if (draft.source === "custom") {
+        note.textContent = draft.baseUrl && draft.modelName
+          ? `现在会用 ${draft.baseUrl} 上的「${draft.modelName}」。本机的 whisper 服务填 http://127.0.0.1:端口/v1 就行。`
+          : "填完地址和模型名、点保存，再去测试一次。";
+        return;
+      }
+      if (!transcriptModels) {
+        note.textContent = "正在读 Hana 那边的转写模型清单…";
+        return;
+      }
+      if (transcriptModels.models.length) {
+        note.textContent = draft.provider && draft.model
+          ? `已指定：${draft.provider} / ${draft.model}。没指定就跟系统默认走。`
+          : "现在跟着系统默认那条走。列表里没有想用的？换「自己填接口」。";
+        return;
+      }
+      note.textContent = transcriptModels.reason
+        ? `没读到媒体供应商清单（${transcriptModels.reason}），先跟系统默认走；想手动指定就换「自己填接口」。`
+        : "Hana 那边没列出可用的转写模型，现在跟系统默认走；也可以换「自己填接口」。";
+    }
+
+    async function saveVoiceTranscript({ silent = false } = {}) {
+      const draft = transcriptDraftOf();
+      if (draft.source === "custom" && (!draft.baseUrl || !draft.modelName)) {
+        say("自定义转写要先填接口地址和模型名", "err");
+        return false;
+      }
+      const ok = await saveGlobal({
+        voiceTranscript: {
+          source: draft.source,
+          provider: draft.provider,
+          model: draft.model,
+          baseUrl: draft.baseUrl,
+          modelName: draft.modelName,
+          apiKey: draft.apiKey || "",
+          language: draft.language || "zh",
+        },
+      }, "转写设置已保存");
+      if (ok) {
+        // 存进去了就以回包为准：草稿里的旧值不能再盖回去。
+        transcriptDraft = null;
+        transcriptModels = null;
+        paintVoiceTranscript();
+      }
+      return ok;
+    }
+
+    async function testVoiceTranscript(button) {
+      const note = document.getElementById("voice-transcript-note");
+      if (!note) return;
+      if (button) button.disabled = true;
+      note.textContent = "正在试一句…";
+      try {
+        const data = await api("POST", "voice-transcript/test", {});
+        if (data?.reachable) {
+          note.textContent = data.text
+            ? `通了。这次试音转出来：「${String(data.text).slice(0, 60)}」`
+            : "通了：模型接了这段音频（静音里没人声，所以没字）。";
+        } else {
+          const why = data?.kind === "auth"
+            ? "Key 没过（401/403）"
+            : data?.kind === "network"
+              ? "那个地址连不上"
+              : (data?.detail || data?.reason || "没通过");
+          note.textContent = `没通：${why}`;
+        }
+      } catch (error) {
+        note.textContent = `测不成：${error.message || "请求失败"}`;
+      } finally {
+        if (button) button.disabled = false;
+      }
     }
 
     function visionKeyOf(config) {
@@ -3477,6 +3720,15 @@
     document.getElementById("voice-delivery-switch").addEventListener("click", async () => {
       const next = globalSettings.voiceDelivery === false;
       if (await saveGlobal({ voiceDelivery: next }, next ? "声音里会带情绪了" : "改成干净利落地念")) paintGlobal();
+    });
+    document.getElementById("voice-transcript-save")?.addEventListener("click", async () => {
+      await saveVoiceTranscript();
+    });
+    document.getElementById("voice-transcript-test")?.addEventListener("click", async (event) => {
+      // 先保存再测：测的应该就是页面上现在这组配置，不是上一次存下的。
+      const ok = await saveVoiceTranscript({ silent: true });
+      if (!ok) return;
+      await testVoiceTranscript(event.currentTarget);
     });
     document.getElementById("voice-model-test").addEventListener("click", async (event) => {
       const button = event.currentTarget;

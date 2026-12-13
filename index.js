@@ -269,6 +269,14 @@ import {
   normalizeAudioConfig,
   silentProbeWav,
 } from "./lib/audio-understanding.js";
+// 她那句语音交给谁转成字（2026-12-12）：宿主那条路可以指定供应商/模型，
+// 也可以自己填一个 OpenAI 兼容地址（本地模型走同一条）。
+import {
+  classifyTranscriptFailure,
+  customTranscriptReady,
+  normalizeTranscriptConfig,
+  transcribeWithCustomEndpoint,
+} from "./lib/voice-transcript.js";
 import { normalizeVideoBook, makeVideoCandidate, addVideoCandidate, nextVideoCandidate, offerVideoCandidate, recordVideoShare,
   arrangeShareBubbles,
   selectVideoShares, videoRecallText, videoCognitions, applyVideoFeedback, videoShareLimit, videoQuotaAvailable, noteVideoSent, matchVideoStop,
@@ -1859,6 +1867,13 @@ export function apply(ctx) {
         ready: audioReady(),
         defaultPerDay: DEFAULT_AUDIO_PER_DAY,
       },
+      // 她发语音时用哪条转写模型：Key 同样只回一个星号。
+      voiceTranscript: {
+        ...normalizeTranscriptConfig(global.voiceTranscript),
+        apiKey: normalizeTranscriptConfig(global.voiceTranscript).apiKey ? "********" : "",
+        keyEncrypted: isProtectedKey(normalizeTranscriptConfig(global.voiceTranscript).apiKey),
+        customReady: customTranscriptReady(global.voiceTranscript),
+      },
       // 网易云：cookie 只回星号，昵称存着就直接给她看，不用每次重验。
       music: {
         hasCookie: Boolean(global.music?.cookie),
@@ -2201,6 +2216,8 @@ export function apply(ctx) {
     "model", "recognitionModel", "ambientModel", "vision", "userNameOverride", "daybookEnabled", "workfeedEnabled",
     // 辅助听音（2026-11-29）：跟识图、朗读各走各的一条配置，互不顶替。
     "audioUnderstanding",
+    // 她发语音时用哪条模型转成字（2026-12-12）：两种来源共用一个对象。
+    "voiceTranscript",
     // 网易云（2026-11-30）：只有一个加密存的 cookie，配了才听得完整。
     "music",
     "globalGate", "quiet", "actionStyle", "messageAvatars", "messageRefine", "typingIndicator", "myActionTail",
@@ -2255,6 +2272,25 @@ export function apply(ctx) {
         next.error = null;
       }
       patch.audioUnderstanding = next;
+    }
+    // 转写那条（2026-12-12）：形状在这里清，Key 由保存路由加密。
+    // 地址、模型或来源一变，之前那次「验过了」就不算数——不能拿旧绿灯顶着新配置。
+    if (Object.prototype.hasOwnProperty.call(patch, "voiceTranscript")) {
+      const currentTranscript = normalizeTranscriptConfig(store.getGlobalSettings().voiceTranscript);
+      const incomingTranscript = patch.voiceTranscript && typeof patch.voiceTranscript === "object" ? patch.voiceTranscript : {};
+      const nextTranscript = normalizeTranscriptConfig({ ...currentTranscript, ...incomingTranscript });
+      nextTranscript.apiKey = String(incomingTranscript.apiKey ?? "");
+      const movedTranscript = nextTranscript.source !== currentTranscript.source
+        || nextTranscript.provider !== currentTranscript.provider
+        || nextTranscript.model !== currentTranscript.model
+        || nextTranscript.baseUrl !== currentTranscript.baseUrl
+        || nextTranscript.modelName !== currentTranscript.modelName;
+      if (movedTranscript) {
+        nextTranscript.status = "unverified";
+        nextTranscript.testedAt = null;
+        nextTranscript.error = null;
+      }
+      patch.voiceTranscript = nextTranscript;
     }
     // 网易云（2026-11-30）：cookie 这一格在保存路由里加密，这里只管形状。
     // 页面上回显的是星号；没改就传回星号，那就当没传，不能把星号当真 cookie 存下来。
@@ -15585,6 +15621,146 @@ export function apply(ctx) {
         return c.json({ ok: true, callId, greeting: "接通了，我在听，你说吧" });
       });
 
+      /**
+       * 转写能选哪些模型（2026-12-12）。
+       *
+       * 首选宿主那本媒体供应商账（capability=speech_recognition）——那里才是真正能转写的模型；
+       * 宿主没给这扇门、或没授权，就退一步从聊天模型目录里挑名字像转写的；
+       * 两边都空就返回空单，让设置页改手填——不编一份假清单糊弄她。
+       */
+      app.get("/voice-transcript/models", async (c) => {
+        const out = { ok: true, source: "host", models: [], reason: "" };
+        try {
+          const result = await ctx.bus.request("provider:media-providers", { capability: "speech_recognition" }, { timeout: 20_000 });
+          const providers = result?.providers && typeof result.providers === "object" ? result.providers : {};
+          for (const [providerId, entry] of Object.entries(providers)) {
+            const models = Array.isArray(entry?.models) ? entry.models : [];
+            const providerLabel = String(entry?.provider?.label ?? entry?.provider?.name ?? providerId);
+            for (const model of models) {
+              const id = String(model?.id ?? model?.model ?? "").trim();
+              if (!id) continue;
+              out.models.push({
+                provider: providerId,
+                model: id,
+                providerLabel,
+                label: String(model?.displayName ?? model?.name ?? id),
+              });
+            }
+          }
+        } catch (error) {
+          out.reason = describeError(error);
+        }
+        if (!out.models.length) {
+          out.source = "chat";
+          try {
+            const catalog = await ctx.models.list();
+            const rows = Array.isArray(catalog) ? catalog : (catalog?.models ?? []);
+            for (const row of rows) {
+              const name = String(row?.model ?? row?.id ?? "").trim();
+              if (!name || !/whisper|transcri|asr|speech|audio/iu.test(name)) continue;
+              out.models.push({
+                provider: String(row?.provider ?? ""),
+                model: name,
+                providerLabel: String(row?.providerLabel ?? row?.provider ?? ""),
+                label: String(row?.name ?? name),
+              });
+            }
+          } catch (error) {
+            out.reason = out.reason || describeError(error);
+          }
+        }
+        return c.json(out);
+      });
+
+      /**
+       * 测一下转写这条路通不通（2026-12-12）。
+       *
+       * 用 0.5 秒静音 WAV：只验地址、Key、模型接不接音频，不验效果，也不耗她的语音额度。
+       * 判定分两层：配置类错误（没配、鉴权、连不上）算没通；
+       * 其余失败都当成「链路到了，只是这段静音没东西可转」，因为没有任何一句话会因为静音而变得配置错误。
+       */
+      app.post("/voice-transcript/test", async (c) => {
+        const config = normalizeTranscriptConfig(store.getGlobalSettings().voiceTranscript);
+        const wav = silentProbeWav(0.5, 8000);
+        let result;
+        if (config.source === "custom") {
+          result = await transcribeWithCustomEndpoint({
+            fetchImpl: typeof ctx.network?.fetch === "function" ? ctx.network.fetch.bind(ctx.network) : null,
+            config,
+            bytes: wav,
+            format: "wav",
+            language: config.language,
+          });
+        } else {
+          const dir = path.join(ctx.dataDir, "v2", "probe");
+          const file = path.join(dir, `asr_${Date.now().toString(36)}.wav`);
+          try {
+            fs.mkdirSync(dir, { recursive: true });
+            fs.writeFileSync(file, wav);
+            result = await transcribeUserVoice(ctx, file, {
+              providerId: config.provider,
+              modelId: config.model,
+              language: config.language,
+              timeoutMs: 60_000,
+            });
+          } finally {
+            try { fs.rmSync(file, { force: true }); } catch { /* 探针文件，删不掉不影响结果 */ }
+          }
+        }
+        const raw = `${result?.error ?? ""} ${result?.message ?? ""} ${result?.reason ?? ""}`;
+        const kind = classifyTranscriptFailure(raw);
+        const configProblem = /not.?configured|没配好|missing-key|没给转写这扇门|not-configured/iu.test(raw) || kind === "auth";
+        const reachable = Boolean(result?.ok) || (!configProblem && kind !== "network" && result?.reason !== "not-configured");
+        return c.json({
+          ok: true,
+          reachable,
+          kind,
+          text: String(result?.text ?? ""),
+          reason: String(result?.reason ?? ""),
+          detail: String(result?.error ?? result?.message ?? "").slice(0, 300),
+          provider: String(result?.providerId ?? config.provider ?? ""),
+          model: String(result?.modelId ?? config.model ?? config.modelName ?? ""),
+        });
+      });
+
+      /**
+       * 她的一段语音交给谁转成字（2026-12-12）。
+       *
+       * 她在设置里指了自定义接口，就走那条（本地模型也走它）；
+       * 没指就交给宿主，能带 provider/model 就一并带上，没带就落到系统默认。
+       * 自定义那条没通时不偷偷回退：她说用哪条就是哪条，出错就报错，
+       * 否则她配了个坏地址也会看起来一切正常，问题埋在别处。
+       */
+      async function transcribeHerVoice(hostCtx, filePath, bytes, format) {
+        const config = normalizeTranscriptConfig(store.getGlobalSettings().voiceTranscript);
+        if (config.source === "custom") {
+          let data = bytes;
+          if (!data) {
+            try { data = fs.readFileSync(filePath); } catch { data = null; }
+          }
+          const result = await transcribeWithCustomEndpoint({
+            fetchImpl: typeof hostCtx?.network?.fetch === "function" ? hostCtx.network.fetch.bind(hostCtx.network) : null,
+            config,
+            bytes: data,
+            format,
+            language: config.language,
+          });
+          if (!result.ok) {
+            diagnostics({
+              event: "voice.transcribe.custom.failed",
+              reason: result.reason,
+              kind: classifyTranscriptFailure(`${result.error ?? ""} ${result.message ?? ""}`),
+            });
+          }
+          return result;
+        }
+        return transcribeUserVoice(hostCtx, filePath, {
+          providerId: config.provider,
+          modelId: config.model,
+          language: config.language,
+        });
+      }
+
       // 第一段：收她的录音，只听这一件事。转成字就回，不在这里接话也不合成。
       app.post("/call/listen", async (c) => {
         const body = await c.req.json().catch(() => ({}));
@@ -15604,7 +15780,7 @@ export function apply(ctx) {
         try {
           fs.mkdirSync(dir, { recursive: true });
           fs.writeFileSync(tempPath, normalized.bytes);
-          asr = await transcribeUserVoice(ctx, tempPath);
+          asr = await transcribeHerVoice(ctx, tempPath, normalized.bytes, normalized.format);
         } catch (error) {
           asr = { ok: false, reason: "write-failed", message: "这句没录上", error: describeError(error) };
         } finally {
@@ -15803,7 +15979,7 @@ export function apply(ctx) {
           } catch {
             return c.json({ ok: false, error: { code: "VOICE_WRITE_FAILED", message: "这条语音没存下来" } }, 500);
           }
-          const asr = await transcribeUserVoice(ctx, tempPath);
+          const asr = await transcribeHerVoice(ctx, tempPath, normalized.bytes, normalized.format);
           if (!asr.ok) {
             try { fs.rmSync(tempPath, { force: true }); } catch { /* 删不掉就留给清理账 */ }
             diagnostics({ event: "voice.transcribe.failed", agentId, reason: asr.reason, error: asr.error ?? null });
@@ -16558,6 +16734,22 @@ export function apply(ctx) {
               if (typedAudio !== currentAudio.apiKey) {
                 globalPatch.audioUnderstanding.status = "unverified";
                 globalPatch.audioUnderstanding.testedAt = null;
+              }
+            }
+          }
+          // 转写那边的 Key 同理：星号当没改，真改了旧验证作废。
+          if (globalPatch.voiceTranscript) {
+            const currentTranscript = normalizeTranscriptConfig(store.getGlobalSettings().voiceTranscript);
+            const typedTranscript = String(globalPatch.voiceTranscript.apiKey ?? "").trim();
+            if (!typedTranscript || typedTranscript === "********") {
+              globalPatch.voiceTranscript.apiKey = currentTranscript.apiKey || "";
+            } else {
+              const storedTranscript = await protectKey(typedTranscript);
+              if (!storedTranscript) return c.json({ ok: false, error: { message: "转写的 Key 没法安全保存，先别填" } }, 400);
+              globalPatch.voiceTranscript.apiKey = storedTranscript;
+              if (typedTranscript !== currentTranscript.apiKey) {
+                globalPatch.voiceTranscript.status = "unverified";
+                globalPatch.voiceTranscript.testedAt = null;
               }
             }
           }
