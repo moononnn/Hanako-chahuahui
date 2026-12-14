@@ -709,9 +709,9 @@ body.slot-embedded .slot-band-title {
   position: absolute;
   z-index: 4;
   right: 4px;
-  /* 引用条展开时按钮要躲开它（2026-12-14 晚）：不是藏起来，而是抬到条子上面。
-     抬高量由 JS 现量引用条高度挂到 --jump-quote-lift；没引用条时是 0。 */
-  bottom: calc(100% + 24px + var(--jump-quote-lift, 0px));
+  /* 引用条 / 听歌面板展开时，按钮不藏（2026-12-14 晚），而是抬到它们上面。
+     抬高量由 JS 现量挂在 --jump-lift；都没有时是 0。 */
+  bottom: calc(100% + 24px + var(--jump-lift, 0px));
   width: 34px;
   height: 34px;
   padding: 7px;
@@ -724,16 +724,15 @@ body.slot-embedded .slot-band-title {
   transition: transform .15s ease, color .15s ease, background .15s ease, border-color .15s ease, box-shadow .15s ease;
 }
 .jump-bottom:hover { transform: translateY(-1px); background: var(--jump-hover-bg, var(--accent-soft)); box-shadow: 0 6px 16px rgba(74, 70, 64, .18); }
-/* 听歌面板开着时先把「回到底部」收起来（2026-12-03）。
-   ……这部分以前用 :has() 写，那套在这台 webview 里不生效（2026-12-14 实测），
-   改成 JS 跟着面板开合设 musicHidesJump，见 updateJumpBottom。 */
+/* 听歌面板开着时也不再藏它（2026-12-03 的老问题，2026-12-14 晚改法）：
+   面板顶到哪，updateJumpBottom 就把按钮抬到它上面 12px，见上面的 --jump-lift。 */
 .jump-bottom:active { transform: scale(.94); }
 .jump-bottom svg { display: block; width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .jump-bottom[hidden] { display: none; }
 
 /* 窄条出现时把它往上顶一截，否则那个圆钮正好压在播放条上（2026-12-01）。
    没窄条时 --music-bar-h 是 0，位置跟原来一模一样。 */
-.chat.has-music-bar .jump-bottom { bottom: calc(100% + 24px + var(--music-bar-h, 0px) + var(--jump-quote-lift, 0px)); }
+.chat.has-music-bar .jump-bottom { bottom: calc(100% + 24px + var(--music-bar-h, 0px) + var(--jump-lift, 0px)); }
 /* 同上：给最下面那条消息留出呼吸，不让窄条贴到它脸上 */
 .chat.has-music-bar .stream { padding-bottom: 14px; }
 @media (prefers-reduced-motion: reduce) {

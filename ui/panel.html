@@ -597,10 +597,7 @@
     let imageChoiceSeq = 0;
     let pendingSticker = null;
     let pendingQuote = null;
-    // 听歌面板占着输入区上方时，「回到底部」得让位（2026-12-14）。
-    // 声明摆在这儿：比那处调用靠前，不会撞到暂时性死区。
-    // （引用条不藏按钮了：它把按钮抬到条子上面，见 updateJumpBottom。）
-    let musicHidesJump = false;
+    // 引用条 / 听歌面板占着输入区上方时，「回到底部」不藏，抬到它们上面（2026-12-14 晚，见 updateJumpBottom）。
     let openPartnerSeq = 0;
     let partnersLoadSeq = 0;
     /** 已经画过的消息 id，用来增量补新消息（戳一下之后要等ta回应） */
@@ -2340,7 +2337,6 @@
       }
       el.musicStage.hidden = false;
       el.musicButton.classList.add("is-open");
-      musicHidesJump = true;
       updateJumpBottom();
       paintMusicBar();
       if (pane) setMusicPane(pane);
@@ -2377,7 +2373,6 @@
       musicBarStowed = false;
       el.musicStage.hidden = true;
       el.musicButton.classList.remove("is-open");
-      musicHidesJump = false;
       updateJumpBottom();
       paintMusicBar();
     }
@@ -4962,25 +4957,32 @@
       // 自己正滚着的时候不报按钮：中间那几帧本来就不在底部，一闪一下像卡了
       if (scrollAnim) { el.jumpBottom.hidden = true; return; }
       const shouldShow = el.stream.scrollHeight > el.stream.clientHeight && !isAtBottom();
-      // 引用条展开时按钮不藏（她 2026-12-14 说那颗黄色圆钮得在、得能点）：
-      // 改成把它抬到引用条上面。条子的高度会随缩略图加载、文字行数变，
-      // 所以每次都现量：条高 + 它的下边距，就是输入行顶到条子顶的距离。
-      let quoteLift = 0;
+      // 引用条 / 听歌面板展开时按钮不藏（她 2026-12-14 说那颗黄色圆钮得在、得能点），
+      // 改成把它抬到占着输入区上方那块东西的上面。高度都现量，挂到 --jump-lift：
+      //   · 引用条：条高 + 它的下边距（缩略图加载、文字换行都会改它）；
+      //   · 听歌面板：面板顶到输入行顶的距离，再留 12px 空隙（面板滚成紧凑时高度也会变）。
+      // 两个同时在就取抬得更高的那个。
+      let lift = 0;
       if (el.pendingQuote && !el.pendingQuote.hidden) {
-        quoteLift = el.pendingQuote.offsetHeight + (parseFloat(getComputedStyle(el.pendingQuote).marginBottom) || 0);
+        lift = el.pendingQuote.offsetHeight + (parseFloat(getComputedStyle(el.pendingQuote).marginBottom) || 0);
       }
-      if (quoteLift > 0) el.jumpBottom.style.setProperty("--jump-quote-lift", `${Math.ceil(quoteLift)}px`);
-      else el.jumpBottom.style.removeProperty("--jump-quote-lift");
-      // 听歌面板占着那一块时仍然收起：以前用 :has() 写，那套在这台 webview 里不生效（2026-12-14 实测）。
-      const blocked = musicHidesJump;
-      el.jumpBottom.hidden = !shouldShow || blocked;
-      // 双保险：hidden 靠 CSS 生效，万一被别的 display 规则压住就白设。
-      if (blocked) el.jumpBottom.style.display = "none";
-      else el.jumpBottom.style.removeProperty("display");
+      if (el.musicStage && !el.musicStage.hidden) {
+        const rowTop = el.composerRow.getBoundingClientRect().top;
+        const stageTop = el.musicStage.getBoundingClientRect().top;
+        // 按钮原本底边就在输入行顶上方 24px；从这条线再抬到面板顶上方 12px。
+        const musicLift = rowTop - stageTop - 24 + 12;
+        if (musicLift > lift) lift = musicLift;
+      }
+      if (lift > 0) el.jumpBottom.style.setProperty("--jump-lift", `${Math.ceil(lift)}px`);
+      else el.jumpBottom.style.removeProperty("--jump-lift");
+      el.jumpBottom.hidden = !shouldShow;
     }
-    // 引用条高度一变（缩略图加载完、文字换行）就重算一次，按钮始终站在条子上面。
+    // 引用条或听歌面板的高度一变（缩略图加载完、文字换行、面板滚成紧凑）就重算一次，
+    // 按钮始终站在它们上面。
     if (typeof ResizeObserver === "function") {
-      new ResizeObserver(() => updateJumpBottom()).observe(el.pendingQuote);
+      const jumpLiftObserver = new ResizeObserver(() => updateJumpBottom());
+      jumpLiftObserver.observe(el.pendingQuote);
+      jumpLiftObserver.observe(el.musicStage);
     }
 
     /*

@@ -297,7 +297,7 @@ test("聊天流打开到底部、上翻后可一键回到底部", () => {
   assert.match(panelCss, /\.jump-bottom \{[\s\S]*?position: absolute;[\s\S]*?border-radius: 50%;/, "按钮是聊天区里的轻量悬浮圆按钮");
   assert.match(panel, /<div class="composer-row"[^>]*>[\s\S]*?<button class="jump-bottom" id="jump-bottom"[\s\S]*?<\/button>[\s\S]*?<button class="emoji-btn image-btn"/, "回到底部按钮要锚定输入行，随输入框增高一起上移");
   assert.match(panelCss, /\.composer-row \{[^}]*position: relative;/s, "输入行提供回到底部按钮的定位基准");
-  assert.match(panelCss, /\.jump-bottom \{[\s\S]*?bottom: calc\(100% \+ 24px \+ var\(--jump-quote-lift, 0px\)\);/, "回到底部按钮悬浮在输入行上方，不再固定在聊天区底部");
+  assert.match(panelCss, /\.jump-bottom \{[\s\S]*?bottom: calc\(100% \+ 24px \+ var\(--jump-lift, 0px\)\);/, "回到底部按钮悬浮在输入行上方，不再固定在聊天区底部");
 });
 
 test("回复只有一条路能画：正在演的那轮归演出，剩下的归轮询", () => {
@@ -387,11 +387,11 @@ test("消息操作与投喂入口分开：操作悬停，投喂右键", () => {
   assert.match(panelCss, /\.pending-quote-body\.is-sticker \{ justify-content: center; \}/);
   assert.match(panelCss, /\.pending-quote-body\.is-sticker > span \{ display: none; \}/);
   // 引用条展开时「回到底部」不藏，抬到条子上面（2026-12-14 晚她要的：圆钮得在、得能点）。
-  assert.match(panel, /el\.jumpBottom\.style\.setProperty\("--jump-quote-lift"/);
-  assert.match(panel, /new ResizeObserver\(\(\) => updateJumpBottom\(\)\)\.observe\(el\.pendingQuote\)/);
+  assert.match(panel, /el\.jumpBottom\.style\.setProperty\("--jump-lift"/);
+  assert.match(panel, /jumpLiftObserver\.observe\(el\.pendingQuote\)/);
+  assert.match(panel, /jumpLiftObserver\.observe\(el\.musicStage\)/);
   assert.doesNotMatch(panel, /quoteHidesJump/, "引用条不再把按钮藏掉");
-  assert.match(panel, /el\.jumpBottom\.hidden = !shouldShow \|\| blocked;/);
-  assert.match(panel, /if \(blocked\) el\.jumpBottom\.style\.display = "none";/, "内联兜底：不怕 CSS 优先级");
+  assert.match(panel, /el\.jumpBottom\.hidden = !shouldShow;/);
   assert.doesNotMatch(panel, /el\.input\.value = existing \? `\$\{quote\}/, "引用不能把原文塞进输入框");
   assert.match(panel, /bindMessageFeed\(rendered\.row, m, current, piece\)/, "每个伙伴气泡都要绑定具体引用文本");
   assert.match(panel, /favorites-view/);
@@ -3149,15 +3149,15 @@ test("搜索不闪、提示不被面板盖（2026-12-03）", () => {
   assert.match(panelCss, /\.composer \{[\s\S]{0,400}z-index: 7;/, "composer 要高于听歌面板");
 });
 
-test("回到底部按钮不许浮在听歌面板上（2026-12-03）", () => {
+test("回到底部按钮不许浮在听歌面板上（2026-12-03）：改成抬到面板上面", () => {
   // 实机截图：它挡住搜索结果里的一行「加入歌单」。
   // 根因是我为了让提示不被面板盖住，把输入框整层提到 z-index 7，它跟着上去了。
-  // 2026-12-14：原来用 :has() 写，那套在这台 webview 里不生效，实际一直没拦住；
-  // 改成面板开合时设 musicHidesJump，updateJumpBottom 跟着不摆。
-  assert.match(panel, /musicHidesJump = true;/, "打开听歌面板要把它收起来");
-  assert.match(panel, /musicHidesJump = false;/, "收起面板后再交回滚动判断");
-  assert.match(panel, /el\.jumpBottom\.hidden = !shouldShow \|\| blocked;/);
-  assert.match(panel, /if \(blocked\) el\.jumpBottom\.style\.display = "none";/, "内联兜底：不怕 CSS 优先级");
+  // 2026-12-14 晚：跟引用条一样不藏按钮，量面板顶的位置把它抬到面板上方 12px。
+  assert.match(panel, /const stageTop = el\.musicStage\.getBoundingClientRect\(\)\.top;/);
+  assert.match(panel, /const musicLift = rowTop - stageTop - 24 \+ 12;/);
+  assert.doesNotMatch(panel, /musicHidesJump/, "听歌面板不再把按钮藏没");
+  assert.match(panel, /el\.musicStage\.hidden = false;[\s\S]{0,120}updateJumpBottom\(\)/, "打开面板后立刻重算位置");
+  assert.match(panel, /el\.musicStage\.hidden = true;[\s\S]{0,120}updateJumpBottom\(\)/, "收起后落回原位");
 });
 
 test("点搜索直接进列表大屏，换音源自动重搜（2026-12-03）", () => {
