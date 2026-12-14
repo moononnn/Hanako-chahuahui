@@ -1645,11 +1645,13 @@ body.slot-embedded .chat.has-bg .composer::before {
 }
 .pending-image-remove:hover { background: #fdeff3; color: var(--blossom); }
 .pending-quote { display: flex; align-items: center; gap: 10px; margin-bottom: 7px; padding: 7px 9px; border-left: 3px solid var(--primary); border-radius: var(--r-sm); background: var(--accent-soft); color: var(--ink-soft); font-size: 12px; }
-.pending-quote > div { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.pending-quote > div { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .pending-quote strong { color: var(--primary-ink); font-size: 11px; }
 /* 引的是自制表情时摆那张图（2026-12-14）：内部标记（\u0001stk:…）不该露给她。
-   图跟文字横着排，尺寸按“引用一张图”来，不是一个辅助小图标。 */
-.pending-quote-body { display: flex; align-items: center; gap: 8px; min-width: 0; }
+   图跟文字横着排；只引图时居中摆，不写「表情包」三个字。 */
+.pending-quote-body { display: flex; align-items: center; gap: 8px; min-width: 0; width: 100%; }
+.pending-quote-body.is-sticker { justify-content: center; }
+.pending-quote-body.is-sticker > span { display: none; }
 .pending-quote-thumb {
   width: 80px;
   height: 80px;

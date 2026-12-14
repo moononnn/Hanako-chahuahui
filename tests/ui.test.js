@@ -382,6 +382,10 @@ test("消息操作与投喂入口分开：操作悬停，投喂右键", () => {
   assert.match(panel, /const quoteStickerId = stickerIdOf\(String\(selectedText \?\? ""\)\) \|\| stickerIdOf\(String\(message\?\.text \?\? ""\)\)/, "引用表情要认出那一片里的图");
   assert.match(panel, /loadStickerImage\(quoteStickerId, \{ agentId: current \}\)/, "引用条读原图，GIF 才会动（缩略图是静态 PNG）");
   assert.match(panelCss, /\.pending-quote-thumb \{/, "缩略图有自己的样式");
+  // 只摆图时居中、不写「表情包」三个字（2026-12-14 她要的）。
+  assert.match(panel, /classList\.toggle\("is-sticker", Boolean\(quoteStickerId\)\)/);
+  assert.match(panelCss, /\.pending-quote-body\.is-sticker \{ justify-content: center; \}/);
+  assert.match(panelCss, /\.pending-quote-body\.is-sticker > span \{ display: none; \}/);
   assert.doesNotMatch(panel, /el\.input\.value = existing \? `\$\{quote\}/, "引用不能把原文塞进输入框");
   assert.match(panel, /bindMessageFeed\(rendered\.row, m, current, piece\)/, "每个伙伴气泡都要绑定具体引用文本");
   assert.match(panel, /favorites-view/);

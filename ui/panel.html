@@ -457,6 +457,7 @@
       pendingStickerRemove: document.getElementById("pending-sticker-remove"),
       pendingQuote: document.getElementById("pending-quote"),
       pendingQuoteText: document.getElementById("pending-quote-text"),
+      pendingQuoteBody: document.querySelector("#pending-quote .pending-quote-body"),
       pendingQuoteThumb: document.getElementById("pending-quote-thumb"),
       pendingQuoteClear: document.getElementById("pending-quote-clear"),
       imageLightbox: document.getElementById("image-lightbox"),
@@ -5784,10 +5785,13 @@
       const text = messageCopyText(message, selectedText);
       if (!text || !current) return;
       pendingQuote = { messageId: message.id, text };
-      el.pendingQuoteText.textContent = text.replace(/\s+/g, " ").slice(0, 180);
       // 引的是自制表情：不把那串内部标记露给她，直接摆那张图（2026-12-14）。
       // 表情可能在那条消息的分段气泡里（selectedText 就是那一段），所以两处都认。
       const quoteStickerId = stickerIdOf(String(selectedText ?? "")) || stickerIdOf(String(message?.text ?? ""));
+      // 只摆图的时候不写「表情包」三个字（2026-12-14 她要的）：图自己就是内容；
+      // 发送出去那一侧仍带着这句，后端和模型看得到被引的是什么。
+      el.pendingQuoteText.textContent = quoteStickerId ? "" : text.replace(/\s+/g, " ").slice(0, 180);
+      el.pendingQuoteBody?.classList.toggle("is-sticker", Boolean(quoteStickerId));
       if (el.pendingQuoteThumb) {
         el.pendingQuoteThumb.hidden = true;
         el.pendingQuoteThumb.removeAttribute("src");
