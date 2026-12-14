@@ -96,6 +96,8 @@ import {
   callInviteSpec,
   parseCallInviteReply,
 } from "./lib/call-invite.js";
+// 她在聊天里开口要的那通电话（2026-12-14）：走同一本账、同一条邀请，另开一个拨号口。
+import { CALL_TOOL, createCallChatTool, decideManualCall } from "./lib/call-chat.js";
 import { judgeByTitle, judgeTrack } from "./lib/music-judge.js";
 import { createMusicPlays } from "./lib/music-plays.js";
 import { createFocusCompanion, focusReminderSpec, focusChatText } from "./lib/focus-companion.js";
@@ -1461,6 +1463,29 @@ export function apply(ctx) {
     appendCallInviteResult(expired.agentId, { token: expired.token, state: "missed" });
     diagnostics({ event: "call.invite.expired", agentId: expired.agentId });
     return expired;
+  }
+
+  /**
+   * 她在聊天里开口要的那一通（2026-12-14）。
+   *
+   * 原来进来电只有后台巡检一道门，ta 自己想起来才拨得出去；她在这边明说
+   * 「给我打个电话」，聊天这轮手上没有口子，只能嘴上答应。现在补上：
+   * 同一本账、同一条邀请、同一个 /call/invite 浮条，只是上游来源换成了她。
+   * 不吃后台那套日/周/间隔限流，但轻的三道留着（见 decideManualCall）。
+   */
+  function placeCallInvite({ agentId, note = "" } = {}) {
+    const decision = decideManualCall({
+      enabled: store.getGlobalSettings().callInviteEnabled === true,
+      pending: Boolean(callInviteBook.pending()),
+      agent: callInviteBook.snapshot(agentId).agent,
+    });
+    if (!decision.ok) return { ok: false, reason: decision.reason };
+    const token = `callinv_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+    // 没落进聊天就当没拨：她那边看不见，这一笔不该吃掉。
+    if (!appendCallInvite(agentId, { token, note })) return { ok: false, reason: "append" };
+    callInviteBook.begin(agentId, token);
+    diagnostics({ event: "call.tool.invite", agentId, token });
+    return { ok: true, reason: "ok", token };
   }
 
   let callInviteTickPromise = null;
@@ -11667,6 +11692,25 @@ export function apply(ctx) {
             action: String(payload?.arguments?.action ?? ""),
             ok: result.isError !== true,
           });
+          return result;
+        },
+      },
+      /**
+       * 打电话（2026-12-14）。
+       *
+       * 跟一起听一个道理：这件事以前只活在后台巡检里，聊天这轮手上没有拨号的口子，
+       * 她明说「给我打个电话」，它只能嘴上应一句。工具常备，关着的那些情况
+       * （来电关着、已有一通挂着、刚被挂断）由 decideManualCall 当场判，
+       * 结果用一句人话告诉它，不许它把没拨的说成拨了。
+       */
+      {
+        schema: CALL_TOOL,
+        available: () => true,
+        execute: async (payload) => {
+          const result = await createCallChatTool({
+            place: ({ note }) => placeCallInvite({ agentId, note }),
+          })(payload);
+          if (result.isError) diagnostics({ event: "call.tool.blocked", agentId, text: result.text });
           return result;
         },
       },

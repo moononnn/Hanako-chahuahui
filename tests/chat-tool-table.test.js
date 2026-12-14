@@ -126,7 +126,7 @@ test("她说「你邀请我嘛」能送达一条邀请，下一回合收起工�
   app.models.release(second, "邀出去了。");
 });
 
-test("工具表：七件工具各自带 schema/可用判断/执行，没给的不执行", () => {
+test("工具表：八件工具各自带 schema/可用判断/执行，没给的不执行", () => {
   const source = fs.readFileSync(new URL("../index.js", import.meta.url), "utf8");
   assert.match(source, /const chatToolTable = \[/);
   for (const schema of [
@@ -137,6 +137,7 @@ test("工具表：七件工具各自带 schema/可用判断/执行，没给的�
     "schema: READ_VIDEO_TOOL",
     "schema: IMAGE_TOOL",
     "schema: TOGETHER_TOOL",
+    "schema: CALL_TOOL",
   ]) {
     assert.ok(source.includes(schema), `表里要有 ${schema}`);
   }
