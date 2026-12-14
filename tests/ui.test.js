@@ -2759,16 +2759,18 @@ test("一起听两头都能开：谁发起听谁的，谁都能退（2026-12-02�
   // 2026-12-03 把动作规则抽到核心，两个入口（宿主 / 聊天内）共用一份。
   const togetherCore = fs.readFileSync(new URL("../lib/listen-together-core.js", import.meta.url), "utf8");
   // 她定的规矩：随时切、随时退；歌单归属看谁发起。
-  // 前端：主按钮按状态分三路（退 / 接 / 发邀请），拒的那一下有独立按钮。
+  // 前端：主按钮按状态分四路（退 / 接倒过来的邀 / 接「能不能一起听」的请求 / 发邀请）。
+  // 最后一路是 2026-12-14 加的：她放歌时 ta 只问不打，她点头才能进。
   assert.match(panel, /async function onMusicInviteClick\(\)/);
   assert.match(panel, /if \(mine\?\.state === "joined"\) return leaveListenTogether\(\)/, "在一起听时主按钮是退出");
-  assert.match(panel, /if \(mine\?\.by === "partner" && mine\?\.state === "invited"\) \{/, "ta 邀的要能接下");
-  assert.match(panel, /acceptTogetherInvite\(\{ expectInviteId: togetherInviteIdOf\(mine\), expectTrackId: mine\.trackId \}\)/);
+  assert.match(panel, /if \(mine\?\.by === "partner" && \(mine\?\.state === "invited" \|\| mine\?\.state === "asked"\)\) \{/, "ta 邀的、ta 问的，都要能接下");
+  assert.match(panel, /acceptTogetherInvite\(\{/, "接下走同一个入口");
+  assert.match(panel, /asked: mine\.state === "asked"/, "但「问」那一场要告诉后端是 join，不是切歌");
   assert.match(panel, /action: "leave"/, "退出不走 decline 那一条，得让后端知道是「不听了」");
   assert.match(panel, /el\.musicDecline\?\.addEventListener\("click"/, "「算了」得接上");
 
   // 接下邀请之后队列要换成 ta 那份，并真的开声
-  assert.match(panel, /async function acceptTogetherInvite\(\{ expectInviteId = "", expectTrackId = "" \} = \{\}\)/);
+  assert.match(panel, /async function acceptTogetherInvite\(\{ expectInviteId = "", expectTrackId = "", asked = false \} = \{\}\)/);
   assert.match(panel, /if \(data\?\.queue\) applyMusicQueue\(data\.queue\)/);
   assert.match(panel, /await startTrack\(track\)/);
 
@@ -2805,7 +2807,7 @@ test("一起听：入口单独立一条，散场不分谁发起（2026-12-04）"
   assert.match(panel, /class="music-together-mark"/, "条带上得有图标，不再是一行小字");
   assert.match(panelCss, /\.music-together-bar \{/, "条带得有自己的样式");
   assert.match(panelCss, /\.music-stage\.compact \.music-together-bar \{ display: none; \}/, "收面板时整条让位");
-  assert.match(panel, /const showBar = joined \|\| theirs \|\| mineSent \|\| Boolean\(musicTrack\) \|\| musicLists\.length > 0;/);
+  assert.match(panel, /const showBar = joined \|\| theirs \|\| asking \|\| mineSent \|\| Boolean\(musicTrack\) \|\| musicLists\.length > 0;/);
   assert.match(panel, /if \(bar\) \{\s*bar\.hidden = !showBar;\s*bar\.classList\.toggle\("is-shared", joined\);\s*\}/);
   // 一起听时文字带歌名，她一眼知道在跟 ta 听哪首
   assert.match(panel, /\["一起听", musicPlayback\?\.playing === false \? "已暂停" : "", liveTitle \? `《\$\{liveTitle\}》`/);
@@ -3371,7 +3373,7 @@ test("邀 ta 听歌：直接邀此刻在放的那首，不挑歌单（2026-12-04
 test("自己发出的邀请能撤回：不许一直卡在「邀请已发出」（2026-12-03）", () => {
   // 她的原话：还是邀请已发出的状态，你后台关一下。ta 一直不回，她既撤不掉也重发不了。
   assert.match(panel, /decline\.textContent = mineSent \? "撤回" : "算了"/, "副按钮在她发邀请时要变成撤回");
-  assert.match(panel, /decline\.hidden = !theirs && !mineSent/);
+  assert.match(panel, /decline\.hidden = !theirs && !asking && !mineSent/);
   assert.match(
     panel,
     /if \(mine\?\.by !== "partner" && mine\?\.state === "invited"\) return void cancelListenInvite\(\)/,
@@ -3394,7 +3396,9 @@ test("自己发出的邀请能撤回：不许一直卡在「邀请已发出」�
   // 真入口在聊天里：伙伴说话走的是 App 自己的模型调用，只看得见 chatTools
   assert.match(app, /schema: TOGETHER_TOOL,/, "聊天内得真的有这件工具，不然它只能嘴上应");
   assert.match(app, /row\.schema\?\.name === payload\?\.name/, "执行前先认是不是给过的工具");
-  assert.match(app, /createTogetherChatTool\(\{[\s\S]{0,400}agentId,/);
+  // 依赖抽成一份了（2026-12-14）：tick 与聊天都走 togetherToolDeps，不各写一遍。
+  assert.match(app, /function togetherToolDeps\(agentId\)[\s\S]{0,400}agentId,/);
+  assert.match(app, /createTogetherChatTool\(togetherToolDeps\(agentId\)\)/);
   // 两个入口共一份规则，不各写一遭
   const togetherCoreSrc = fs.readFileSync(new URL("../lib/listen-together-core.js", import.meta.url), "utf8");
   assert.match(togetherCoreSrc, /export async function performTogetherAction\(/);

@@ -1658,6 +1658,9 @@
       const state = mine?.state ?? "";
       const by = mine?.by ?? "";
       const theirs = by === "partner" && state === "invited";
+      // ta 在问她「我也能一起听吗」（2026-12-14）：跟倒过来的邀不是同一件事，
+      // 她点头后队列不动（她本来就在放这首），文案和按钮也得分开。
+      const asking = by === "partner" && state === "asked";
       // 聊天流里那几张「我邀 ta」的卡也跟着换状态，不然她只看到一句三秒的提示。
       try { refreshTogetherInviteCards(); } catch { /* 还没渲染出聊天流时忽略 */ }
       const joined = state === "joined";
@@ -1669,7 +1672,7 @@
        */
       const bar = el.musicTogetherBar;
       const label = el.musicTogetherText;
-      const showBar = joined || theirs || mineSent || Boolean(musicTrack) || musicLists.length > 0;
+      const showBar = joined || theirs || asking || mineSent || Boolean(musicTrack) || musicLists.length > 0;
       if (bar) {
         bar.hidden = !showBar;
         bar.classList.toggle("is-shared", joined);
@@ -1680,16 +1683,17 @@
         const statusText = joined
           ? ["一起听", musicPlayback?.playing === false ? "已暂停" : "", liveTitle ? `《${liveTitle}》` : ""].filter(Boolean).join(" · ")
           : theirs ? "ta 邀你听这首"
-            : mineSent ? "等 ta 回话…"
-              : "和 ta 一起听";
+            : asking ? "ta 想跟你一起听这首"
+              : mineSent ? "等 ta 回话…"
+                : "和 ta 一起听";
         setMarqueeText(label, statusText, { always: joined });
         label.title = statusText;
-        label.classList.toggle("is-live", joined || theirs);
+        label.classList.toggle("is-live", joined || theirs || asking);
       }
 
       const invite = el.musicInvite;
       if (invite) {
-        invite.textContent = theirs ? "来听" : mineSent ? "邀请已发出" : "邀请 ta 一起听";
+        invite.textContent = theirs ? "来听" : asking ? "一起听" : mineSent ? "邀请已发出" : "邀请 ta 一起听";
         invite.disabled = mineSent;
         invite.hidden = joined || !showBar;
       }
@@ -1698,7 +1702,7 @@
       if (decline) {
         // 她发出去的那场，副按钮换成「撤回」（2026-12-03）：ta 一时没回，
         // 以前只能干看着「邀请已发出」的灰按钮，既撤不掉也重发不了。
-        decline.hidden = !theirs && !mineSent;
+        decline.hidden = !theirs && !asking && !mineSent;
         decline.textContent = mineSent ? "撤回" : "算了";
       }
       // 一起听开了或散了，标题旁那条也跟着换（2026-12-04）。
@@ -1853,8 +1857,12 @@
       const together = musicPlayback?.together;
       const mine = current && together && together.agentId === current ? together : null;
       if (mine?.state === "joined") return leaveListenTogether();
-      if (mine?.by === "partner" && mine?.state === "invited") {
-        return acceptTogetherInvite({ expectInviteId: togetherInviteIdOf(mine), expectTrackId: mine.trackId });
+      if (mine?.by === "partner" && (mine?.state === "invited" || mine?.state === "asked")) {
+        return acceptTogetherInvite({
+          expectInviteId: togetherInviteIdOf(mine),
+          expectTrackId: mine.trackId,
+          asked: mine.state === "asked",
+        });
       }
       // 直接邀「此刻在放的那首」（2026-12-04）：不挑歌单、不挑歌。
       return inviteToListenTogether();
@@ -1872,11 +1880,13 @@
      * 把手上的 inviteId（旧数据退回 since）一起发过去，服务器核对是不是同一场；
      * 对不上就是旧卡，直接说过去了，不拿它去接新的一场。
      */
-    async function acceptTogetherInvite({ expectInviteId = "", expectTrackId = "" } = {}) {
+    async function acceptTogetherInvite({ expectInviteId = "", expectTrackId = "", asked = false } = {}) {
       if (!current) return false;
       try {
         const data = await api("POST", "music/together", {
-          action: "accept",
+          // asked 是 ta 在问她「我也能一起听吗」：那个动作叫 join，
+          // 而且接完之后不能重新起播——她本来就在放这首（2026-12-14）。
+          action: asked ? "join" : "accept",
           agentId: current,
           expectInviteId,
           expectTrackId,
@@ -1886,6 +1896,10 @@
         paintMusicTogether();
         paintMusicTracks();
         const track = data?.queue?.current ?? data?.track ?? null;
+        if (asked) {
+          setStatus(track ? `和 ta 一起听《${track.title}》` : "答应了，一起听");
+          return true;
+        }
         if (track) {
           if (!data.already) await startTrack(track);
           setStatus(`和 ta 一起听《${track.title}》`);

@@ -86,6 +86,7 @@ import {
   createTogetherInviteBook,
   togetherInviteSpec,
   parseTogetherInviteReply,
+  togetherInviteChance,
   INVITE_TTL_MS,
 } from "./lib/together-invite.js";
 // ta 自己想打电话过来（2026-12-13）：共享池、拒接降温、3 分钟期限都在这本账上。
@@ -100,6 +101,8 @@ import {
 import { CALL_TOOL, createCallChatTool, decideManualCall } from "./lib/call-chat.js";
 // 她拨出去，ta 接不接、几秒接（2026-12-14）：睡着、忙、刚认识都算进去。
 import { planIncomingCall, dialMissLine, callAnswerSpec } from "./lib/call-dial.js";
+// 她放歌时 ta 要不要问一句一起听（2026-12-14）：看心情、关系、这首喜不喜欢。
+import { likesHerTrack, shouldConsiderAsking, togetherAskSpec, parseTogetherAskReply } from "./lib/together-ask.js";
 import { judgeByTitle, judgeTrack } from "./lib/music-judge.js";
 import { createMusicPlays } from "./lib/music-plays.js";
 import { createFocusCompanion, focusReminderSpec, focusChatText } from "./lib/focus-companion.js";
@@ -1612,9 +1615,117 @@ export function apply(ctx) {
    * 给 ta 现在的时刻和此刻在放的那首，问一句「此刻想不想让她听」。
    * planner 只决定邀不邀，不挑歌——邀出去的就是此刻在放的那首。
    *
-   * 克制写在账本里（20 小时一次、一天一次），
-   * 外加三道门：她正在放歌时交给搭话那条路、已经有一场挂着不邀、主动出站的总门。
+   * 克制写在账本里（四小时一次、一天两次，2026-12-14 改），
+   * 外加三道门：她正在放歌时走「问一句能不能一起听」那条、已经有一场挂着不邀、主动出站的总门。
+   * 每轮巡检先掂一把概率，命中了才去问 ta（不然一天问几百次，它很快就腻成不邀）。
    */
+  // 她放歌时 ta 问「我也能一起听吗」的账（2026-12-14）：内存就够，重启清零。
+  const togetherAsks = new Map();
+  const TOGETHER_ASK_GAP_MS = 2 * 60 * 60 * 1000;
+  const TOGETHER_ASK_DAILY = 2;
+
+  /** 造一起听工具的那套依赖：tick 与聊天走同一份，不各写一遍。 */
+  function togetherToolDeps(agentId) {
+    return {
+      playback: musicPlayback,
+      musicLists,
+      sendInvite: sendTogetherInvite,
+      currentPlaying: currentPartnerTrack,
+      musicQueue,
+      musicSolo,
+      plays: musicPlays,
+      judge: { byTitle: judgeByTitle },
+      now: () => new Date(),
+      day: dayKey(new Date()),
+      agentId,
+    };
+  }
+
+  /**
+   * 她在放歌，ta 问一句能不能一起听（2026-12-14）。
+   *
+   * 她说的：听歌的时候最想有人一起听，但这时候 ta 推自己的歌会打架、也不礼貌，
+   * 所以只问一句，她点头才算；一天最多两次，两回之间隔两小时。
+   */
+  async function maybeAskToJoin(agentId, together) {
+    if (together && ["invited", "joined", "asked"].includes(together.state)) {
+      return { ok: false, reason: "together" };
+    }
+    const settings = store.getPartnerSettings(agentId);
+    if (settings.proactiveEnabled === false) return { ok: false, reason: "turned-off" };
+    const gate = autonomousGateNow(agentId, "proactive", { ignoreSleep: false });
+    if (!gate.ok) return { ok: false, reason: gate.reason };
+    const today = dayKey(new Date());
+    const book = togetherAsks.get(agentId) ?? { at: 0, day: "", count: 0 };
+    if (book.day === today && book.count >= TOGETHER_ASK_DAILY) return { ok: false, reason: "daily-cap" };
+    if (Date.now() - book.at < TOGETHER_ASK_GAP_MS) return { ok: false, reason: "cooldown" };
+    const queue = musicQueue.get();
+    const track = queue?.current ?? null;
+    const trackId = String(track?.id ?? "");
+    if (!trackId) return { ok: false, reason: "no-track" };
+    const knowing = store.getKnowing(agentId);
+    const relationship = effectiveRelationship(knowing);
+    const mood = store.getPartnerMood(agentId);
+    const busy = workBusyLevel(workBusy, { at: Date.now() });
+    const sleeping = Boolean(sleepWindows(settings.sleep, new Date())?.sleeping);
+    // 这首它喜不喜欢，粗略地看一眼：在不在 ta 自己歌单、判曲怎么说、今天听了几遍。
+    const inPartnerLists = musicLists.of(agentId)
+      .some((list) => (list.tracks ?? []).some((one) => String(one.id) === trackId));
+    let judged = null;
+    try { judged = judgeByTitle(track); } catch { judged = null; }
+    const like = likesHerTrack({ inPartnerLists, judged, playsToday: musicPlays.countOf(trackId, today) });
+
+    // 先筛一遍：关系、心情、睡没睡、这首它是不是本来就不爱听。
+    // 筛不过就不花模型调用——她说的“不能固定触发”先在这种地方落实。
+    const consider = shouldConsiderAsking({ relationship, mood, busy, like, sleeping });
+    if (!consider.ok) return { ok: false, reason: consider.reason };
+
+    // 筛过了再问 ta 自己：此刻、这首歌跟你什么关系、你们到哪一步。
+    const spec = togetherAskSpec({ track, like, moodId: mood?.moodId ?? "", relationship, busy });
+    let wanted = { ask: false, note: "" };
+    try {
+      wanted = parseTogetherAskReply(await askCheap(spec.systemPrompt, spec.userText, 300));
+    } catch (error) {
+      diagnostics({ event: "music.together.ask.plan.failed", agentId, error: describeError(error) });
+      return { ok: false, reason: "plan" };
+    }
+    if (!wanted.ask) {
+      diagnostics({ event: "music.together.ask.declined", agentId });
+      return { ok: false, reason: "declined" };
+    }
+
+    const result = await withAutonomousLane(agentId, () => withGlobalAutonomousLane(async () => {
+      // 真发的这一下再核一次：模型/概率那几秒里她可能自己停了歌或开了另一场。
+      const finalGate = autonomousGateNow(agentId, "proactive", { ignoreSleep: false });
+      if (!finalGate.ok) return { ok: false, reason: finalGate.reason };
+      const asked = await createTogetherChatTool(togetherToolDeps(agentId))({
+        name: TOGETHER_TOOL_NAME,
+        arguments: { action: "ask", reply: wanted.note },
+      });
+      if (asked.isError) return { ok: false, reason: "ask" };
+      // 条带上的按钮她不一定正看着，另留一句话在她聊天里。
+      const track = musicQueue.get()?.current ?? null;
+      const title = String(track?.title ?? "").trim();
+      try {
+        store.appendMessage(agentId, {
+          role: "assistant",
+          text: title ? `你在听《${title}》？我也能一起听吗。` : "我也能一起听吗。",
+          proactive: true,
+        });
+      } catch { /* 消息没落上不影响这一场 */ }
+      return { ok: true, trackId: String(track?.id ?? "") };
+    }));
+    if (result.ok) {
+      togetherAsks.set(agentId, { at: Date.now(), day: today, count: (book.day === today ? book.count : 0) + 1 });
+    }
+    diagnostics({
+      event: result.ok ? "music.together.ask.sent" : "music.together.ask.failed",
+      agentId,
+      reason: result.ok ? "" : String(result.reason ?? ""),
+    });
+    return result;
+  }
+
   let togetherInviteTickPromise = null;
   async function runTogetherInviteTick() {
     if (togetherInviteTickPromise) return togetherInviteTickPromise;
@@ -1638,6 +1749,16 @@ export function apply(ctx) {
       return { ok: false, reason: "no-partners" };
     }
 
+    // 她在放歌：这时候不该邀她听我的（两头同时放会打架，也不礼貌），
+    // 只问一句「我也能一起听吗」（2026-12-14）。
+    if (herPlaying) {
+      for (const partner of partners) {
+        const asked = await maybeAskToJoin(partner.id, together);
+        if (asked.ok) return { ok: true, agentId: partner.id, asked: true };
+      }
+      return { ok: true, reason: "her-listening" };
+    }
+
     for (const partner of partners) {
       const agentId = partner.id;
 
@@ -1649,6 +1770,16 @@ export function apply(ctx) {
         diagnostics({ event: "music.together.invite.gated", agentId, reason: gate.reason });
         continue;
       }
+      // 先掂一把概率（2026-12-14）：每五分钟问一次它「要不要邀」，一天几百次，
+      // 它会很快腻成「不邀」，所以她一次都没接到过。命中才花这次模型调用。
+      const inviteSettings = store.getPartnerSettings(agentId);
+      const inviteKnowing = store.getKnowing(agentId);
+      const chance = togetherInviteChance({
+        tier: inviteSettings.tier,
+        relationship: effectiveRelationship(inviteKnowing),
+        personality: inviteKnowing.personality,
+      });
+      if (!(Math.random() < chance)) continue;
 
       let lastUser = null;
       try {
@@ -1688,19 +1819,10 @@ export function apply(ctx) {
         const playingNow = currentPartnerTrack(agentId);
         if (!playingNow?.track?.id) return { ok: false, reason: "not-playing" };
 
-        const result = await createTogetherChatTool({
-          playback: musicPlayback,
-          musicLists,
-          sendInvite: sendTogetherInvite,
-          currentPlaying: currentPartnerTrack,
-          musicQueue,
-          musicSolo,
-          plays: musicPlays,
-          judge: { byTitle: judgeByTitle },
-          now: () => new Date(),
-          day: dayKey(new Date()),
-          agentId,
-        })({ name: TOGETHER_TOOL_NAME, arguments: { action: "invite", reply: wanted.note } });
+        const result = await createTogetherChatTool(togetherToolDeps(agentId))({
+          name: TOGETHER_TOOL_NAME,
+          arguments: { action: "invite", reply: wanted.note },
+        });
         if (result.isError) return { ok: false, reason: String(result.text ?? "").slice(0, 80) };
         togetherInviteBook.markSent(agentId, playingNow.track.id);
         return { ok: true, trackId: playingNow.track.id };
@@ -14858,6 +14980,19 @@ export function apply(ctx) {
           // 已经接过了：幂等回成功，不重复切队列。
           if (together.state === "joined") {
             return c.json({ ok: true, playback: current, queue: musicQueue.get(), already: true });
+          }
+          /*
+           * ta 问「我也能一起听吗」，她点了「一起听」（2026-12-14）。
+           * 这一场跟倒过来的邀不同：她本来就在放着，所以她点头之后队列、进度一动不动，
+           * 只把这一场认下来。拒绝也不换队列，只是把这场作掉。
+           */
+          if (together.state === "asked") {
+            if (action === "decline") {
+              const next = musicPlayback.set({ together: { ...together, state: "declined", reply: String(body?.reply ?? "").slice(0, 200) } });
+              return c.json({ ok: true, playback: next });
+            }
+            const next = musicPlayback.set({ together: { ...together, state: "joined" } });
+            return c.json({ ok: true, playback: next, queue: musicQueue.get(), joined: true });
           }
           if (together.state !== "invited") {
             return c.json({ ok: false, error: { message: "这一场已经结束了" } }, 409);

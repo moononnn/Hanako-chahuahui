@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 
 import { createMusicPlayback } from "../lib/music-playback.js";
+import { performTogetherAction } from "../lib/listen-together-core.js";
 import { registerListenTogetherTool } from "../lib/listen-together-tool.js";
 import { TOGETHER_TOOL, TOGETHER_TOOL_NAME, createTogetherChatTool } from "../lib/listen-together-chat.js";
 
@@ -536,4 +537,61 @@ test("听够十五分钟就能走", async () => {
   const result = await cutTool(playback)({ arguments: { action: "leave" } });
 
   assert.equal(result.isError, false, result.text);
+});
+
+/**
+ * ta 问「我也能一起听吗」（2026-12-14）。
+ *
+ * 她放歌的时候最想有人一起听，但 ta 不能把自己的歌推过去——
+ * 那头会打到她的播放上。所以只能递一句请求，等她点头。
+ */
+test("她在放歌：ta 只能问一句，不动她的播放", async () => {
+  const playback = createMusicPlayback(tempDir());
+  playback.set({ playing: true, trackId: "167850", updatedAt: new Date().toISOString() });
+  const queue = () => ({
+    current: { id: "167850", title: "雨水一盒", artists: "陈绮贞" },
+    source: { listId: "lst_hers" },
+    tracks: [{ id: "167850", title: "雨水一盒", artists: "陈绮贞" }],
+  });
+
+  const result = await performTogetherAction(
+    { playback, musicQueue: { get: queue } },
+    { agentId: "hana", action: "ask", reply: "这首我也喜欢" },
+  );
+
+  assert.equal(result.ok, true, result.error);
+  assert.equal(result.state, "asked");
+  const after = playback.get();
+  assert.equal(after.together.state, "asked");
+  assert.equal(after.together.by, "partner");
+  assert.equal(after.together.trackId, "167850");
+  assert.equal(after.playing, true, "她的播放不能被碰");
+  assert.equal(after.trackId, "167850");
+});
+
+test("她没在放歌：不许问，免得凭空开一场", async () => {
+  const playback = createMusicPlayback(tempDir());
+  playback.set({ playing: false, trackId: "167850" });
+  const result = await performTogetherAction(
+    { playback, musicQueue: { get: () => null } },
+    { agentId: "hana", action: "ask" },
+  );
+  assert.equal(result.ok, false);
+  assert.match(String(result.error), /没在放歌/u);
+  assert.equal(playback.get().together ?? null, null);
+});
+
+test("已经有一场挂着：不再问第二句", async () => {
+  const playback = createMusicPlayback(tempDir());
+  playback.set({ playing: true, trackId: "167850", updatedAt: new Date().toISOString() });
+  await performTogetherAction(
+    { playback, musicQueue: { get: () => ({ current: { id: "167850", title: "雨水一盒" }, source: { listId: "l" } }) } },
+    { agentId: "hana", action: "ask" },
+  );
+  const second = await performTogetherAction(
+    { playback, musicQueue: { get: () => ({ current: { id: "167850", title: "雨水一盒" }, source: { listId: "l" } }) } },
+    { agentId: "hana", action: "ask" },
+  );
+  assert.equal(second.ok, false);
+  assert.match(String(second.error), /已经有一场/u);
 });

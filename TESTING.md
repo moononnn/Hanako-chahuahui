@@ -1,3 +1,16 @@
+## 邀她听歌与「能不能一起听」的判断（2026-12-14）
+
+- 来处：她先问“为什么一次都没接到过主动邀我听歌”；然后纠正了我一次（我以为限制是“ta 放歌就不邀”，实际她说的是她放歌时最想有人一起听），最后又补一句：这事不能做成固定触发，要看状态、心情、熟悉度、这首它喜不喜欢。
+- 查到：今天 14:42、14:47 两条 `music.together.invite.declined`；账本里这位伙伴只在 12-04 真邀过 1 次。旧规则 20 小时冷却 + 一天一次，而巡检每 5 分钟问一次模型，它很快腻成了「不邀」。
+- 改：
+  - 邀歌：冷却 20h → 4h、日上限 1 → 2，加概率门（每轮先掷，命中才问模型），提示词补一句正向推力。
+  - 她放歌时：`decideTogetherInvite` 不再“她听歌就完全不管”，而是走 `performTogetherAction` 新增的 `ask`：只递一句「我也能一起听吗」，`state: "asked"`、`by: "partner"`，她的队列与播放一动不动；后端 `/music/together` 的 join 接住 asked → joined，不重新起播。
+  - 判断：`lib/together-ask.js` 先硬筛（关系 ≥ 1 级、没睡、不是忙 heavy、心情 valence > -1、判曲不是那种改编舞曲），再按「在不在 ta 自己歌单里 / 今天听了几遍」判喜欢，筛过才让模型自己说问不问。一天两次、隔两小时。
+- 验证：`node --test tests/together-ask.test.js tests/together-invite.test.js tests/listen-together.test.js tests/listen-together-invite.test.js tests/ui.test.js tests/shared-play.test.js tests/music-stream.test.js` → 323/323。其中 listen-together 新增 3 项：她在放时 ask 不动她的播放、她没放时拒绝、已有一场时不问第二句。
+- 已修的坑：`normalizePlayback` 的状态白名单不认 `asked`，写进去会被静默抹成 null（测试第一时间就挂了）。
+- 未验：真机模型对“要不要问”的把握；真机上的条带文案与按钮（静态断言只锁了结构）。
+- 未做：她提的第三件——歌单要随着时间自己多长出新歌单（不是硬塞），还没动。现有 `runMusicGrowTick` 只往同一个 listId 里加歌（账本里 `lastNewListAt: null`，从未开过第二张）。
+
 ## 她拨出去的电话也要等一会儿才接（2026-12-14）
 
 - 来处：她说“我想我这边也能跟伙伴一样，打电话不是秒接，而是根据伙伴的当前状态、熟悉程度啥的决定接不接、啥时候接”。后面又追加两条：要能直接拒接；聊天里那句“喂，是我”是啥。
