@@ -5125,6 +5125,34 @@
 
       detailPanels.contact.appendChild(contactCard);
 
+      // 打电话（2026-12-14）：这一位能不能打电话过来。
+      // 全局「主动联系」那个开关管的是“允不允许伙伴打电话”，这里只管这一个人；
+      // 总闸关着的时候这里就算开着也打不进来，所以把总闸状态也摆出来，别让它看着像个假开关。
+      const callCard = detailCard(
+        "可以打电话过来",
+        "开着的时候，ta 自己想起来会打一通电话过来；你在聊天里让 ta 打，也打得出去。关掉只掐这一位，别的伙伴照常。",
+      );
+      const callSwitch = document.createElement("button");
+      callSwitch.type = "button";
+      callSwitch.className = `switch${s.callInviteEnabled === false ? "" : " on"}`;
+      callSwitch.setAttribute("role", "switch");
+      callSwitch.setAttribute("aria-checked", String(s.callInviteEnabled !== false));
+      callSwitch.innerHTML = `<span class="track"><span></span></span><span class="switch-label">${s.callInviteEnabled === false ? "不许打" : "可以打"}</span>`;
+      callSwitch.addEventListener("click", async () => {
+        const next = s.callInviteEnabled === false;
+        if (await savePartner(agentId, { callInviteEnabled: next }, next ? "这一位可以打电话过来了" : "这一位不会打电话过来了")) {
+          if (currentId === agentId) openPartner(agentId, "contact");
+        }
+      });
+      callCard.appendChild(field("电话开关", callSwitch));
+      const callGlobalNote = document.createElement("small");
+      callGlobalNote.className = "detail-field-note";
+      callGlobalNote.textContent = globalSettings.callInviteEnabled === true
+        ? "全局「允许伙伴打电话过来」是开着的：这一位会打，铃声在聊天窗下方响三分钟，没接就算没接。"
+        : "全局「允许伙伴打电话过来」现在是关着的：这一位也打不进来。要打，得先去「主动联系」那一页把总闸打开。";
+      callCard.appendChild(callGlobalNote);
+      detailPanels.contact.appendChild(callCard);
+
       const actionCard = detailCard("这一句归 ta 自己", "你双击 ta 的头像时，显示的是 ta 写的句子。你可以让 ta 重写，但不能替 ta 填。");
       let actionRow = null;
       try { actionRow = await api("GET", `action/${encodeURIComponent(agentId)}`); } catch { /* 下面显示空态 */ }

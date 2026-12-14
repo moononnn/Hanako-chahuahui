@@ -1223,6 +1223,7 @@ export function startMobileClient(doc = document, { analyzeBackground = analyzeB
     stopTurnWatch();
     stopPlayback();
     stopPolling();
+    stopCallWatch();
     closeEvents();
     tracker.bump();
     clearBackground();
@@ -1254,6 +1255,7 @@ export function startMobileClient(doc = document, { analyzeBackground = analyzeB
     home.hidden = false;
     chat.hidden = true;
     connectEvents();
+    startCallWatch();
     void loadPartners();
   }
 
@@ -3965,6 +3967,217 @@ export function startMobileClient(doc = document, { analyzeBackground = analyzeB
     if (state.pollTimer) clearInterval(state.pollTimer);
     state.pollTimer = null;
   }
+
+  // ── 来电（2026-12-14）────────────────────────────────
+  // 提醒是桌面那条的另一头：同一本账、同一条邀请，三分钟没人理就算了。
+  // 手机上开不了麦（http 不是安全上下文，浏览器直接拒），所以接了之后
+  // 是“ta 说、你打字”，不是假装能对着手机讲话。
+  const call = { invite: null, callId: "", agentId: "", name: "", ringing: null, busy: false, pageOpen: false };
+  const callEl = {
+    invite: $("callInvite"),
+    inviteWho: $("callInviteWho"),
+    inviteAccept: $("callInviteAccept"),
+    inviteReject: $("callInviteReject"),
+    page: $("callPage"),
+    pageWho: $("callPageWho"),
+    lines: $("callPageLines"),
+    sayInput: $("callSayInput"),
+    saySend: $("callSaySend"),
+    hangup: $("callHangup"),
+  };
+  let callTimer = 0;
+
+  function callRing() {
+    if (call.ringing) return;
+    try {
+      const audio = new Audio("/assets/ringtone-bright.wav");
+      audio.loop = true;
+      audio.volume = 0.8;
+      void audio.play().catch(() => { /* 浏览器拦了自动播放，就只留那块条 */ });
+      call.ringing = audio;
+    } catch { call.ringing = null; }
+  }
+  function callStopRing() {
+    if (!call.ringing) return;
+    try { call.ringing.pause(); } catch { /* 已经停了 */ }
+    call.ringing = null;
+  }
+
+  function callHideInvite() {
+    call.invite = null;
+    if (callEl.invite) callEl.invite.hidden = true;
+    callStopRing();
+  }
+
+  function callShowInvite(invite) {
+    call.invite = invite;
+    if (callEl.inviteWho) callEl.inviteWho.textContent = invite.name || "ta";
+    if (callEl.invite) callEl.invite.hidden = false;
+    callRing();
+  }
+
+  async function checkCallInvite() {
+    // 已经在通话里就不查：这一场还没完，来第二通也接不了。
+    if (call.pageOpen || call.busy) return;
+    let data = null;
+    try { data = await api("call.invite", {}, { timeoutMs: 8000 }); } catch { return; }
+    const invite = data?.invite ?? null;
+    if (!invite) { if (call.invite) callHideInvite(); return; }
+    if (call.invite?.token === invite.token) return;
+    // 账那边已经过期了：不响，也不留一条假提醒
+    if (!(Date.parse(invite.expiresAt) > Date.now())) { if (call.invite) callHideInvite(); return; }
+    callShowInvite(invite);
+  }
+
+  function callLine(text, kind = "") {
+    if (!callEl.lines) return null;
+    const row = doc.createElement("div");
+    row.className = `ch-call-line${kind ? ` ${kind}` : ""}`;
+    row.textContent = text;
+    callEl.lines.appendChild(row);
+    callEl.lines.scrollTop = callEl.lines.scrollHeight;
+    return row;
+  }
+
+  function callPlayAudio(audio) {
+    if (!audio?.data) return;
+    try {
+      const sound = new Audio(`data:${audio.mimeType || "audio/wav"};base64,${audio.data}`);
+      void sound.play().catch(() => { /* 自动播放被拦，字还在 */ });
+    } catch { /* 没声就只看字 */ }
+  }
+
+  function callOpenPage() {
+    if (!callEl.page) return;
+    if (callEl.lines) callEl.lines.replaceChildren();
+    if (callEl.pageWho) callEl.pageWho.textContent = call.name || "ta";
+    callEl.page.hidden = false;
+    call.pageOpen = true;
+    callEl.sayInput?.focus?.();
+  }
+
+  async function callAnswer() {
+    const invite = call.invite;
+    if (!invite || call.busy) return;
+    call.busy = true;
+    callStopRing();
+    if (callEl.invite) callEl.invite.hidden = true;
+    try {
+      const res = await api("call.inviteAnswer", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ agentId: invite.agentId, token: invite.token, action: "accept" }),
+      }, { timeoutMs: 45000 });
+      if (!res?.accepted || !res.callId) { callHideInvite(); setStatus("这通电话已经过去了"); return; }
+      call.invite = null;
+      call.callId = res.callId;
+      call.agentId = invite.agentId;
+      call.name = invite.name || "ta";
+      callOpenPage();
+      // 开场白是文字，手机这头先把字摆出来；后面的来回才带声音。
+      if (res.greeting) callLine(res.greeting);
+    } catch (error) {
+      callHideInvite();
+      setStatus(String(error?.message || "这通电话接不上"));
+    } finally {
+      call.busy = false;
+    }
+  }
+
+  async function callReject() {
+    const invite = call.invite;
+    callStopRing();
+    if (callEl.invite) callEl.invite.hidden = true;
+    call.invite = null;
+    if (!invite) return;
+    try {
+      await api("call.inviteAnswer", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ agentId: invite.agentId, token: invite.token, action: "reject" }),
+      }, { timeoutMs: 12000 });
+    } catch { /* 挂断没送到也不追着她报 */ }
+    if (state.chatOpen && state.agent?.id === invite.agentId) void pull();
+  }
+
+  async function callSay() {
+    const text = String(callEl.sayInput?.value || "").trim();
+    if (!text || !call.callId || call.busy) return;
+    call.busy = true;
+    if (callEl.sayInput) callEl.sayInput.value = "";
+    callLine(text, "is-me");
+    const waiting = callLine("…", "is-wait");
+    try {
+      const said = await api("call.say", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ agentId: call.agentId, callId: call.callId, text }),
+      }, { timeoutMs: 15000 });
+      const data = await api("call.reply", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ agentId: call.agentId, callId: call.callId, turnId: said.turnId }),
+      }, { timeoutMs: 90000 });
+      waiting?.remove();
+      if (data?.replyText) callLine(data.replyText);
+      callPlayAudio(data?.audio);
+    } catch (error) {
+      waiting?.remove();
+      callLine(String(error?.message || "这句没接上"), "is-wait");
+    } finally {
+      call.busy = false;
+    }
+  }
+
+  async function callHangup() {
+    const callId = call.callId;
+    const agentId = call.agentId;
+    callStopRing();
+    call.callId = "";
+    call.agentId = "";
+    call.pageOpen = false;
+    if (callEl.page) callEl.page.hidden = true;
+    if (!callId) return;
+    try {
+      await api("call.end", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ agentId, callId }),
+      }, { timeoutMs: 15000 });
+    } catch { /* 挂断没送到也不追着她报 */ }
+    if (state.chatOpen && state.agent?.id === agentId) void pull();
+  }
+
+  function startCallWatch() {
+    stopCallWatch();
+    callTimer = setInterval(() => {
+      if (doc.visibilityState !== "visible") return;
+      // 测试把页面拆掉之后这个定时器还可能再转一圈：取 token 一律包住，
+      // 没页面了就当没登录，别让一个 getItem 把整个跑测进程绊倒。
+      let live = false;
+      try { live = readTokenState(localStorage.getItem(TOKEN_KEY)).valid; } catch { live = false; }
+      if (!live) return;
+      void checkCallInvite();
+    }, 4000);
+    // 测试里只为了验逻辑就把 startMobileClient 跑起来：定时器不 unref 的话
+    // 进程会抱着它不退出（node --test 一直跑不完）。浏览器里 setInterval 返回数字，
+    // 可选链直接跳过，不影响真实页面。
+    callTimer?.unref?.();
+  }
+  function stopCallWatch() {
+    if (callTimer) clearInterval(callTimer);
+    callTimer = 0;
+    callStopRing();
+  }
+
+  callEl.inviteAccept?.addEventListener("click", () => { void callAnswer(); });
+  callEl.inviteReject?.addEventListener("click", () => { void callReject(); });
+  callEl.saySend?.addEventListener("click", () => { void callSay(); });
+  callEl.sayInput?.addEventListener("keydown", (event) => {
+    if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); void callSay(); }
+  });
+  callEl.hangup?.addEventListener("click", () => { void callHangup(); });
+
   function closeEvents() {
     if (state.sse) { try { state.sse.close(); } catch { /* 已关 */ } }
     state.sse = null;
@@ -4192,6 +4405,7 @@ export function startMobileClient(doc = document, { analyzeBackground = analyzeB
       tracker.bump();
       stopTurnWatch();
       stopPolling();
+      stopCallWatch();
       closeEvents();
       stopPlayback();
       clearBackground();

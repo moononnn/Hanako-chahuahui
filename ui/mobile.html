@@ -360,6 +360,53 @@
   /* turn.get 的 items 只当节奏，不当正文：没有单独的预览 DOM */
   /* 还没认识：发送/选图/表情三个键置灰，状态行常驻提示 */
   #chat .composer .emoji-btn:disabled, #chat .composer button.send:disabled { opacity: .4; }
+
+  /* 来电（2026-12-14）：跟桌面那条同一份账。手机只在页面开着时看得到，
+     所以提醒要显眼：底部一条，不遮输入框。 */
+  .ch-call {
+    position: fixed; left: 12px; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom));
+    display: flex; align-items: center; gap: 10px; padding: 12px 14px; z-index: 45;
+    border-radius: 18px; background: var(--paper, #fffdf9);
+    border: 1px solid rgba(176, 152, 116, .28);
+    box-shadow: 0 10px 28px rgba(96, 76, 48, .18);
+    animation: ch-call-in .22s ease-out;
+  }
+  .ch-call[hidden] { display: none; }
+  @keyframes ch-call-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+  .ch-call-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .ch-call-who { font-size: 14px; font-weight: 600; color: var(--ink, #43403a); }
+  .ch-call-note { font-size: 12px; color: var(--ink-soft, #767066); }
+  .ch-call-acts { display: flex; gap: 8px; flex: none; }
+  .ch-call-btn {
+    font: inherit; font-size: 13px; padding: 9px 15px; border-radius: 999px; border: none;
+    background: var(--mint-soft, #e9f4ef); color: var(--primary-deep, #3f7f68); font-weight: 600;
+  }
+  .ch-call-btn.is-accept { background: var(--primary, #5dae8e); color: #fff; }
+  .ch-call-btn.is-reject { background: #f7ece7; color: #b06a4f; }
+
+  /* 通话中：手机只能听和打字，所以是一页字幕 + 一个输入框，不装作能开麦。 */
+  .ch-callpage {
+    position: fixed; inset: 0; z-index: 50; display: flex; flex-direction: column;
+    background: var(--bg, #f7f4ec); padding: calc(14px + env(safe-area-inset-top)) 14px calc(12px + env(safe-area-inset-bottom));
+  }
+  .ch-callpage[hidden] { display: none; }
+  .ch-callpage-head { display: flex; flex-direction: column; gap: 4px; padding: 4px 6px 12px; }
+  .ch-callpage-who { font-size: 18px; font-weight: 600; }
+  .ch-callpage-hint { font-size: 12px; color: var(--ink-soft, #767066); }
+  .ch-callpage-lines { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding: 4px; }
+  .ch-call-line { max-width: 84%; font-size: 14px; line-height: 1.6; padding: 9px 12px; border-radius: 14px; background: var(--paper, #fffdf9); }
+  .ch-call-line.is-me { align-self: flex-end; background: var(--mint-soft, #e9f4ef); }
+  .ch-call-line.is-wait { color: var(--ink-soft, #767066); font-style: italic; }
+  .ch-callpage-composer { display: flex; gap: 8px; align-items: flex-end; padding-top: 10px; }
+  .ch-callpage-composer textarea {
+    flex: 1; min-height: 42px; max-height: 120px; padding: 10px 12px; font: inherit; font-size: 15px;
+    border-radius: 14px; border: 1px solid var(--line, #e7dfd0); background: var(--paper, #fffdf9); resize: none;
+  }
+  .ch-callpage-composer button {
+    font: inherit; font-size: 14px; padding: 10px 16px; border-radius: 14px; border: none; font-weight: 600;
+    background: var(--primary, #5dae8e); color: #fff;
+  }
+  .ch-callpage-composer button.is-hangup { background: #f7ece7; color: #b06a4f; }
 </style>
 </head>
 <body>
@@ -446,6 +493,31 @@
     <button id="overlayClose" type="button" aria-label="关上">×</button>
     <img id="overlayImg" alt="图片">
     <p class="ch-overlay-hint" id="overlayHint">两指放大 · 拖动看局部 · 双击复位</p>
+  </div>
+
+  <!-- 来电（2026-12-14）：桌面那条来电横幅的手机版，同一本账、同一条邀请 -->
+  <div class="ch-call" id="callInvite" hidden>
+    <div class="ch-call-main">
+      <span class="ch-call-who" id="callInviteWho">ta</span>
+      <span class="ch-call-note">想给你打个电话</span>
+    </div>
+    <div class="ch-call-acts">
+      <button class="ch-call-btn is-reject" id="callInviteReject" type="button">挂断</button>
+      <button class="ch-call-btn is-accept" id="callInviteAccept" type="button">接听</button>
+    </div>
+  </div>
+
+  <div class="ch-callpage" id="callPage" hidden>
+    <div class="ch-callpage-head">
+      <span class="ch-callpage-who" id="callPageWho"></span>
+      <span class="ch-callpage-hint" id="callPageHint">接通了 · ta 说，你打字；想真说话回电脑那边</span>
+    </div>
+    <div class="ch-callpage-lines" id="callPageLines"></div>
+    <div class="ch-callpage-composer">
+      <textarea id="callSayInput" rows="1" placeholder="说一句…" aria-label="通话里说一句"></textarea>
+      <button id="callSaySend" type="button">说</button>
+      <button id="callHangup" type="button" class="is-hangup">挂断</button>
+    </div>
   </div>
 
 <script type="module">

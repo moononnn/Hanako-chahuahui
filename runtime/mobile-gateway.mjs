@@ -80,6 +80,13 @@ export const MOBILE_OPS = Object.freeze({
   "action.send": "write",
   "todos.confirm": "write",
   "todos.dismiss": "write",
+  // 来电（2026-12-14）：看得见、能接能挂、接了能听能打字回。
+  // 手机上开不了麦（http 不是安全上下文），所以没有录音那条口。
+  "call.invite": "read",
+  "call.inviteAnswer": "write",
+  "call.say": "write",
+  "call.reply": "write",
+  "call.end": "write",
 });
 
 // 只有这条会带图（base64），按附件上限收；别的都按普通 JSON 卡。
@@ -90,6 +97,9 @@ const UPLOAD_OPS = new Set(["turn.send"]);
 const OP_TIMEOUT_MS = Object.freeze({
   "message.regenerate": 180_000,
   "message.delete": 120_000,
+  // 接听要先让 ta 现编一句开场白；接话还要再合成声音，两段各自都可能慢。
+  "call.inviteAnswer": 40_000,
+  "call.reply": 90_000,
 });
 
 const MIME = {
@@ -101,6 +111,8 @@ const MIME = {
   ".jpeg": "image/jpeg",
   ".webp": "image/webp",
   ".woff2": "font/woff2",
+  // 来电铃声就是这三个 wav（2026-12-14）：手机要能自己取到它，不然来电只能静音。
+  ".wav": "audio/wav",
 };
 const ASSET_EXT = new Set(Object.keys(MIME));
 

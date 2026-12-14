@@ -1476,6 +1476,7 @@ export function apply(ctx) {
   function placeCallInvite({ agentId, note = "" } = {}) {
     const decision = decideManualCall({
       enabled: store.getGlobalSettings().callInviteEnabled === true,
+      partnerEnabled: store.getPartnerSettings(agentId).callInviteEnabled !== false,
       pending: Boolean(callInviteBook.pending()),
       agent: callInviteBook.snapshot(agentId).agent,
     });
@@ -1509,6 +1510,8 @@ export function apply(ctx) {
       const agentId = partner.id;
       const settings = store.getPartnerSettings(agentId);
       if (settings.proactiveEnabled === false) continue;
+      // 这一位单独把电话关了（2026-12-14）：全局开着也不轮到 ta。
+      if (settings.callInviteEnabled === false) continue;
       // 她忙、刚聊过、睡了：都轮不到来电。跟主动消息共用同一道出站门。
       const gate = autonomousGateNow(agentId, "proactive", { ignoreSleep: false });
       if (!gate.ok) continue;
@@ -2397,7 +2400,7 @@ export function apply(ctx) {
     // 存不进去也就关不掉——审核当成本地权限不可关闭。
     "linkOpenEnabled",
   ]);
-  const PARTNER_SETTING_KEYS = new Set(["tier", "proactiveEnabled", "model", "voice", "partnerFeedEnabled", "videoSharingEnabled", "imageTier",
+  const PARTNER_SETTING_KEYS = new Set(["tier", "proactiveEnabled", "callInviteEnabled", "model", "voice", "partnerFeedEnabled", "videoSharingEnabled", "imageTier",
     // 伙伴各自的生活城市（2026-11-24）：扁平五个字段，没设过的沿用全局。
     "lifeCity", "lifeCityCode", "lifeCityDiscoveries", "lifeCityIllustrations", "lifeCityStreetView"]);
 
@@ -16087,6 +16090,37 @@ export function apply(ctx) {
         return c.json({ ok: true, replyText });
       });
 
+      /**
+       * 手机上说的那一句（2026-12-14）。
+       *
+       * 手机页面走的是 http 局域网地址，不是安全上下文，getUserMedia 直接被浏览器拒，
+       * 手机上开不了麦。所以她在手机里接了电话就用打字代替声音：这一句照样进 turns
+       * 和 pending，后面的 reply / speak 跟录音那一套完全同一条路，不另造一套通话。
+       */
+      app.post("/call/say", async (c) => {
+        const body = await c.req.json().catch(() => ({}));
+        const agentId = String(body?.agentId ?? "").trim();
+        const callId = String(body?.callId ?? "");
+        const live = callLiveSessionOf(agentId, callId);
+        const rejected = callStageError(c, live.error);
+        if (rejected) return rejected;
+        const session = live.session;
+        const text = String(body?.text ?? "").replace(/\s+/gu, " ").trim().slice(0, 300);
+        if (!text) return callJsonError(c, 400, "SAY_EMPTY", "这一句是空的");
+        const turnId = `turn_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+        const at = new Date().toISOString();
+        // 打字来的那句也算真的说过：跟录音转写落同一种账，挂断后通话记录里能看到。
+        session.turns.push({ role: "user", text, at, durationMs: 0 });
+        session.pending.set(turnId, {
+          id: turnId, at, transcript: text, durationMs: 0,
+          replyText: "", audio: null, replying: false, speaking: false,
+        });
+        while (session.pending.size > CALL_PENDING_TURNS) session.pending.delete(session.pending.keys().next().value);
+        session.at = Date.now();
+        diagnostics({ event: "call.said", agentId, callId, turnId });
+        return c.json({ ok: true, transcript: text, turnId });
+      });
+
       // 第三段：只把已经生成好的那句合成成声音，音色沿用接通时定下的那个。
       app.post("/call/speak", async (c) => {
         const body = await c.req.json().catch(() => ({}));
@@ -20165,6 +20199,67 @@ export function apply(ctx) {
               }
               : null,
           };
+        }
+        // ── 来电（2026-12-14）───────────────────────────────
+        // 手机页面只能看见、能挂、能接；接了之后 ta 说（语音）+ 她打字回。
+        // 为什么不能开麦：手机走的是 http 局域网地址，不是安全上下文，
+        // getUserMedia 会被浏览器直接拒掉，跟代码怎么写无关。
+        if (op === "mobile.call.invite") {
+          const data = await viaRoutes("/call/invite");
+          const invite = data?.invite;
+          if (!invite) return { invite: null };
+          const partner = (await listAllPartners()).find((row) => row.id === invite.agentId);
+          return {
+            invite: {
+              agentId: invite.agentId,
+              name: mobileSafeText(partner?.name ?? invite.agentId),
+              token: invite.token,
+              expiresAt: invite.expiresAt,
+            },
+          };
+        }
+        if (op === "mobile.call.inviteAnswer") {
+          const agentId = mobilePartner(payload);
+          const data = await viaRoutes("/call/invite/answer", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ agentId, token: String(payload?.token ?? ""), action: payload?.action === "reject" ? "reject" : "accept" }),
+          });
+          return {
+            accepted: data?.accepted === true,
+            callId: data?.callId ?? null,
+            greeting: mobileSafeText(data?.greeting ?? ""),
+          };
+        }
+        if (op === "mobile.call.say") {
+          const agentId = mobilePartner(payload);
+          const data = await viaRoutes("/call/say", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ agentId, callId: String(payload?.callId ?? ""), text: String(payload?.text ?? "") }),
+          });
+          return { turnId: data?.turnId ?? null, transcript: mobileSafeText(data?.transcript ?? "") };
+        }
+        // 接话与合成一次要回来：手机上少一次往返，弱网下少一次断点。
+        if (op === "mobile.call.reply") {
+          const agentId = mobilePartner(payload);
+          const body = JSON.stringify({ agentId, callId: String(payload?.callId ?? ""), turnId: String(payload?.turnId ?? "") });
+          const data = await viaRoutes("/call/reply", { method: "POST", headers: { "content-type": "application/json" }, body });
+          let audio = null;
+          try {
+            const spoken = await viaRoutes("/call/speak", { method: "POST", headers: { "content-type": "application/json" }, body });
+            audio = spoken?.audio ?? null;
+          } catch { audio = null; }
+          return { replyText: mobileSafeText(data?.replyText ?? ""), audio };
+        }
+        if (op === "mobile.call.end") {
+          const agentId = mobilePartner(payload);
+          const data = await viaRoutes("/call/end", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ agentId, callId: String(payload?.callId ?? "") }),
+          });
+          return { saved: data?.saved === true };
         }
         // 图库在手机上只读：她在这儿只看分类、选图发图（发图走 turn.send 的 stickerId，
         // 图本身走 /sticker 媒体口）。来源、分组增删改、导入、移除都是桌面那页的事，

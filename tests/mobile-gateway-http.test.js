@@ -701,14 +701,15 @@ test("长活的超时按 op 单独给：重生成 180s、删除 120s，别的仍
   ]);
 });
 
-test("op 白名单就是 6 读 13 写（图库管理不在里面）", () => {
+test("op 白名单就是 7 读 17 写（图库管理不在里面）", () => {
   const reads = Object.entries(MOBILE_OPS).filter(([, kind]) => kind === "read").map(([op]) => op);
   const writes = Object.entries(MOBILE_OPS).filter(([, kind]) => kind === "write").map(([op]) => op);
   assert.deepEqual(reads.sort(), [
-    "favorites.list", "partners.list", "stickers.list", "thread.get", "todos.list", "turn.get",
+    "call.invite", "favorites.list", "partners.list", "stickers.list", "thread.get", "todos.list", "turn.get",
   ]);
   assert.deepEqual(writes.sort(), [
-    "action.send", "favorite.remove", "message.delete", "message.edit", "message.favorite", "message.feed",
+    "action.send", "call.end", "call.inviteAnswer", "call.reply", "call.say", "favorite.remove",
+    "message.delete", "message.edit", "message.favorite", "message.feed",
     "message.regenerate", "message.retract", "thread.read", "todos.confirm", "todos.dismiss",
     "turn.send", "voice.played",
   ]);
