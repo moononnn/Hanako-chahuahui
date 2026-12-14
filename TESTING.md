@@ -1,3 +1,23 @@
+## 她拨出去的电话也要等一会儿才接（2026-12-14）
+
+- 来处：她说“我想我这边也能跟伙伴一样，打电话不是秒接，而是根据伙伴的当前状态、熟悉程度啥的决定接不接、啥时候接”。
+- 原来的：`/call/start` 建场即返回，开场白写死一句「接通了，我在听，你说吧」，点下去就是秒接。
+- 改：拆成两段。`POST /call/dial` 只回答接不接、几秒接（`lib/call-dial.js` 的 `planIncomingCall`：关系等级、工作忙档、睡眠、心情、性格暖度、刚聊完、连拨都算进去，最多响 22 秒）；`POST /call/answer` 才建会话并让 ta 现编开场白（`callAnswerSpec` 带时刻、忙/睡、刚聊完那句）。桌面通话页先“正在呼叫…”，等到点再进去；没接就把原因说成人话、停两秒多自己收。旧的 `/call/start` 留着当直连入口给测试与兜底。
+- 验证：`node --test tests/call-dial.test.js tests/call-dial-routes.test.js tests/call.test.js tests/call-invite.test.js tests/call-chat.test.js tests/ui.test.js tests/settings-round-ui.test.js` → 254/254。路由层验了“熟到能接时 dial 给编号、answer 才出 callId 与开场白、同一编号第二次 409、只拨不接不落通话记录”。
+- 未验：真机上听那几秒等待的体感（尤其 22 秒没接那一段会不会显得太久）、真机模型现编的开场白贴不贴当下。
+- 没做：没接之后没有“留言”这个环节，现在就是挂掉。要的话再加。
+
+## 手机能看见来电、每位伙伴各自一个电话开关（2026-12-14）
+
+- 来处：她把截图贴过来，两个 bug 加一条需求：点右上角设置进的是「伙伴设置」不是索引页；页头「伙伴设置」外面一圈橙色框；每位伙伴要单独的打电话开关。手机端来电条也是她拍板要做的。
+- 查到的：
+  - 跳错页不是 URL 拼错，是 `el.settingsButton.addEventListener("click", openSettingsView)` —— 函数直接当回调交出去，第一个参数收到的是 PointerEvent，`String(partnerId)` 出来是 `[object PointerEvent]`，`openSettingsView` 拿着它拼成 `?partner=[object%20PointerEvent]`；设置页 `boot()` 一看见 partner 就 `setTab("partners")`，于是永远落在名单页。头像那条是 `openSettingsView(current)`，有真参数，所以从来没露过。
+  - 橙框：`#settings-page-title` 带 `tabindex="-1"`，`setTab`／`showPartnerList` 每次都 `pageTitle.focus({preventScroll:true})`，Chromium 对程序聚焦画一圈默认描边。读屏靠它定位，描边纯是噪音。
+- 改：四条都记在 PENDING_CHANGES 2026-12-14。手机端通话只做“听 + 打字”是因为 http 局域网地址不是安全上下文，`getUserMedia` 会被浏览器直接拒，不是没做。
+- 验证：`node --test tests/call-chat.test.js tests/chat-tool-table.test.js tests/call.test.js tests/call-invite.test.js tests/settings-index.test.js tests/settings-round-ui.test.js` → 43/43；`tests/ui.test.js` → 225/225；`tests/mobile-ui.test.js` → 147/147；`tests/mobile-routes.test.js tests/mobile-gateway-http.test.js tests/mobile-access.test.js` → 89/89。网关实取：`/healthz` 正常、`/api/call.invite` 回 `{"invite":null}`、`/assets/ringtone-bright.wav` 200 + audio/wav 132344 字节、`/` 页面里已带 `callSayInput`。
+- 未验：手机真机上点接听、开会话、听声音还没走过一遍（要把手机连同一 WiFi 打开页面手点）。真机模型现编开场白那句没跑过。
+- 另一件：`mobile-client.js` 里新加的 4 秒定时器一开始没 `unref()`，`mobile-ui.test.js` 跑到最后不退出——测试里假 doc 是 `visibilityState: "visible"`，定时器真在跑。修法见代码注释。
+
 ## 照片送到时也得接一句（2026-12-09）
 
 - 来处：她翻聊天记录——伙伴先说「这条是真的，不过不太好意思拿给你看」，图随后到了，却一个字都没有。「发完图得接个话呀，不然感觉没礼貌。」表情那条早就补过，照片这条一直空着。

@@ -98,6 +98,8 @@ import {
 } from "./lib/call-invite.js";
 // 她在聊天里开口要的那通电话（2026-12-14）：走同一本账、同一条邀请，另开一个拨号口。
 import { CALL_TOOL, createCallChatTool, decideManualCall } from "./lib/call-chat.js";
+// 她拨出去，ta 接不接、几秒接（2026-12-14）：睡着、忙、刚认识都算进去。
+import { planIncomingCall, dialMissLine, callAnswerSpec } from "./lib/call-dial.js";
 import { judgeByTitle, judgeTrack } from "./lib/music-judge.js";
 import { createMusicPlays } from "./lib/music-plays.js";
 import { createFocusCompanion, focusReminderSpec, focusChatText } from "./lib/focus-companion.js";
@@ -15685,6 +15687,12 @@ export function apply(ctx) {
       // 通话本身不往聊天里落字，正常挂断了才把两边真的收到的话存成一份通话记录。
       const callSessions = new Map();
       const CALL_IDLE_MS = 15 * 60_000;
+      // 拨号：她点了电话之后，先记一条“正在响”，接不接由判定决定（2026-12-14）。
+      // 响的时间是她等的那几秒，过时就算这通没打通，不留下任何会话。
+      const callDials = new Map();
+      const CALL_DIAL_TTL_MS = 60_000;
+      /** 同一阵里的连拨：一分钟内又拨一次，那边更容易接。 */
+      const callRedials = new Map();
       const CALL_TRANSCRIPT_TURNS = 60;
       // 只留最近几轮给后两段认领：认不回的轮次说明界面已经错过了，别一直挂着录音。
       const CALL_PENDING_TURNS = 8;
@@ -15853,6 +15861,96 @@ export function apply(ctx) {
         return c.json({ ok: true, accepted: true, callId, greeting });
       });
 
+      /**
+       * 她拨出去，先响着（2026-12-14）。
+       *
+       * 原来那颗电话是秒接，点下去那边立刻「接通了」。现在先问一句「ta 这会儿会不会接」：
+       * 睡着、手上忙、刚认识、心情低落，都会让这一通变慢或者干脆接不起来。
+       * 这里不建会话：没接通的电话不该在内存里留一场空的。
+       */
+      app.post("/call/dial", async (c) => {
+        const body = await c.req.json().catch(() => ({}));
+        const agentId = String(body?.agentId ?? "").trim();
+        if (!isValidPartnerId(agentId)) return c.json({ ok: false, error: { message: "伙伴 ID 不合法" } }, 400);
+        const now = new Date();
+        for (const [id, row] of callDials) if (now.getTime() - row.at > CALL_DIAL_TTL_MS) callDials.delete(id);
+
+        const settings = store.getPartnerSettings(agentId);
+        const knowing = store.getKnowing(agentId);
+        const busy = workBusyLevel(workBusy, { at: now.getTime() });
+        const sleeping = Boolean(sleepWindows(settings.sleep, now)?.sleeping);
+        const lastUser = [...store.getThread(agentId).messages].reverse().find((m) => m?.role === "user" && !m.recalled) ?? null;
+        const gapMinutes = lastUser?.at ? (now.getTime() - Date.parse(lastUser.at)) / 60000 : null;
+        const previous = callRedials.get(agentId);
+        const redialCount = previous && now.getTime() - previous.at < 60_000 ? previous.count : 0;
+
+        const plan = planIncomingCall({
+          now,
+          relationship: effectiveRelationship(knowing),
+          personality: knowing.personality,
+          mood: store.getPartnerMood(agentId),
+          busy,
+          sleeping,
+          lastTalkMinutes: Number.isFinite(gapMinutes) ? gapMinutes : null,
+          redialCount,
+        });
+        callRedials.set(agentId, { at: now.getTime(), count: redialCount + 1 });
+
+        if (!plan.answer) {
+          diagnostics({ event: "call.dial.missed", agentId, reason: plan.reason, busy, sleeping });
+          return c.json({
+            ok: true, dialId: null, willAnswer: false,
+            answerAfterMs: plan.afterMs, reason: plan.reason, line: dialMissLine(plan.reason),
+          });
+        }
+        const dialId = `dial_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+        callDials.set(dialId, { agentId, at: now.getTime(), busy, sleeping });
+        diagnostics({ event: "call.dial.ringing", agentId, afterMs: plan.afterMs, busy, sleeping, redial: redialCount });
+        return c.json({
+          ok: true, dialId, willAnswer: true,
+          answerAfterMs: plan.afterMs, reason: plan.reason, line: "",
+        });
+      });
+
+      /**
+       * 响够了，那边接起来（2026-12-14）。
+       *
+       * 建会话这一步挪到这里：只有真接通的电话才在内存里留一场。
+       * 开场白也从固定那句换成 ta 自己现编——深夜被吵醒和刚聊完是两种语气。
+       */
+      app.post("/call/answer", async (c) => {
+        const body = await c.req.json().catch(() => ({}));
+        const agentId = String(body?.agentId ?? "").trim();
+        const dialId = String(body?.dialId ?? "");
+        const dial = callDials.get(dialId) ?? null;
+        if (!dial || dial.agentId !== agentId) return callJsonError(c, 409, "DIAL_GONE", "这通电话已经过去了");
+        callDials.delete(dialId);
+        const globalSettings = store.getGlobalSettings();
+        const partnerSettings = store.getPartnerSettings(agentId);
+        const voiceId = effectivePartnerVoice(partnerSettings, globalSettings)?.voiceId ?? "";
+        const callId = `call_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+        callSessions.set(callId, {
+          agentId, callId, startedAt: new Date().toISOString(), at: Date.now(), voiceId,
+          turns: [], pending: new Map(), listening: false,
+        });
+        const lastUser = [...store.getThread(agentId).messages].reverse().find((m) => m?.role === "user" && !m.recalled) ?? null;
+        const gapMinutes = lastUser?.at ? (Date.now() - Date.parse(lastUser.at)) / 60000 : null;
+        const spec = callAnswerSpec({
+          lastUserLine: lastUser?.text ?? "",
+          lastTalkMinutes: Number.isFinite(gapMinutes) ? gapMinutes : null,
+          busy: dial.busy,
+          sleeping: dial.sleeping,
+        });
+        let opening = "";
+        try {
+          opening = await askCheap(spec.systemPrompt, spec.userText, 120);
+        } catch { opening = ""; }
+        const greeting = stripTimeHeader(cleanVoice(String(opening ?? ""), "voice")).trim().slice(0, 80) || "喂。";
+        diagnostics({ event: "call.answered", agentId, callId, busy: dial.busy, sleeping: dial.sleeping });
+        return c.json({ ok: true, callId, greeting });
+      });
+
+      // 直连接通（老入口，测试和兜底用）：桌面已改走 /call/dial + /call/answer 两段。
       app.post("/call/start", async (c) => {
         const body = await c.req.json().catch(() => ({}));
         const agentId = String(body?.agentId ?? "").trim();

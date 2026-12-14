@@ -9313,7 +9313,26 @@
           await startCallListening(session);
           return;
         }
-        const started = await api("POST", "call/start", { agentId }, { timeoutMs: 15000 });
+        // 她拨出去（2026-12-14）：先让那边响着。接不接、几秒接由 ta 当下的状态决定，
+        // 所以这里真的要等：睡着的人接不起来，忙的人会拖，刚认识的人要想一下。
+        // 等的时候她可以挂断，挂断之后这一场就作废，后端那条响铃会自然过期。
+        setCallState("正在呼叫…");
+        // 还没接通，计时器先空着：从 00:00 开始跳会让人以为已经通了。
+        if (el.callTimer) el.callTimer.textContent = "";
+        const dial = await api("POST", "call/dial", { agentId }, { timeoutMs: 15000 });
+        if (call !== session) return;
+        const waitMs = Math.max(0, Number(dial?.answerAfterMs) || 0);
+        if (waitMs) await new Promise((resolve) => setTimeout(resolve, waitMs));
+        if (call !== session) return;
+        if (!dial?.willAnswer) {
+          // 没接：把原因说成人话，停两秒多再自己收起来，不让她盯着一个死界面。
+          callNote("system", String(dial?.line ?? "").trim() || "响了很久，没人接。");
+          setCallState("没接");
+          if (el.callTimer) el.callTimer.textContent = "";
+          setTimeout(() => { if (call === session) void closeCall(); }, 2800);
+          return;
+        }
+        const started = await api("POST", "call/answer", { agentId, dialId: String(dial.dialId ?? "") }, { timeoutMs: 25000 });
         const callId = String(started?.callId ?? "");
         if (call !== session) {
           // 接通比挂断慢了一步：这一场没人要了，替她把后端那场也收掉，不留空会话。
