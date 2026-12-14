@@ -297,7 +297,7 @@ test("聊天流打开到底部、上翻后可一键回到底部", () => {
   assert.match(panelCss, /\.jump-bottom \{[\s\S]*?position: absolute;[\s\S]*?border-radius: 50%;/, "按钮是聊天区里的轻量悬浮圆按钮");
   assert.match(panel, /<div class="composer-row"[^>]*>[\s\S]*?<button class="jump-bottom" id="jump-bottom"[\s\S]*?<\/button>[\s\S]*?<button class="emoji-btn image-btn"/, "回到底部按钮要锚定输入行，随输入框增高一起上移");
   assert.match(panelCss, /\.composer-row \{[^}]*position: relative;/s, "输入行提供回到底部按钮的定位基准");
-  assert.match(panelCss, /\.jump-bottom \{[\s\S]*?bottom: calc\(100% \+ 24px\);/, "回到底部按钮悬浮在输入行上方，不再固定在聊天区底部");
+  assert.match(panelCss, /\.jump-bottom \{[\s\S]*?bottom: calc\(100% \+ 24px \+ var\(--jump-quote-lift, 0px\)\);/, "回到底部按钮悬浮在输入行上方，不再固定在聊天区底部");
 });
 
 test("回复只有一条路能画：正在演的那轮归演出，剩下的归轮询", () => {
@@ -386,9 +386,10 @@ test("消息操作与投喂入口分开：操作悬停，投喂右键", () => {
   assert.match(panel, /classList\.toggle\("is-sticker", Boolean\(quoteStickerId\)\)/);
   assert.match(panelCss, /\.pending-quote-body\.is-sticker \{ justify-content: center; \}/);
   assert.match(panelCss, /\.pending-quote-body\.is-sticker > span \{ display: none; \}/);
-  // 引用条占位时收起「回到底部」：靠 JS 标记，不靠 :has()（那边不生效）。
-  assert.match(panel, /quoteHidesJump = true;[\s\S]{0,40}updateJumpBottom\(\)/);
-  assert.match(panel, /quoteHidesJump = false;[\s\S]{0,40}updateJumpBottom\(\)/);
+  // 引用条展开时「回到底部」不藏，抬到条子上面（2026-12-14 晚她要的：圆钮得在、得能点）。
+  assert.match(panel, /el\.jumpBottom\.style\.setProperty\("--jump-quote-lift"/);
+  assert.match(panel, /new ResizeObserver\(\(\) => updateJumpBottom\(\)\)\.observe\(el\.pendingQuote\)/);
+  assert.doesNotMatch(panel, /quoteHidesJump/, "引用条不再把按钮藏掉");
   assert.match(panel, /el\.jumpBottom\.hidden = !shouldShow \|\| blocked;/);
   assert.match(panel, /if \(blocked\) el\.jumpBottom\.style\.display = "none";/, "内联兜底：不怕 CSS 优先级");
   assert.doesNotMatch(panel, /el\.input\.value = existing \? `\$\{quote\}/, "引用不能把原文塞进输入框");

@@ -597,9 +597,9 @@
     let imageChoiceSeq = 0;
     let pendingSticker = null;
     let pendingQuote = null;
-    // 引用条 / 听歌面板占着输入区上方时，「回到底部」得让位（2026-12-14）。
-    // 声明摆在这儿：比那两处调用都靠前，不会撞到暂时性死区。
-    let quoteHidesJump = false;
+    // 听歌面板占着输入区上方时，「回到底部」得让位（2026-12-14）。
+    // 声明摆在这儿：比那处调用靠前，不会撞到暂时性死区。
+    // （引用条不藏按钮了：它把按钮抬到条子上面，见 updateJumpBottom。）
     let musicHidesJump = false;
     let openPartnerSeq = 0;
     let partnersLoadSeq = 0;
@@ -4962,14 +4962,25 @@
       // 自己正滚着的时候不报按钮：中间那几帧本来就不在底部，一闪一下像卡了
       if (scrollAnim) { el.jumpBottom.hidden = true; return; }
       const shouldShow = el.stream.scrollHeight > el.stream.clientHeight && !isAtBottom();
-      // 引用条或听歌面板占着那一块时一律不摆：
-      // 以前用 :has() 写，那套在这台 webview 里不生效（2026-12-14 实测）。
-      const blocked = quoteHidesJump || musicHidesJump;
+      // 引用条展开时按钮不藏（她 2026-12-14 说那颗黄色圆钮得在、得能点）：
+      // 改成把它抬到引用条上面。条子的高度会随缩略图加载、文字行数变，
+      // 所以每次都现量：条高 + 它的下边距，就是输入行顶到条子顶的距离。
+      let quoteLift = 0;
+      if (el.pendingQuote && !el.pendingQuote.hidden) {
+        quoteLift = el.pendingQuote.offsetHeight + (parseFloat(getComputedStyle(el.pendingQuote).marginBottom) || 0);
+      }
+      if (quoteLift > 0) el.jumpBottom.style.setProperty("--jump-quote-lift", `${Math.ceil(quoteLift)}px`);
+      else el.jumpBottom.style.removeProperty("--jump-quote-lift");
+      // 听歌面板占着那一块时仍然收起：以前用 :has() 写，那套在这台 webview 里不生效（2026-12-14 实测）。
+      const blocked = musicHidesJump;
       el.jumpBottom.hidden = !shouldShow || blocked;
       // 双保险：hidden 靠 CSS 生效，万一被别的 display 规则压住就白设。
-      // 引用条一撑开就把内联 display 挂上，收起再拿掉。
       if (blocked) el.jumpBottom.style.display = "none";
       else el.jumpBottom.style.removeProperty("display");
+    }
+    // 引用条高度一变（缩略图加载完、文字换行）就重算一次，按钮始终站在条子上面。
+    if (typeof ResizeObserver === "function") {
+      new ResizeObserver(() => updateJumpBottom()).observe(el.pendingQuote);
     }
 
     /*
@@ -5210,8 +5221,7 @@
       el.pendingQuote.hidden = true;
       el.pendingQuoteText.textContent = "";
       if (el.pendingQuoteThumb) { el.pendingQuoteThumb.hidden = true; el.pendingQuoteThumb.removeAttribute("src"); }
-      // 引用条收起，那颗「回到底部」该回来了（2026-12-14）。
-      quoteHidesJump = false;
+      // 引用条收起，那颗「回到底部」落回原来的高度（2026-12-14）。
       updateJumpBottom();
     }
 
@@ -5820,12 +5830,13 @@
             if (!url || pendingQuote?.messageId !== message.id || el.pendingQuote.hidden) return;
             el.pendingQuoteThumb.src = url;
             el.pendingQuoteThumb.hidden = false;
+            // 图一撑开，引用条就变高了：按钮跟着抬到条子上面（2026-12-14）。
+            updateJumpBottom();
           });
         }
       }
       el.pendingQuote.hidden = false;
-      // 引用条占了输入框上方那一块：「回到底部」先收起来，不然两颗按钮压在一起。
-      quoteHidesJump = true;
+      // 引用条撑开了：「回到底部」抬到条子上面去，不被它盖住（2026-12-14）。
       updateJumpBottom();
       closeMessageFeed();
       el.input.focus();

@@ -709,7 +709,9 @@ body.slot-embedded .slot-band-title {
   position: absolute;
   z-index: 4;
   right: 4px;
-  bottom: calc(100% + 24px);
+  /* 引用条展开时按钮要躲开它（2026-12-14 晚）：不是藏起来，而是抬到条子上面。
+     抬高量由 JS 现量引用条高度挂到 --jump-quote-lift；没引用条时是 0。 */
+  bottom: calc(100% + 24px + var(--jump-quote-lift, 0px));
   width: 34px;
   height: 34px;
   padding: 7px;
@@ -731,7 +733,7 @@ body.slot-embedded .slot-band-title {
 
 /* 窄条出现时把它往上顶一截，否则那个圆钮正好压在播放条上（2026-12-01）。
    没窄条时 --music-bar-h 是 0，位置跟原来一模一样。 */
-.chat.has-music-bar .jump-bottom { bottom: calc(100% + 24px + var(--music-bar-h, 0px)); }
+.chat.has-music-bar .jump-bottom { bottom: calc(100% + 24px + var(--music-bar-h, 0px) + var(--jump-quote-lift, 0px)); }
 /* 同上：给最下面那条消息留出呼吸，不让窄条贴到它脸上 */
 .chat.has-music-bar .stream { padding-bottom: 14px; }
 @media (prefers-reduced-motion: reduce) {
