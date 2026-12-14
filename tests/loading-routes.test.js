@@ -2,6 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import vm from "node:vm";
+// 来电铃声（2026-12-14 晚）：/partners 会调这两个真函数，沙箱里也得给真的，
+// 不能给个假返回值——否则「挑过没挑过」这条线在这里就断了。
+import { pickRingtone, normalizeRingtone } from "../lib/call-ringtone.js";
 
 const source = fs.readFileSync(new URL("../index.js", import.meta.url), "utf8");
 
@@ -111,6 +114,8 @@ test("伙伴列表路由：未读、忙碌和背景共用已读快照，不再�
     // 伙伴各自的生活城市（2026-11-24）：这份用例只要人读与背景，静态值就够。
     effectiveCityFor: () => ({ city: "", code: null, discoveries: false, illustrations: false, streetView: false, cleared: false }),
     partnerCityOverride: () => ({}),
+    // 来电铃声（2026-12-14 晚）：路由里现算，真实函数直接注入，不在沙箱里另写一份。
+    pickRingtone, normalizeRingtone,
     ACTION_STYLES: [], describeError: (error) => ({ message: error.message }),
   });
   const result = await handler({ json: (value) => value });

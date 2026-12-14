@@ -905,7 +905,7 @@
     import { hana as localHana } from "./assets/sdk.js";
     import { PROFILES, DEFAULT_PROFILE_ID, ensureAudio, normalizeSettings, play as playMessageSound } from "./assets/message-sound.js";
     import { mountMobileSettings } from "./assets/mobile-settings.js";
-    import { mountPartnerImageSettings } from "./assets/image-settings.js?v=20261130.1";
+    import { mountPartnerImageSettings } from "./assets/image-settings.js?v=20261214.2";
 
     // 嵌在聊天卡里时复用外层宿主桥；单独打开时仍保留原来的 SDK 兜底。
     const hana = window.parent !== window && window.parent.__chahuahuiHana ? window.parent.__chahuahuiHana : localHana;
@@ -937,7 +937,7 @@
 
     // 这一页自己的版本号：后端读同一个文件里的这一行，两边对不上就说明她眼前是旧的。
     // （以前用文件哈希当戳，但那个值是后端给的，页面旧了它照样显示新值，等于没测。）
-    const UI_BUILD = "20261130.1";
+    const UI_BUILD = "20261214.2";
 
     // 全局生图档位那一段说明：生效档位会拼在前面，这段是不变的部分。
     // 不写具体条数（2026-11-26 定）：档位用体感词说，数字只留在后端账本里。
@@ -960,6 +960,8 @@
     };
 
     let partners = [];
+    // 来电铃声三档（2026-12-14 晚）：后端下发名字，页面不另写一张表。
+    let callRingtones = [];
     let hiddenPartners = [];
     let globalSettings = {};
     let lifeCityItems = null;
@@ -1042,9 +1044,18 @@
     }
 
     // 页面自报版本旁边那个链接：页面看着不对时，重新拉一次（宿主给静态文件挂了长缓存）。
+    // 2026-12-14 实机：只 reload() 会把同一份缓存 HTML 又拿回来，点几次都还是「旧版本」。
+    // 改成给 URL 上一个一次性参数（宿主按 URL 缓存，换个参数才会真的重新请求），
+    // 原来那些 query（embedded / partner）全部留着。
     document.getElementById("ui-reload")?.addEventListener("click", (event) => {
       event.preventDefault();
-      window.location.reload();
+      try {
+        const url = new URL(window.location.href);
+        url.searchParams.set("t", String(Date.now()));
+        window.location.replace(url.toString());
+      } catch {
+        window.location.reload();
+      }
     });
 
     el.backToChat.addEventListener("click", () => {
@@ -5153,6 +5164,54 @@
       callCard.appendChild(callGlobalNote);
       detailPanels.contact.appendChild(callCard);
 
+      // 来电铃声（2026-12-14 晚）：六段随包带的铃，她自己给这一位挑。
+      // 没挑过就是「让 ta 自己选」——按伙伴编号稳定分好一段，不会一通一个样。
+      // 点一下当场试听，所以不用再来一颗试听按钮。
+      const ringCard = detailCard(
+        "来电铃声",
+        "ta 打过来时响哪一段。挑一下会当场试听。不想自己定就选「让 ta 自己选」：每位伙伴自己那一段，同一位永远是那一段。",
+      );
+      const ringRow = document.createElement("div");
+      ringRow.className = "ringtone-row";
+      let ringPreview = null;
+      const playRingPreview = (tone) => {
+        try {
+          ringPreview?.pause();
+          const audio = new Audio(`assets/ringtone-${tone}.wav`);
+          audio.volume = 0.8;
+          void audio.play().catch(() => { /* 自动播放被拦就只存不试听 */ });
+          ringPreview = audio;
+        } catch { /* 放不出来不影响保存 */ }
+      };
+      const ringOptions = [
+        { id: "", label: "让 ta 自己选" },
+        ...(callRingtones.length ? callRingtones : [{ id: "clear", label: "清亮" }, { id: "soft", label: "柔和" }, { id: "bell", label: "风铃" }, { id: "box", label: "八音盒" }, { id: "duo", label: "和声" }, { id: "night", label: "夜色" }]),
+      ];
+      const currentRing = String(s.callRingtone ?? "");
+      for (const option of ringOptions) {
+        const chip = document.createElement("button");
+        chip.type = "button";
+        chip.className = `ringtone-chip${option.id === currentRing ? " on" : ""}`;
+        chip.dataset.ringtone = option.id;
+        chip.textContent = option.label;
+        chip.addEventListener("click", async () => {
+          if (option.id) playRingPreview(option.id);
+          const ok = await savePartner(agentId, { callRingtone: option.id },
+            option.id ? `来电铃声换成「${option.label}」` : "来电铃声让 ta 自己选");
+          if (!ok) return;
+          for (const other of ringRow.querySelectorAll(".ringtone-chip")) other.classList.toggle("on", other === chip);
+        });
+        ringRow.appendChild(chip);
+      }
+      ringCard.appendChild(field("铃声", ringRow));
+      const ringNote = document.createElement("small");
+      ringNote.className = "detail-field-note";
+      ringNote.textContent = s.callRingtone
+        ? "现在响的是你自己挑的这一段。"
+        : "还没挑过：按 ta 自己的来，每位伙伴分好的是不同的一段。";
+      ringCard.appendChild(ringNote);
+      detailPanels.contact.appendChild(ringCard);
+
       const actionCard = detailCard("这一句归 ta 自己", "你双击 ta 的头像时，显示的是 ta 写的句子。你可以让 ta 重写，但不能替 ta 填。");
       let actionRow = null;
       try { actionRow = await api("GET", `action/${encodeURIComponent(agentId)}`); } catch { /* 下面显示空态 */ }
@@ -6601,6 +6660,7 @@
         voiceChoices = data.voiceChoices ?? [];
         voiceGroups = data.voiceGroups ?? [];
         voiceTiers = data.voiceTiers ?? [];
+        callRingtones = data.callRingtones ?? [];
         voicePresets = data.voicePresets ?? [];
         daybookInstalled = Boolean(data.daybookInstalled);
         if (!videoShareDraft) {

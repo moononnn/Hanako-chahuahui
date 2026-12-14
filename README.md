@@ -195,7 +195,7 @@ hanako那边很棒！不过，因为hana agent的能力太多，所以我经常�
 | `app/ui.microphone` | 发语音条和打电话时取用麦克风录音。页面本身是嵌在宿主里的，没这项授权时宿主不给开麦；录音只在按下那一下取用，录完就把设备放掉。识别与朗读另走 Hana 自己的通路，不用这项 | 语音条和打电话都录不了，只能打字聊 |
 | `app/tools.expose-to-model` | 把四个工具交给 Hana 主对话框里的伙伴调用：`chahuahui_personality`（性格修订）、`chahuahui_usage_query`（用量查询）、`chahuahui_listen_together`（一起听）、`chahuahui_image_pair`（成对图片暗号）。聊天窗里 ta 自己还能调一批工具，那些不走这一项，见下面 | 想让你边聊边改性格、让伙伴自己查用量、或被邀一起听时用不了 |
 
-**聊天里 ta 手上有哪些工具**：`chahuahui_history_lookup`（回查旧话）、`web_search`（联网搜索）、`open_page`（打开你发的链接）、`submit_test`（交测试答案）、`read_bilibili_video`（看视频）、`find_image`（找聊天里的图）、`chahuahui_listen_together`（一起听）。这些由 App 自己的模型调用下发，按当轮状态给，不是全部常备。
+**聊天里 ta 手上有哪些工具**：`chahuahui_history_lookup`（回查旧话）、`web_search`（联网搜索）、`open_page`（打开你发的链接）、`submit_test`（交测试答案）、`read_bilibili_video`（看视频）、`find_image`（找聊天里的图）、`chahuahui_listen_together`（一起听）、`chahuahui_call`（打电话过来）。这些由 App 自己的模型调用下发，按当轮状态给，不是全部常备。
 
 **上表里必需的三项**，开不全基本用不了；后十一项只跟可选联动、用量查看、工具调用、生图、画面理解与凭据保护、录音与界面便利有关，没装那几个应用的时候开不开都不影响使用。主动来找和那条提醒横幅不用额外权限（走的是宿主固定接口，不上权限表）；不想让 ta 主动联系，去设置里关掉就行。
 

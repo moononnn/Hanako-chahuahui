@@ -4005,7 +4005,11 @@ export function startMobileClient(doc = document, { analyzeBackground = analyzeB
   function callRing() {
     if (call.ringing) return;
     try {
-      const audio = new Audio("/assets/ringtone-bright.wav");
+      // 铃声跟着这一位走（2026-12-14 晚）：后端在 invite 里给了实际的档位，
+      // 她挑过的算她挑的，没挑过按这位自动；拿不到才退回 clear。
+      const tone = String(call.invite?.ringtone ?? "");
+      const file = ["clear", "soft", "bell", "box", "duo", "night"].includes(tone) ? tone : "clear";
+      const audio = new Audio(`/assets/ringtone-${file}.wav`);
       // 响一次就停，不循环（跟桌面一致，2026-12-14 晚）：循环起来铃声能一直响下去。
       audio.volume = 0.8;
       void audio.play().catch(() => { /* 浏览器拦了自动播放，就只留那块条 */ });

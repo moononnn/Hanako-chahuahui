@@ -114,7 +114,8 @@ const MIME = {
   ".jpeg": "image/jpeg",
   ".webp": "image/webp",
   ".woff2": "font/woff2",
-  // 来电铃声就是这三个 wav（2026-12-14）：手机要能自己取到它，不然来电只能静音。
+  // 来电铃声就是那几个 wav（2026-12-14）：手机要能自己取到它，不然来电只能静音。
+  // 当晚扩成六段，都靠扩展名认，不用逐个加名单。
   ".wav": "audio/wav",
 };
 const ASSET_EXT = new Set(Object.keys(MIME));

@@ -8,3 +8,8 @@
 *.woff binary
 *.ttf binary
 *.otf binary
+# 铃声也是二进制（2026-12-14）：v0.27.0 新加的来电铃 wav 没标 binary，
+# 打包时被当成显式文本去解 UTF-8，直接报「显式文本不是有效 UTF-8」。同字体那个坑。
+*.wav binary
+*.mp3 binary
+*.ogg binary

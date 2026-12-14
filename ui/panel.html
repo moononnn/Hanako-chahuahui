@@ -4979,7 +4979,9 @@
       // 两个同时在就取抬得更高的那个。
       let lift = 0;
       if (el.pendingQuote && !el.pendingQuote.hidden) {
-        lift = el.pendingQuote.offsetHeight + (parseFloat(getComputedStyle(el.pendingQuote).marginBottom) || 0);
+        // 测试沙箱里没有 getComputedStyle（只有真浏览器有），取不到就当 0，不影响真实布局。
+        const quoteStyle = globalThis.getComputedStyle?.(el.pendingQuote);
+        lift = el.pendingQuote.offsetHeight + (parseFloat(quoteStyle?.marginBottom) || 0);
       }
       if (el.musicStage && !el.musicStage.hidden) {
         const rowTop = el.composerRow.getBoundingClientRect().top;
@@ -9554,7 +9556,9 @@
 
     /** 一段播完就停，不循环：她说过循环会乱。 */
     function playRingtone(agentId) {
-      const tone = String(partners.find((row) => row.id === agentId)?.callRingtone ?? "") || "bright";
+      // 兜底用 clear：旧名 bright 的文件已经不在包里了（2026-12-14 换掉的那三段），
+      // 拿不到伙伴的档位时也不能去请求一个不存在的文件。
+      const tone = String(partners.find((row) => row.id === agentId)?.callRingtone ?? "") || "clear";
       if (ringtoneFor === tone && ringtone && !ringtone.paused) return;
       stopRingtone();
       try {

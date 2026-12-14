@@ -104,6 +104,8 @@ import { planIncomingCall, dialMissLine, callAnswerSpec } from "./lib/call-dial.
 // 她放歌时 ta 要不要问一句一起听（2026-12-14）：看心情、关系、这首喜不喜欢。
 import { likesHerTrack, shouldConsiderAsking, togetherAskSpec, parseTogetherAskReply } from "./lib/together-ask.js";
 import { createTogetherAskBook, TOGETHER_ASK_GAP_MS, TOGETHER_ASK_DAILY } from "./lib/together-ask-book.js";
+// 来电铃声（2026-12-14 晚补）：六段名单一处定，保存校验、下发和手机端都认这一份。
+import { RINGTONE_IDS, RINGTONE_LABELS, normalizeRingtone, pickRingtone } from "./lib/call-ringtone.js";
 import { judgeByTitle, judgeTrack } from "./lib/music-judge.js";
 import { createMusicPlays } from "./lib/music-plays.js";
 import { createFocusCompanion, focusReminderSpec, focusChatText } from "./lib/focus-companion.js";
@@ -2580,7 +2582,7 @@ export function apply(ctx) {
     // 存不进去也就关不掉——审核当成本地权限不可关闭。
     "linkOpenEnabled",
   ]);
-  const PARTNER_SETTING_KEYS = new Set(["tier", "proactiveEnabled", "callInviteEnabled", "model", "voice", "partnerFeedEnabled", "videoSharingEnabled", "imageTier",
+  const PARTNER_SETTING_KEYS = new Set(["tier", "proactiveEnabled", "callInviteEnabled", "callRingtone", "model", "voice", "partnerFeedEnabled", "videoSharingEnabled", "imageTier",
     // 伙伴各自的生活城市（2026-11-24）：扁平五个字段，没设过的沿用全局。
     "lifeCity", "lifeCityCode", "lifeCityDiscoveries", "lifeCityIllustrations", "lifeCityStreetView"]);
 
@@ -2821,6 +2823,15 @@ export function apply(ctx) {
     if (Object.prototype.hasOwnProperty.call(patch, "lifeCityStreetView")) patch.lifeCityStreetView = normalizeStreetViewConsent(patch.lifeCityStreetView);
     if (Object.prototype.hasOwnProperty.call(patch, "videoSharingEnabled") && typeof patch.videoSharingEnabled !== "boolean") {
       throw new Error("浏览B站并分享视频请选择开启或关闭");
+    }
+    // 来电铃声（2026-12-14 晚）：六段名字或空串（空串＝让 ta 自己选）；别的一律不收。
+    if (Object.prototype.hasOwnProperty.call(patch, "callRingtone")) {
+      const raw = String(patch.callRingtone ?? "").trim();
+      const ring = normalizeRingtone(raw);
+      if (!ring && raw) {
+        throw new Error(`来电铃声只收 ${RINGTONE_IDS.join(" / ")}，或者留空按 ta 自己的来`);
+      }
+      patch.callRingtone = ring;
     }
     if (Object.prototype.hasOwnProperty.call(patch, "model")) {
       patch.model = normalizeModelRef(patch.model);
@@ -15225,6 +15236,10 @@ export function apply(ctx) {
                 : null,
               // 伙伴各自的生活城市（2026-11-24）：生效的那份 + 她自己覆盖过哪些字段。
               lifeCity: { ...effectiveCityFor(row.id), override: partnerCityOverride(settings) },
+              // 来电铃声（2026-12-14 晚）：实际该响哪一段。她挑过的按她挑的，没挑过按这位自动。
+              callRingtone: pickRingtone(settings.callRingtone, row.id),
+              // 挑过没有：设置页要用它区分「自动」和「显式挑的」
+              callRingtoneCustom: Boolean(normalizeRingtone(settings.callRingtone)),
             };
           });
           return c.json({
@@ -16070,12 +16085,14 @@ export function apply(ctx) {
         expireCallInvite();
         const pending = callInviteBook.pending();
         if (!pending) return c.json({ ok: true, invite: null });
-        return c.json({ ok: true, invite: {
+          return c.json({ ok: true, invite: {
           agentId: pending.agentId,
           token: pending.token,
           at: pending.at,
           expiresAt: pending.expiresAt,
           note: String(pending.note ?? ""),
+          // 铃声（2026-12-14 晚）：手机端照它响，跟桌面同一段。
+          ringtone: pickRingtone(store.getPartnerSettings(pending.agentId).callRingtone, pending.agentId),
         } });
       });
 
@@ -17021,6 +17038,8 @@ export function apply(ctx) {
             voiceGroups: voiceGroupsForModel(store.getGlobalSettings().voiceModel),
             voiceTiers: VOICE_TIERS,
             voicePresets: VOICE_PRESETS,
+            // 来电铃声六段（2026-12-14 晚）：设置页接这份画选项，不在前端另拄一张表。
+            callRingtones: RINGTONE_IDS.map((id) => ({ id, label: RINGTONE_LABELS[id] ?? id })),
             hiddenPartners: hidden.map(({ id, name, unavailable = false }) => ({ id, name, unavailable })),
             styles: ACTION_STYLES.map((s) => ({ id: s.id, label: s.label, verb: s.verb, emoji: s.emoji })),
           });
@@ -20650,6 +20669,8 @@ export function apply(ctx) {
               token: invite.token,
               expiresAt: invite.expiresAt,
               note: mobileSafeText(invite.note ?? ""),
+              // 铃声（2026-12-14 晚）：跟桌面同一段，后端已经算好了。
+              ringtone: String(invite.ringtone ?? ""),
             },
           };
         }

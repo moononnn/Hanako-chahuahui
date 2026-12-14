@@ -255,6 +255,12 @@ textarea { min-height: 104px; resize: vertical; line-height: 1.6; }
 .voice-chip { border: 0; background: var(--mint-soft); color: var(--mint-deep); font-size: 12px; padding: 4px 10px; border-radius: 8px; cursor: pointer; transition: background 160ms ease, color 160ms ease; }
 .voice-chip.on { background: var(--mint); color: #fff; font-weight: 600; }
 @media (hover: hover) and (pointer: fine) { .voice-chip:not(.on):hover { background: #d8ebe2; } }
+/* 来电铃声（2026-12-14 晚）：三档一模一样的小胶囊，跟音色 chip 同一副长相。
+   点一下会当场试听，所以不需要单独的喇叭按钮。 */
+.ringtone-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.ringtone-chip { border: 0; background: var(--mint-soft); color: var(--mint-deep); font-size: 12px; padding: 4px 12px; border-radius: 8px; cursor: pointer; transition: background 160ms ease, color 160ms ease; }
+.ringtone-chip.on { background: var(--mint); color: #fff; font-weight: 600; }
+@media (hover: hover) and (pointer: fine) { .ringtone-chip:not(.on):hover { background: #d8ebe2; } }
 /* 模型页分组小标题（2026-12-03）：卡片多到一屏拉不完，靠留白和字重分层，不画框。 */
 .model-group-title {
   margin: 22px 2px 0;

@@ -2139,8 +2139,10 @@ test("投喂：POST message.feed，回来的份数落在挂件上；在途再点
   emojiRowOf(h).children[0].click();
   await tick(2);
 
-  const call = h.net.calls.at(-1);
-  assert.equal(call.path, "/api/message.feed");
+  // 手机端现在还有来电轮询（call.invite）在跑，calls 里可能夹着别的请求；
+  // 这里要的是「投喂那一发」，按路径找，不靠列表末尾。
+  const call = h.net.calls.filter((c) => c.path === "/api/message.feed").at(-1);
+  assert.ok(call, "要有一次投喂请求");
   assert.equal(call.init.method, "POST", "写操作不许走 GET");
   assert.deepEqual(call.body, { agentId: "A", messageId: "m2", emoji: "☕" });
   assert.equal(call.init.headers.authorization, "Bearer tk-test");
