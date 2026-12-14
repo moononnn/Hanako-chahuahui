@@ -68,6 +68,7 @@
       "PLAN-*.md",
       "EXPERIMENT-*.md",
       "TEST-REFACTOR-PLAN.md",
+      "REVIEW-CHECKLIST.md",
       "*.log",
       "*.tmp",
       "analysis-*.json",
