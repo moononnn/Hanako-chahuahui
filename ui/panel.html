@@ -8294,7 +8294,11 @@
         openFavoritesView();
       }
     });
-    el.settingsButton.addEventListener("click", openSettingsView);
+    // 这里必须包一层：直接把 openSettingsView 交给 addEventListener，第一个参数收到的是
+    // 点击事件，不是伙伴编号。openSettingsView("[object PointerEvent]") 会把 URL 拼成
+    // ?partner=[object%20PointerEvent]，设置页一看有 partner 就直接翻到「伙伴设置」名单，
+    // 顶栏那颗设置按钮点下去永远回不到索引页。
+    el.settingsButton.addEventListener("click", () => openSettingsView());
     el.favoritesBack.addEventListener("click", closeFavoritesView);
 
     async function syncChatBackground(agentId, background) {

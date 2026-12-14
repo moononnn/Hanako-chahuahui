@@ -42,6 +42,9 @@ body.modal-open { overflow: hidden; }
 button, input, textarea { font: inherit; }
 button { -webkit-tap-highlight-color: transparent; }
 button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px solid rgba(93, 174, 142, .42); outline-offset: 2px; }
+/* 页面标题带 tabindex="-1"，是给读屏定位用的：每次切页都会 programmatic focus 一下，
+   浏览器就会在字上画一圈橙色描边。读屏不受影响，视觉上那圈框纯是噪音，去掉。 */
+#settings-page-title:focus { outline: none; }
 button:active:not(:disabled) { transform: scale(.97); }
 button:disabled { opacity: .52; cursor: default; }
 [hidden] { display: none !important; }

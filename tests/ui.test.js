@@ -2031,6 +2031,11 @@ test("点头像直接去这位伙伴的设置页（2026-12-12）", () => {
   assert.match(panel, /clearTimeout\(avatarSettingsTimer\);[\s\S]{0,60}?doAction\(current\)/, "双击照旧是戳一下");
   assert.match(settings, /get\("partner"\)/, "设置页认得这个参数");
   assert.match(settings, /setTab\("partners"\);\s*await openPartner\(wantedPartner\)/, "直接翻到那位伙伴");
+  // 顶栏那颗设置不能把点击事件当成伙伴编号：以前直接交了函数引用，
+  // URL 里就多出一个 partner=[object PointerEvent]，一进去就落到伙伴名单。
+  assert.match(panel, /el\.settingsButton\.addEventListener\("click", \(\) => openSettingsView\(\)\)/, "顶栏设置进索引页，不收事件当参数");
+  // 标题外面那圈描边：程序 focus 是给读屏的，视觉上不该画框。
+  assert.match(settingsCss, /#settings-page-title:focus \{ outline: none; \}/, "标题聚焦不画框");
 });
 
 test("工具栏收纳：录音那颗点完不收，图片和音乐收（2026-12-12）", () => {
