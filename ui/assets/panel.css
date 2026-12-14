@@ -1644,7 +1644,7 @@ body.slot-embedded .chat.has-bg .composer::before {
   transition: background .15s ease, color .15s ease;
 }
 .pending-image-remove:hover { background: #fdeff3; color: var(--blossom); }
-.pending-quote { display: flex; align-items: center; gap: 10px; margin-bottom: 7px; padding: 7px 9px; border-left: 3px solid var(--primary); border-radius: var(--r-sm); background: var(--accent-soft); color: var(--ink-soft); font-size: 12px; }
+.pending-quote { display: flex; align-items: flex-start; gap: 10px; margin-bottom: 7px; padding: 7px 9px; border-left: 3px solid var(--primary); border-radius: var(--r-sm); background: var(--accent-soft); color: var(--ink-soft); font-size: 12px; }
 .pending-quote > div { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .pending-quote strong { color: var(--primary-ink); font-size: 11px; }
 /* 引的是自制表情时摆那张图（2026-12-14）：内部标记（\u0001stk:…）不该露给她。
@@ -1662,9 +1662,12 @@ body.slot-embedded .chat.has-bg .composer::before {
 }
 .pending-quote-thumb[hidden] { display: none; }
 .pending-quote-body > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pending-quote button { flex: none; margin-left: auto; border: 0; padding: 2px 5px; border-radius: 6px; background: transparent; color: var(--ink-faint); font: inherit; font-size: 16px; cursor: pointer; }
+.pending-quote button { flex: none; align-self: flex-start; margin-left: auto; border: 0; padding: 2px 5px; border-radius: 6px; background: transparent; color: var(--ink-faint); font: inherit; font-size: 16px; cursor: pointer; }
 .pending-quote button:hover { background: rgba(255,255,255,.6); color: var(--primary-ink); }
 .pending-quote[hidden] { display: none; }
+/* 引用条占着输入框上方那一块时，回到底部那颗先收起来（2026-12-14 她截图：
+   那个圆钮正好压在引用条的关闭上）。跟音乐面板那套一个道理：那一块已经有东西了。 */
+body:has(#pending-quote:not([hidden])) #jump-bottom { display: none !important; }
 /* 引用块：这条消息指着 ta 之前说过的那一句，跟着气泡站在上方。
    宽度跟气泡一样收在 78% 以内，长新闻只露三行，悬停能看全文。 */
 .message-quote { display: flex; align-items: baseline; gap: 6px; width: fit-content; max-width: 100%; margin-bottom: 5px; padding: 5px 9px; border-left: 3px solid var(--primary); border-radius: var(--r-sm); background: var(--accent-soft); color: var(--ink-soft); font-size: 12px; line-height: 1.55; }
