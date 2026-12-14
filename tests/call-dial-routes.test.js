@@ -47,6 +47,7 @@ test("她拨出去：先响着，接起来才有 callId 和一句现编的开场
   assert.equal(answered.body.ok, true, JSON.stringify(answered.body));
   assert.ok(answered.body.callId, "接通才有会话");
   assert.match(String(answered.body.greeting), /喂/u, "开场白由 ta 自己说，不是固定那句");
+  assert.ok(answered.body.greetingTurnId, "开场白得存成一个能拿去合成的回合（2026-12-14 晚）");
 
   // 同一个拨号编号只能认领一次：第二遍就是「这通电话已经过去了」。
   const again = await app.request("POST", "/call/answer", { json: { agentId: AGENT, dialId: dial.body.dialId } });

@@ -16106,10 +16106,11 @@ export function apply(ctx) {
         const partnerSettings = store.getPartnerSettings(agentId);
         const voiceId = effectivePartnerVoice(partnerSettings, globalSettings)?.voiceId ?? "";
         const callId = `call_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
-        callSessions.set(callId, {
+        const session = {
           agentId, callId, startedAt: new Date().toISOString(), at: Date.now(), voiceId,
           turns: [], pending: new Map(), listening: false,
-        });
+        };
+        callSessions.set(callId, session);
         // 原话现在挂在账本上（聊天里不再落中间态）：settle 之前取出来。
         const pendingRow = callInviteBook.pending();
         const note = String(pendingRow?.token === token ? pendingRow.note : "").trim();
@@ -16134,8 +16135,17 @@ export function apply(ctx) {
           );
         } catch { opening = ""; }
         const greeting = stripTimeHeader(cleanVoice(String(opening ?? ""), "voice")).trim().slice(0, 80) || "喂，是我。";
+        // 开场白也存成一个回合（2026-12-14 晚）：前端拿 greetingTurnId 去 /call/speak 合成、播完才落字幕，
+        // 不再是一接起来就凭空挂一行没声音的字。
+        const greetingTurnId = `turn_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+        const greetingAt = new Date().toISOString();
+        session.turns.push({ role: "assistant", text: greeting, at: greetingAt });
+        session.pending.set(greetingTurnId, {
+          id: greetingTurnId, at: greetingAt, transcript: "", durationMs: 0,
+          replyText: greeting, audio: null, replying: false, speaking: false,
+        });
         diagnostics({ event: "call.invite.accepted", agentId, callId });
-        return c.json({ ok: true, accepted: true, callId, greeting });
+        return c.json({ ok: true, accepted: true, callId, greeting, greetingTurnId });
       });
 
       /**
@@ -16206,10 +16216,11 @@ export function apply(ctx) {
         const partnerSettings = store.getPartnerSettings(agentId);
         const voiceId = effectivePartnerVoice(partnerSettings, globalSettings)?.voiceId ?? "";
         const callId = `call_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
-        callSessions.set(callId, {
+        const session = {
           agentId, callId, startedAt: new Date().toISOString(), at: Date.now(), voiceId,
           turns: [], pending: new Map(), listening: false,
-        });
+        };
+        callSessions.set(callId, session);
         const lastUser = [...store.getThread(agentId).messages].reverse().find((m) => m?.role === "user" && !m.recalled) ?? null;
         const gapMinutes = lastUser?.at ? (Date.now() - Date.parse(lastUser.at)) / 60000 : null;
         const spec = callAnswerSpec({
@@ -16223,8 +16234,16 @@ export function apply(ctx) {
           opening = await askCheap(spec.systemPrompt, spec.userText, 120);
         } catch { opening = ""; }
         const greeting = stripTimeHeader(cleanVoice(String(opening ?? ""), "voice")).trim().slice(0, 80) || "喂。";
+        // 开场白存成回合（2026-12-14 晚）：前端拿它去合成语音，播完了才落进聊天流。
+        const greetingTurnId = `turn_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+        const greetingAt = new Date().toISOString();
+        session.turns.push({ role: "assistant", text: greeting, at: greetingAt });
+        session.pending.set(greetingTurnId, {
+          id: greetingTurnId, at: greetingAt, transcript: "", durationMs: 0,
+          replyText: greeting, audio: null, replying: false, speaking: false,
+        });
         diagnostics({ event: "call.answered", agentId, callId, busy: dial.busy, sleeping: dial.sleeping });
-        return c.json({ ok: true, callId, greeting });
+        return c.json({ ok: true, callId, greeting, greetingTurnId });
       });
 
       // 直连接通（老入口，测试和兜底用）：桌面已改走 /call/dial + /call/answer 两段。

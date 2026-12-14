@@ -403,7 +403,8 @@ test("面板：接通就用 call-capture 播收音，三个接口按次序上字
   assert.ok(turnStart >= 0 && turnEnd > turnStart, "面板里该有按时序走一轮的 callTurn");
   const turn = block.slice(turnStart, turnEnd);
 
-  const marks = ["call/listen", 'callNote("me"', "call/reply", 'callNote("ta"', "call/speak", "playCallAudio"];
+  // 2026-12-14 晚：正在说的那句先留在字幕里，播完了才落进聊天流（不再上下抄两遍）。
+  const marks = ["call/listen", 'callNote("me"', "call/reply", "call/speak", "playCallAudio", 'callNote("ta"'];
   const positions = marks.map((mark) => turn.indexOf(mark));
   positions.forEach((position, index) => assert.ok(position >= 0, `通话块里找不到 ${marks[index]}`));
   for (let i = 1; i < positions.length; i += 1) {
@@ -414,7 +415,7 @@ test("面板：接通就用 call-capture 播收音，三个接口按次序上字
   assert.match(block, /mimeType: "audio\/wav"/, "上传的是 wav");
   assert.match(block, /setPaused\(true\)/, "等请求/放声音前暂停收句");
   assert.match(block, /setPaused\(false\)/, "放完自动恢复收音");
-  assert.match(PANEL, /id="call-hold"[^>]*>静音</, "说话键改成静音");
+  assert.match(PANEL, /id="call-hold-text"[^>]*>静音</, "说话键改成静音");
   assert.match(block, /setCallHold\("继续听"/, "静音之后能恢复");
   assert.match(block, /capture\.stop\(\)/, "挂断要放掉收音器");
   assert.match(PANEL, /window\.addEventListener\("pagehide"/, "页面收起要释放");
@@ -433,4 +434,15 @@ test("面板：接通就用 call-capture 播收音，三个接口按次序上字
   assert.match(block, /api\("POST", "call\/end", \{ agentId, callId \}/, "晚到那场也得去后端挂掉");
   const closeBody = block.slice(block.indexOf("async function closeCall("), block.indexOf("async function openCall("));
   assert.match(closeBody, /session\.generation !== callGeneration/, "旧结束回包不许盖新一通的界面");
+
+  // 接通第一句（greeting）也要真的出声（2026-12-14 晚）：存成回合，前端合成播完才落字。
+  assert.match(PANEL, /async function playCallOpening\(/, "开场白走一段自己的语音流程");
+  assert.match(block, /greetingTurnId/, "前端要拿 greetingTurnId 去合成");
+  assert.doesNotMatch(block, /callNote\("system", preset\.greeting/, "开场白不再当系统小字直接挂上去");
+  assert.doesNotMatch(block, /callNote\("system", started\.greeting/, "拨出去那条也一样");
+  const openingStart = block.indexOf("async function playCallOpening(");
+  const opening = block.slice(openingStart, turnStart);
+  assert.match(opening, /call\/speak/, "开场白走 /call/speak 合成");
+  assert.match(opening, /playCallAudio/, "合成后真的播出来");
+  assert.match(opening, /callNote\("ta", line\)/, "播完才落成 ta 的气泡");
 });
