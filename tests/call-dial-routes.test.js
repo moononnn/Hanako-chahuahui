@@ -9,6 +9,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import { bootChahuahui } from "./helpers/app-harness.js";
+import { createCallInviteBook } from "../lib/call-invite.js";
 
 const AGENT = "nova";
 
@@ -64,4 +65,27 @@ test("没拨过的编号接不了；拨号本身不留会话", async (t) => {
   assert.equal(dial.body.ok, true);
   const rows = app.store.getThread(AGENT).messages.filter((row) => row.kind === "call");
   assert.equal(rows.length, 0, "没接通就不该落通话记录");
+});
+
+test("来电没接着：聊天里只留一条结果，不留那句「喂，是我」", async (t) => {
+  const app = await bootChahuahui({
+    seed(store, ctx) {
+      const book = createCallInviteBook(ctx.dataDir);
+      book.begin(AGENT, "callinv_once");
+      store.appendMessage(AGENT, {
+        role: "assistant", kind: "call-invite", text: "喂，是我。想听听你声音，没别的事。", proactive: true, form: "word",
+        callInvite: { token: "callinv_once", state: "ringing", at: new Date().toISOString() },
+      });
+    },
+  });
+  t.after(() => fs.rmSync(app.dataDir, { recursive: true, force: true }));
+
+  const res = await app.request("POST", "/call/invite/answer", { json: { agentId: AGENT, token: "callinv_once", action: "reject" } });
+  assert.equal(res.body.ok, true, JSON.stringify(res.body));
+
+  const rows = app.store.getThread(AGENT).messages.filter((row) => row.kind === "call-invite");
+  assert.equal(rows.length, 1, "一条就够：不能又留原话又落结果");
+  assert.equal(rows[0].callInvite.state, "rejected");
+  assert.equal(rows[0].text, "来电被她挂断了");
+  assert.equal(/想听听你声音/u.test(String(rows[0].text)), false, "原话不该留在聊天里");
 });

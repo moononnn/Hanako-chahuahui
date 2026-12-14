@@ -1439,10 +1439,25 @@ export function apply(ctx) {
     } catch { return null; }
   }
 
-  /** 没接成的那一笔。接听了不落这个，通话卡由 /call/end 落。 */
+  /**
+   * 没接成的那一笔（2026-12-14 改）。
+   *
+   * 原来是另落一条：邀请那条还留着，于是聊天里先是一句「喂，是我。想听听你声音」，
+   * 接着才是「来电没人接」——像一句话说到一半没人接。现在把原来那条直接改成结果。
+   */
   function appendCallInviteResult(agentId, { token, state }) {
-    const line = state === "rejected" ? "来电被她挂断了" : "来电没人接";
+    const value = state === "rejected" ? "rejected" : "missed";
+    const line = value === "rejected" ? "来电被她挂断了" : "来电没人接";
     try {
+      const row = store.getThread(agentId).messages
+        .find((m) => m?.callInvite?.token === token && m?.callInvite?.state === "ringing") ?? null;
+      if (row) {
+        return store.patchMessage(agentId, row.id, {
+          text: line,
+          callInvite: { ...row.callInvite, state: value, at: new Date().toISOString() },
+        });
+      }
+      // 找不到原来那条（旧账、或已经改过）才补一条。
       return store.appendMessage(agentId, {
         role: "assistant",
         kind: "call-invite",
@@ -1451,7 +1466,7 @@ export function apply(ctx) {
         form: "word",
         callInvite: {
           token: String(token ?? ""),
-          state: state === "rejected" ? "rejected" : "missed",
+          state: value,
           at: new Date().toISOString(),
         },
       });
@@ -15844,6 +15859,12 @@ export function apply(ctx) {
         callInviteBook.settle(token, "accepted");
         const row = store.getThread(agentId).messages.find((m) => m?.callInvite?.token === token) ?? null;
         const note = String(row?.text ?? "").trim();
+        // 接通了：那条邀请不能一直挂着「还在响」，改成已接通。
+        if (row) {
+          try {
+            store.patchMessage(agentId, row.id, { callInvite: { ...row.callInvite, state: "accepted", at: new Date().toISOString() } });
+          } catch { /* 记不上不影响这一通 */ }
+        }
         const phase = (() => {
           const hour = new Date().getHours();
           return hour < 6 ? "凌晨" : hour < 9 ? "清早" : hour < 12 ? "上午" : hour < 14 ? "中午" : hour < 18 ? "下午" : hour < 22 ? "晚上" : "深夜";
@@ -15897,9 +15918,9 @@ export function apply(ctx) {
         callRedials.set(agentId, { at: now.getTime(), count: redialCount + 1 });
 
         if (!plan.answer) {
-          diagnostics({ event: "call.dial.missed", agentId, reason: plan.reason, busy, sleeping });
+          diagnostics({ event: "call.dial.missed", agentId, reason: plan.reason, busy, sleeping, refuse: plan.refuse === true });
           return c.json({
-            ok: true, dialId: null, willAnswer: false,
+            ok: true, dialId: null, willAnswer: false, refuse: plan.refuse === true,
             answerAfterMs: plan.afterMs, reason: plan.reason, line: dialMissLine(plan.reason),
           });
         }
@@ -15907,7 +15928,7 @@ export function apply(ctx) {
         callDials.set(dialId, { agentId, at: now.getTime(), busy, sleeping });
         diagnostics({ event: "call.dial.ringing", agentId, afterMs: plan.afterMs, busy, sleeping, redial: redialCount });
         return c.json({
-          ok: true, dialId, willAnswer: true,
+          ok: true, dialId, willAnswer: true, refuse: false,
           answerAfterMs: plan.afterMs, reason: plan.reason, line: "",
         });
       });

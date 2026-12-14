@@ -13,9 +13,9 @@ import { planIncomingCall, dialMissLine, callAnswerSpec, RING_MAX_MS, ANSWER_MIN
 const close = { familiarity: { activeDays: 30, turns: 60 }, intimacy: { score: 40, signalDays: 6 } };
 /** 刚认识：什么都还没攒起来。 */
 const stranger = { familiarity: { activeDays: 1, turns: 2 }, intimacy: { score: 1, signalDays: 0 } };
-const rolls = (roll, jitter = 0.5) => {
+const rolls = (...values) => {
   let n = 0;
-  return () => (n++ === 0 ? roll : jitter);
+  return () => (n < values.length ? values[n++] : 0.5);
 };
 
 test("睡着：掷高就不接，理由说得清", () => {
@@ -62,8 +62,23 @@ test("刚聊完接得更快；等的时间永远在范围内", () => {
 test("心情低落时更容易没接，文案也不一样", () => {
   const low = planIncomingCall({ relationship: close, mood: { valence: -2 }, random: rolls(0.98) });
   assert.equal(low.answer, false);
+  assert.equal(low.refuse, false);
   assert.equal(low.reason, "mood");
   assert.match(dialMissLine(low.reason), /情绪/u);
+});
+
+test("拒接：响两三声就挂，比响到底短得多；连着拨就不挂了", () => {
+  // 睡着 + 不接 + 第二颗骰子很低 → 直接挂。
+  const refused = planIncomingCall({ sleeping: true, relationship: close, random: rolls(0.99, 0.01, 0.4) });
+  assert.equal(refused.answer, false);
+  assert.equal(refused.refuse, true);
+  assert.equal(refused.reason, "refused");
+  assert.ok(refused.afterMs < 6000, `挂断要短，实际 ${refused.afterMs}`);
+  assert.match(dialMissLine("refused"), /挂了/u);
+
+  // 同一号码再拨：不挂人电话。
+  const redial = planIncomingCall({ sleeping: true, relationship: close, redialCount: 1, random: rolls(0.99, 0.01, 0.4) });
+  assert.equal(redial.refuse, false);
 });
 
 test("接起来那句开场白的材料：深夜和忙都写得进去", () => {

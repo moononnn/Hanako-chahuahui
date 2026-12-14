@@ -6589,12 +6589,19 @@
     const TIME_DIVIDER_GAP_MS = 10 * 60 * 1000;
 
     /**
-     * 来电那一笔（2026-12-13）：响了没接、她挂了，都只落这一行小提示。
-     * 接通了的不走这里，挂断时会有那张带原话的通话卡。
+     * 来电那一笔（2026-12-13；2026-12-14 改）。
+     *
+     * 原来 ringing 那条直接把 ta 写的 note 摆出来（「喂，是我。想听听你声音」），
+     * 电话没接通，那句就孤零零卡在聊天里，后面再跟一句「来电没人接」。
+     * 现在 ringing 只写「想给你打个电话」，原话只在来电浮条上露面；
+     * 结果也直接改同一条，不再另落一笔。
      */
     function renderCallInviteRow(m) {
       const state = String(m.callInvite?.state ?? "");
-      const line = state === "rejected" ? "来电被她挂断了" : state === "missed" ? "来电没人接" : String(m.text ?? "想给你打个电话");
+      const line = state === "accepted" ? "来电接通了"
+        : state === "rejected" ? "来电被她挂断了"
+          : state === "missed" ? "来电没人接"
+            : "想给你打个电话";
       const row = noticeBubble(line);
       row.classList.add("call-invite-row");
       row.dataset.messageId = m.id;
@@ -9327,7 +9334,7 @@
         if (!dial?.willAnswer) {
           // 没接：把原因说成人话，停两秒多再自己收起来，不让她盯着一个死界面。
           callNote("system", String(dial?.line ?? "").trim() || "响了很久，没人接。");
-          setCallState("没接");
+          setCallState(dial?.refuse ? "被挂断了" : "没接");
           if (el.callTimer) el.callTimer.textContent = "";
           setTimeout(() => { if (call === session) void closeCall(); }, 2800);
           return;
