@@ -4964,7 +4964,12 @@
       const shouldShow = el.stream.scrollHeight > el.stream.clientHeight && !isAtBottom();
       // 引用条或听歌面板占着那一块时一律不摆：
       // 以前用 :has() 写，那套在这台 webview 里不生效（2026-12-14 实测）。
-      el.jumpBottom.hidden = !shouldShow || quoteHidesJump || musicHidesJump;
+      const blocked = quoteHidesJump || musicHidesJump;
+      el.jumpBottom.hidden = !shouldShow || blocked;
+      // 双保险：hidden 靠 CSS 生效，万一被别的 display 规则压住就白设。
+      // 引用条一撑开就把内联 display 挂上，收起再拿掉。
+      if (blocked) el.jumpBottom.style.display = "none";
+      else el.jumpBottom.style.removeProperty("display");
     }
 
     /*
