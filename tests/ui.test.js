@@ -386,10 +386,10 @@ test("消息操作与投喂入口分开：操作悬停，投喂右键", () => {
   assert.match(panel, /classList\.toggle\("is-sticker", Boolean\(quoteStickerId\)\)/);
   assert.match(panelCss, /\.pending-quote-body\.is-sticker \{ justify-content: center; \}/);
   assert.match(panelCss, /\.pending-quote-body\.is-sticker > span \{ display: none; \}/);
-  // 引用条占位时收起「回到底部」：用 body 上的类，不用 :has()（那边不生效）。
-  assert.match(panel, /document\.body\.classList\.add\("has-quote"\)/);
-  assert.match(panel, /document\.body\.classList\.remove\("has-quote"\)/);
-  assert.match(panelCss, /body\.has-quote #jump-bottom \{ display: none !important; \}/);
+  // 引用条占位时收起「回到底部」：靠 JS 标记，不靠 :has()（那边不生效）。
+  assert.match(panel, /quoteHidesJump = true;[\s\S]{0,40}updateJumpBottom\(\)/);
+  assert.match(panel, /quoteHidesJump = false;[\s\S]{0,40}updateJumpBottom\(\)/);
+  assert.match(panel, /el\.jumpBottom\.hidden = !shouldShow \|\| quoteHidesJump \|\| musicHidesJump/);
   assert.doesNotMatch(panel, /el\.input\.value = existing \? `\$\{quote\}/, "引用不能把原文塞进输入框");
   assert.match(panel, /bindMessageFeed\(rendered\.row, m, current, piece\)/, "每个伙伴气泡都要绑定具体引用文本");
   assert.match(panel, /favorites-view/);
@@ -3150,7 +3150,11 @@ test("搜索不闪、提示不被面板盖（2026-12-03）", () => {
 test("回到底部按钮不许浮在听歌面板上（2026-12-03）", () => {
   // 实机截图：它挡住搜索结果里的一行「加入歌单」。
   // 根因是我为了让提示不被面板盖住，把输入框整层提到 z-index 7，它跟着上去了。
-  assert.match(panelCss, /body:has\(#music-stage:not\(\[hidden\]\)\) #jump-bottom \{ display: none !important; \}/);
+  // 2026-12-14：原来用 :has() 写，那套在这台 webview 里不生效，实际一直没拦住；
+  // 改成面板开合时设 musicHidesJump，updateJumpBottom 跟着不摆。
+  assert.match(panel, /musicHidesJump = true;/, "打开听歌面板要把它收起来");
+  assert.match(panel, /musicHidesJump = false;/, "收起面板后再交回滚动判断");
+  assert.match(panel, /el\.jumpBottom\.hidden = !shouldShow \|\| quoteHidesJump \|\| musicHidesJump/);
 });
 
 test("点搜索直接进列表大屏，换音源自动重搜（2026-12-03）", () => {

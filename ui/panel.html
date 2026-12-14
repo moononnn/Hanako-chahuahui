@@ -597,6 +597,10 @@
     let imageChoiceSeq = 0;
     let pendingSticker = null;
     let pendingQuote = null;
+    // 引用条 / 听歌面板占着输入区上方时，「回到底部」得让位（2026-12-14）。
+    // 声明摆在这儿：比那两处调用都靠前，不会撞到暂时性死区。
+    let quoteHidesJump = false;
+    let musicHidesJump = false;
     let openPartnerSeq = 0;
     let partnersLoadSeq = 0;
     /** 已经画过的消息 id，用来增量补新消息（戳一下之后要等ta回应） */
@@ -2336,6 +2340,8 @@
       }
       el.musicStage.hidden = false;
       el.musicButton.classList.add("is-open");
+      musicHidesJump = true;
+      updateJumpBottom();
       paintMusicBar();
       if (pane) setMusicPane(pane);
       void loadMusicLists();
@@ -2371,6 +2377,8 @@
       musicBarStowed = false;
       el.musicStage.hidden = true;
       el.musicButton.classList.remove("is-open");
+      musicHidesJump = false;
+      updateJumpBottom();
       paintMusicBar();
     }
 
@@ -4954,7 +4962,9 @@
       // 自己正滚着的时候不报按钮：中间那几帧本来就不在底部，一闪一下像卡了
       if (scrollAnim) { el.jumpBottom.hidden = true; return; }
       const shouldShow = el.stream.scrollHeight > el.stream.clientHeight && !isAtBottom();
-      el.jumpBottom.hidden = !shouldShow;
+      // 引用条或听歌面板占着那一块时一律不摆：
+      // 以前用 :has() 写，那套在这台 webview 里不生效（2026-12-14 实测）。
+      el.jumpBottom.hidden = !shouldShow || quoteHidesJump || musicHidesJump;
     }
 
     /*
@@ -5196,7 +5206,8 @@
       el.pendingQuoteText.textContent = "";
       if (el.pendingQuoteThumb) { el.pendingQuoteThumb.hidden = true; el.pendingQuoteThumb.removeAttribute("src"); }
       // 引用条收起，那颗「回到底部」该回来了（2026-12-14）。
-      document.body.classList.remove("has-quote");
+      quoteHidesJump = false;
+      updateJumpBottom();
     }
 
     /**
@@ -5809,8 +5820,8 @@
       }
       el.pendingQuote.hidden = false;
       // 引用条占了输入框上方那一块：「回到底部」先收起来，不然两颗按钮压在一起。
-      // 用 JS 挂类而不用 :has()——这套 webview 里 :has 不认（2026-12-14 实测）。
-      document.body.classList.add("has-quote");
+      quoteHidesJump = true;
+      updateJumpBottom();
       closeMessageFeed();
       el.input.focus();
     }
