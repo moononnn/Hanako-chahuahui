@@ -87,6 +87,9 @@ export const MOBILE_OPS = Object.freeze({
   "call.say": "write",
   "call.reply": "write",
   "call.end": "write",
+  // 一起听（2026-12-14 晚）：手机看状态、答/拒/退。手机没播放器，不放声。
+  "music.together": "read",
+  "music.togetherAction": "write",
 });
 
 // 只有这条会带图（base64），按附件上限收；别的都按普通 JSON 卡。

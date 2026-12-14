@@ -22,7 +22,7 @@ import { createMusicQueue } from "../lib/music-queue.js";
 import { createMusicPlayback } from "../lib/music-playback.js";
 import { createMusicSolo, captureSoloSnapshot } from "../lib/music-solo.js";
 import { performTogetherAction } from "../lib/listen-together-core.js";
-import { bootChahuahui } from "./helpers/app-harness.js";
+import { bootChahuahui, reopenThread } from "./helpers/app-harness.js";
 
 // 网易云曲目 id 必须是纯数字（normalizeTrack 的硬规矩），测试里也别图省事写 h1/t1。
 const HER = ["11", "12", "13", "14"].map((id, index) => ({ id, title: `她的${index + 1}`, artists: "某人", durationMs: 180000 }));
@@ -259,6 +259,36 @@ test("她发起的场（听她自己的歌单）：散场不动队列，也不�
   assert.equal(left.ok, true, JSON.stringify(left));
   assert.equal(left.queue, undefined, "不是 ta 发起的场，没有「还队列」这回事");
   assert.deepEqual(queueIds(musicQueue.get()), ["12", "13", "14"]);
+});
+
+test("她放歌时那句「我也能一起听吗」：答应了要回填结果，不能永远停在问号上", async () => {
+  const dir = tempDir();
+  const { playback } = seedHerQueue(dir, { index: 1, progress: 12.3 });
+  const musicQueue = createMusicQueue(dir);
+  const asked = await performTogetherAction(
+    { playback, musicQueue },
+    { agentId: "nova", action: "ask", reply: "这首我也喜欢" },
+  );
+  assert.equal(asked.ok, true, asked.error);
+  const inviteId = playback.get().together.inviteId;
+  let askId = "";
+  const app = await bootChahuahui({
+    dataDir: dir,
+    seed(store) {
+      const row = store.appendMessage("nova", { role: "assistant", text: "这首我也喜欢", proactive: true });
+      askId = String(row?.id ?? "");
+      assert.ok(askId, "得有一条问话的消息");
+      const pb = createMusicPlayback(dir);
+      pb.set({ together: { ...pb.get().together, askMessageId: askId } });
+    },
+  });
+  const joined = await app.request("POST", "/music/together", {
+    json: { action: "join", agentId: "nova", expectInviteId: inviteId, expectTrackId: "13" },
+  });
+  assert.equal(joined.status, 200, JSON.stringify(joined.body));
+  const row = reopenThread(dir, "nova").find((m) => m.id === askId);
+  assert.ok(row, "那句问话还在");
+  assert.match(String(row.text), /（一起听了）$/u, "答应了要回填");
 });
 
 test("她放歌时 ta 问一起听（asked）：她答应再退出，不许清掉她自己的队列", async () => {

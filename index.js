@@ -103,6 +103,7 @@ import { CALL_TOOL, createCallChatTool, decideManualCall } from "./lib/call-chat
 import { planIncomingCall, dialMissLine, callAnswerSpec } from "./lib/call-dial.js";
 // 她放歌时 ta 要不要问一句一起听（2026-12-14）：看心情、关系、这首喜不喜欢。
 import { likesHerTrack, shouldConsiderAsking, togetherAskSpec, parseTogetherAskReply } from "./lib/together-ask.js";
+import { createTogetherAskBook, TOGETHER_ASK_GAP_MS, TOGETHER_ASK_DAILY } from "./lib/together-ask-book.js";
 import { judgeByTitle, judgeTrack } from "./lib/music-judge.js";
 import { createMusicPlays } from "./lib/music-plays.js";
 import { createFocusCompanion, focusReminderSpec, focusChatText } from "./lib/focus-companion.js";
@@ -1594,6 +1595,25 @@ export function apply(ctx) {
   }
 
   /**
+   * 她放歌时那句「我也能一起听吗」（2026-12-14 晚）：有结果了就回填。
+   * 她答应 / 拒绝 / 过期之后，把聊天里那条问句改成结果（跟来电结果那条一个道理），
+   * 不然聊天记录里永远停在一句没人答的问话上。
+   */
+  function patchTogetherAskResult(agentId, together, state) {
+    const id = String(together?.askMessageId ?? "");
+    if (!id) return;
+    const suffix = state === "joined" ? "（一起听了）" : state === "declined" ? "（算了）" : "";
+    if (!suffix) return;
+    try {
+      const row = store.getThread(agentId).messages.find((m) => m?.id === id) ?? null;
+      if (!row) return;
+      const base = String(row.text ?? "").replace(/（一起听了）$/u, "").replace(/（算了）$/u, "");
+      if (base.endsWith(suffix)) return;
+      store.patchMessage(agentId, id, { text: base + suffix, togetherAsk: { state, at: new Date().toISOString() } });
+    } catch { /* 改不上不影响这一场 */ }
+  }
+
+  /**
    * 邀出去没人应就让它自己作废（2026-12-04）。
    *
    * 以前没有这一手：ta 邀了，她没点，那一场就永远挂在「等你回话」上，
@@ -1607,6 +1627,7 @@ export function apply(ctx) {
     const since = Date.parse(together.since ?? "") || 0;
     if (!since || Date.now() - since < INVITE_TTL_MS) return current;
     const next = musicPlayback.set({ together: { ...together, state: "declined", reply: "" } });
+    if (together.state === "asked") patchTogetherAskResult(together.agentId, together, "declined");
     diagnostics({ event: "music.together.expired", agentId: together.agentId, by: together.by });
     return next;
   }
@@ -1622,10 +1643,8 @@ export function apply(ctx) {
    * 外加三道门：她正在放歌时走「问一句能不能一起听」那条、已经有一场挂着不邀、主动出站的总门。
    * 每轮巡检先掂一把概率，命中了才去问 ta（不然一天问几百次，它很快就腻成不邀）。
    */
-  // 她放歌时 ta 问「我也能一起听吗」的账（2026-12-14）：内存就够，重启清零。
-  const togetherAsks = new Map();
-  const TOGETHER_ASK_GAP_MS = 2 * 60 * 60 * 1000;
-  const TOGETHER_ASK_DAILY = 2;
+  // 她放歌时 ta 问「我也能一起听吗」的账（2026-12-14 晚落盘）：跟邀歌那本一样，重启不清零。
+  const togetherAskBook = createTogetherAskBook(ctx.dataDir);
 
   /** 造一起听工具的那套依赖：tick 与聊天走同一份，不各写一遍。 */
   function togetherToolDeps(agentId) {
@@ -1659,9 +1678,10 @@ export function apply(ctx) {
     const gate = autonomousGateNow(agentId, "proactive", { ignoreSleep: false });
     if (!gate.ok) return { ok: false, reason: gate.reason };
     const today = dayKey(new Date());
-    const book = togetherAsks.get(agentId) ?? { at: 0, day: "", count: 0 };
-    if (book.day === today && book.count >= TOGETHER_ASK_DAILY) return { ok: false, reason: "daily-cap" };
-    if (Date.now() - book.at < TOGETHER_ASK_GAP_MS) return { ok: false, reason: "cooldown" };
+    const book = togetherAskBook.get(agentId);
+    const countToday = book.day === today ? book.count : 0;
+    if (countToday >= TOGETHER_ASK_DAILY) return { ok: false, reason: "daily-cap" };
+    if (book.at && Date.now() - book.at < TOGETHER_ASK_GAP_MS) return { ok: false, reason: "cooldown" };
     const queue = musicQueue.get();
     const track = queue?.current ?? null;
     const trackId = String(track?.id ?? "");
@@ -1694,7 +1714,7 @@ export function apply(ctx) {
     }
     if (!wanted.ask) {
       // 问了但 ta 说不想：也记一笔时间，两小时内不再去烦它（不然每五分钟被问一次）。
-      togetherAsks.set(agentId, { at: Date.now(), day: today, count: book.day === today ? book.count : 0 });
+      togetherAskBook.stamp(agentId, { at: Date.now(), day: today, count: countToday });
       diagnostics({ event: "music.together.ask.declined", agentId });
       return { ok: false, reason: "declined" };
     }
@@ -1712,19 +1732,28 @@ export function apply(ctx) {
       const track = musicQueue.get()?.current ?? null;
       const title = String(track?.title ?? "").trim();
       const said = String(wanted.note ?? "").trim();
+      let askMessageId = "";
       try {
-        store.appendMessage(agentId, {
+        const row = store.appendMessage(agentId, {
           role: "assistant",
           text: said || (title ? `你在听《${title}》？我也能一起听吗。` : "我也能一起听吗。"),
           proactive: true,
         });
+        askMessageId = String(row?.id ?? "");
       } catch { /* 消息没落上不影响这一场 */ }
+      // 记住这条问句是哪一条（2026-12-14 晚）：她答应/拒绝/过期之后要回填结果。
+      if (askMessageId) {
+        const live = musicPlayback.get()?.together;
+        if (live && live.state === "asked" && live.agentId === agentId) {
+          try { musicPlayback.set({ together: { ...live, askMessageId } }); } catch { /* 记不上就算了 */ }
+        }
+      }
       return { ok: true, trackId: String(track?.id ?? "") };
     }));
-    togetherAsks.set(agentId, {
+    togetherAskBook.stamp(agentId, {
       at: Date.now(),
       day: today,
-      count: result.ok ? (book.day === today ? book.count : 0) + 1 : (book.day === today ? book.count : 0),
+      count: countToday + (result.ok ? 1 : 0),
     });
     diagnostics({
       event: result.ok ? "music.together.ask.sent" : "music.together.ask.failed",
@@ -15076,9 +15105,11 @@ export function apply(ctx) {
           if (together.state === "asked") {
             if (action === "decline") {
               const next = musicPlayback.set({ together: { ...together, state: "declined", reply: String(body?.reply ?? "").slice(0, 200) } });
+              patchTogetherAskResult(agentId, together, "declined");
               return c.json({ ok: true, playback: next });
             }
             const next = musicPlayback.set({ together: { ...together, state: "joined" } });
+            patchTogetherAskResult(agentId, together, "joined");
             return c.json({ ok: true, playback: next, queue: musicQueue.get(), joined: true });
           }
           if (together.state !== "invited") {
@@ -19785,6 +19816,44 @@ export function apply(ctx) {
       if (!isValidPartnerId(agentId)) throw new Error("伙伴不对");
       return agentId;
     };
+
+    /**
+     * 手机上那点「一起听」的投影（2026-12-14 晚）：只给这一位、只给还在场的状态。
+     * 手机没有播放器，能看见状态、能答应 / 拒绝 / 退出；她本来在放歌那种（asked）
+     * 她点头才算成，队列与播放都不动。
+     */
+    const mobileTogetherView = (agentId) => {
+      let current = null;
+      try { current = musicPlayback.get(); } catch { return null; }
+      const together = current?.together ?? null;
+      if (!together || together.agentId !== agentId) return null;
+      if (!["invited", "asked", "joined"].includes(together.state)) return null;
+      const id = String(together.trackId ?? "");
+      let title = "";
+      try {
+        if (together.state === "invited" && together.by === "partner") {
+          for (const list of (musicLists.of(agentId) || [])) {
+            const hit = (list?.tracks ?? []).find((one) => String(one?.id) === id);
+            if (hit) { title = String(hit.title ?? ""); break; }
+          }
+        } else {
+          const queue = musicQueue.get();
+          const hit = (queue?.tracks ?? []).find((one) => String(one?.id) === id)
+            || (String(queue?.current?.id ?? "") === id ? queue.current : null);
+          title = String(hit?.title ?? "");
+        }
+      } catch { /* 取不到歌名就空着 */ }
+      return {
+        agentId: together.agentId,
+        state: together.state,
+        by: together.by === "partner" ? "partner" : "user",
+        inviteId: String(together.inviteId || together.since || ""),
+        trackId: id,
+        title: mobileSafeText(title),
+        reply: mobileSafeText(together.reply ?? ""),
+        fromAsk: together.fromAsk === true,
+      };
+    };
     /** 消息/收藏这类 id：只收字汇表里的那些字，不让奇怪的东西进 URL。 */
     const mobileId = (payload, field, label) => {
       const value = String(payload?.[field] ?? "").trim();
@@ -20168,6 +20237,8 @@ export function apply(ctx) {
             // 这位伙伴还没认识完：历史照给，写入口得回本体那页走完流程
             needsOnboarding: !isSettled(agentId),
             latestAssistantId: latestAssistant?.id ? String(latestAssistant.id) : null,
+            // 一起听（2026-12-14 晚）：手机上也要看得见、答得了
+            together: mobileTogetherView(agentId),
             messages: (Array.isArray(data.messages) ? data.messages : []).map(mobileMessage),
             // total/hasMore 是整本账的账：手机上要自己算还有没有更早的
             total: Number(data.total ?? 0),
@@ -20605,6 +20676,26 @@ export function apply(ctx) {
             body: JSON.stringify({ agentId, callId: String(payload?.callId ?? "") }),
           });
           return { saved: data?.saved === true };
+        }
+        // 一起听（2026-12-14 晚）：手机没播放器，但邀请要看得见、能答能退。
+        if (op === "mobile.music.together") {
+          const agentId = mobilePartner(payload);
+          return { together: mobileTogetherView(agentId) };
+        }
+        if (op === "mobile.music.togetherAction") {
+          const agentId = mobilePartner(payload);
+          const action = String(payload?.action ?? "");
+          if (!["accept", "join", "decline", "leave"].includes(action)) throw new Error("这个动作不对");
+          await viaRoutes("/music/together", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({
+              action, agentId,
+              expectInviteId: String(payload?.inviteId ?? ""),
+              expectTrackId: String(payload?.trackId ?? ""),
+            }),
+          });
+          return { ok: true, together: mobileTogetherView(agentId) };
         }
         // 图库在手机上只读：她在这儿只看分类、选图发图（发图走 turn.send 的 stickerId，
         // 图本身走 /sticker 媒体口）。来源、分组增删改、导入、移除都是桌面那页的事，

@@ -701,16 +701,16 @@ test("长活的超时按 op 单独给：重生成 180s、删除 120s，别的仍
   ]);
 });
 
-test("op 白名单就是 7 读 17 写（图库管理不在里面）", () => {
+test("op 白名单就是 8 读 18 写（图库管理不在里面）", () => {
   const reads = Object.entries(MOBILE_OPS).filter(([, kind]) => kind === "read").map(([op]) => op);
   const writes = Object.entries(MOBILE_OPS).filter(([, kind]) => kind === "write").map(([op]) => op);
   assert.deepEqual(reads.sort(), [
-    "call.invite", "favorites.list", "partners.list", "stickers.list", "thread.get", "todos.list", "turn.get",
+    "call.invite", "favorites.list", "music.together", "partners.list", "stickers.list", "thread.get", "todos.list", "turn.get",
   ]);
   assert.deepEqual(writes.sort(), [
     "action.send", "call.end", "call.inviteAnswer", "call.reply", "call.say", "favorite.remove",
     "message.delete", "message.edit", "message.favorite", "message.feed",
-    "message.regenerate", "message.retract", "thread.read", "todos.confirm", "todos.dismiss",
+    "message.regenerate", "message.retract", "music.togetherAction", "thread.read", "todos.confirm", "todos.dismiss",
     "turn.send", "voice.played",
   ]);
   // 图库管理/来源图都不在：手机上只能看和发，整理图库回桌面那页

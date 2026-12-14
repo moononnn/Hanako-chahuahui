@@ -1071,6 +1071,10 @@ export function startMobileClient(doc = document, { analyzeBackground = analyzeB
   const quoteBar = $("quoteBar");
   const quoteText = $("quoteText");
   const quoteDrop = $("quoteDrop");
+  const togetherBar = $("togetherBar");
+  const togetherText = $("togetherText");
+  const togetherMain = $("togetherMain");
+  const togetherSecond = $("togetherSecond");
   const fileInput = $("pickImage");
   const overlay = $("overlay");
   const overlayImg = $("overlayImg");
@@ -1093,6 +1097,8 @@ export function startMobileClient(doc = document, { analyzeBackground = analyzeB
     thread: createThreadState(),
     chatOpen: false,
     signature: "",
+    together: null,
+    togetherBusy: false,
     melody: { meSkin: null, taSkin: null, showAvatars: false },
     quote: null,
     draftImage: null,
@@ -3143,6 +3149,9 @@ export function startMobileClient(doc = document, { analyzeBackground = analyzeB
     const prevTop = msgs.scrollTop;
     const coresBefore = state.thread.messages.map(coreSignatureOf);
     state.thread = applyThreadPage(state.thread, { agentId, page: data, mode });
+    // 一起听状态（2026-12-14 晚）：thread.get 每一次都带，跟着这一页刷。
+    state.together = data?.together ?? null;
+    paintTogetherBar();
     takeMelody(data);
     if (state.agent?.id === agentId) paintPartnerBadge(data?.badge);
     if (data?.messageRefine !== undefined) state.messageRefine = data.messageRefine ?? null;
@@ -3252,6 +3261,8 @@ export function startMobileClient(doc = document, { analyzeBackground = analyzeB
     state.playedNow = new Set();
     state.epoch += 1;
     stopTurnWatch();
+    state.together = null;
+    paintTogetherBar();
     // 离开前把这一位的草稿存回会话内存（重进能接着写）
     if (leaving) saveDraft(leaving);
     resetComposer();
@@ -3286,6 +3297,8 @@ export function startMobileClient(doc = document, { analyzeBackground = analyzeB
     // 名单上就标了没认识：先按关处理，thread.get 回来再校一次
     state.needsOnboarding = row.needsOnboarding === true;
     state.epoch += 1;
+    state.together = null;
+    paintTogetherBar();
     stopTurnWatch();
     tools?.reset?.();
     resetComposer();
@@ -4156,6 +4169,89 @@ export function startMobileClient(doc = document, { analyzeBackground = analyzeB
     if (state.chatOpen && state.agent?.id === agentId) void pull();
   }
 
+  // ── 一起听（2026-12-14 晚）─────────────────────────────
+  // 手机没有播放器；这里只摆状态与「来听 / 一起听 / 不听了 / 算了」，点完让宿主去改那一场。
+  function paintTogetherBar() {
+    if (!togetherBar) return;
+    const t = state.chatOpen ? state.together : null;
+    if (!t) { togetherBar.hidden = true; return; }
+    const title = String(t.title ?? "").trim();
+    const named = title ? `《${title}》` : "";
+    let text = "";
+    let main = "";
+    let second = "";
+    if (t.state === "invited" && t.by === "partner") {
+      text = `ta 邀你一起听${named}`;
+      main = "来听";
+      second = "算了";
+    } else if (t.state === "asked") {
+      text = `ta 想跟你一起听${named}`;
+      main = "一起听";
+      second = "算了";
+    } else if (t.state === "joined") {
+      text = `一起听${named}`;
+      main = "不听了";
+    } else if (t.state === "invited" && t.by === "user") {
+      text = `等 ta 回话${named ? ` · ${named}` : ""}…`;
+      main = "撤回";
+    } else {
+      togetherBar.hidden = true;
+      return;
+    }
+    if (togetherText) togetherText.textContent = text;
+    if (togetherMain) { togetherMain.textContent = main; togetherMain.hidden = !main; }
+    if (togetherSecond) { togetherSecond.textContent = second; togetherSecond.hidden = !second; }
+    togetherBar.hidden = false;
+  }
+
+  async function togetherDo(kind) {
+    const t = state.together;
+    if (!t || state.togetherBusy) return;
+    let action = "";
+    if (kind === "main") {
+      if (t.state === "invited" && t.by === "partner") action = "accept";
+      else if (t.state === "asked") action = "join";
+      else if (t.state === "joined") action = "leave";
+      else if (t.state === "invited" && t.by === "user") action = "leave";
+    } else if (kind === "second" && (t.state === "invited" || t.state === "asked")) {
+      action = "decline";
+    }
+    if (!action) return;
+    state.togetherBusy = true;
+    try {
+      const data = await api("music.togetherAction", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ agentId: t.agentId, action, inviteId: t.inviteId, trackId: t.trackId }),
+      }, { timeoutMs: 15000 });
+      state.together = data?.together ?? null;
+      paintTogetherBar();
+      const title = String(state.together?.title ?? "").trim();
+      if (action === "accept" || action === "join") setStatus(title ? `一起听《${title}》` : "一起听");
+      else setStatus("这一场散了");
+      void pull();
+    } catch (error) {
+      setStatus(String(error?.message || "这一场已经过去了"));
+      void pull();
+    } finally {
+      state.togetherBusy = false;
+    }
+  }
+
+  async function refreshTogether() {
+    if (!state.chatOpen || !state.agent?.id) return;
+    const agentId = state.agent.id;
+    try {
+      const data = await api(`music.together?agentId=${encodeURIComponent(agentId)}`, {}, { timeoutMs: 8000 });
+      if (!state.chatOpen || state.agent?.id !== agentId) return;
+      state.together = data?.together ?? null;
+      paintTogetherBar();
+    } catch { /* 查不到就留着旧的，下一拍再来 */ }
+  }
+
+  togetherMain?.addEventListener("click", () => { void togetherDo("main"); });
+  togetherSecond?.addEventListener("click", () => { void togetherDo("second"); });
+
   function startCallWatch() {
     stopCallWatch();
     callTimer = setInterval(() => {
@@ -4166,6 +4262,8 @@ export function startMobileClient(doc = document, { analyzeBackground = analyzeB
       try { live = readTokenState(localStorage.getItem(TOKEN_KEY)).valid; } catch { live = false; }
       if (!live) return;
       void checkCallInvite();
+      // 一起听也趁这一拍对一眼（4 秒一次，只读这小一份状态）
+      void refreshTogether();
     }, 4000);
     // 测试里只为了验逻辑就把 startMobileClient 跑起来：定时器不 unref 的话
     // 进程会抱着它不退出（node --test 一直跑不完）。浏览器里 setInterval 返回数字，
