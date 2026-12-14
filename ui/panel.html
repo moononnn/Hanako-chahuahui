@@ -5195,6 +5195,8 @@
       el.pendingQuote.hidden = true;
       el.pendingQuoteText.textContent = "";
       if (el.pendingQuoteThumb) { el.pendingQuoteThumb.hidden = true; el.pendingQuoteThumb.removeAttribute("src"); }
+      // 引用条收起，那颗「回到底部」该回来了（2026-12-14）。
+      document.body.classList.remove("has-quote");
     }
 
     /**
@@ -5806,6 +5808,9 @@
         }
       }
       el.pendingQuote.hidden = false;
+      // 引用条占了输入框上方那一块：「回到底部」先收起来，不然两颗按钮压在一起。
+      // 用 JS 挂类而不用 :has()——这套 webview 里 :has 不认（2026-12-14 实测）。
+      document.body.classList.add("has-quote");
       closeMessageFeed();
       el.input.focus();
     }

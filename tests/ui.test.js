@@ -386,6 +386,10 @@ test("消息操作与投喂入口分开：操作悬停，投喂右键", () => {
   assert.match(panel, /classList\.toggle\("is-sticker", Boolean\(quoteStickerId\)\)/);
   assert.match(panelCss, /\.pending-quote-body\.is-sticker \{ justify-content: center; \}/);
   assert.match(panelCss, /\.pending-quote-body\.is-sticker > span \{ display: none; \}/);
+  // 引用条占位时收起「回到底部」：用 body 上的类，不用 :has()（那边不生效）。
+  assert.match(panel, /document\.body\.classList\.add\("has-quote"\)/);
+  assert.match(panel, /document\.body\.classList\.remove\("has-quote"\)/);
+  assert.match(panelCss, /body\.has-quote #jump-bottom \{ display: none !important; \}/);
   assert.doesNotMatch(panel, /el\.input\.value = existing \? `\$\{quote\}/, "引用不能把原文塞进输入框");
   assert.match(panel, /bindMessageFeed\(rendered\.row, m, current, piece\)/, "每个伙伴气泡都要绑定具体引用文本");
   assert.match(panel, /favorites-view/);
