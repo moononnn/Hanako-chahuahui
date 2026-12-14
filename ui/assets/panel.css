@@ -1647,17 +1647,19 @@ body.slot-embedded .chat.has-bg .composer::before {
 .pending-quote { display: flex; align-items: center; gap: 10px; margin-bottom: 7px; padding: 7px 9px; border-left: 3px solid var(--primary); border-radius: var(--r-sm); background: var(--accent-soft); color: var(--ink-soft); font-size: 12px; }
 .pending-quote > div { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .pending-quote strong { color: var(--primary-ink); font-size: 11px; }
-/* 引的是自制表情时摆那张图（2026-12-14）：内部标记（\u0001stk:…）不该露给她 */
+/* 引的是自制表情时摆那张图（2026-12-14）：内部标记（\u0001stk:…）不该露给她。
+   图跟文字横着排，尺寸按“引用一张图”来，不是一个辅助小图标。 */
+.pending-quote-body { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .pending-quote-thumb {
-  width: 36px;
-  height: 36px;
-  border-radius: 8px;
+  width: 80px;
+  height: 80px;
+  flex: none;
+  border-radius: var(--r-sm);
   object-fit: contain;
   background: rgba(255, 255, 255, .75);
-  align-self: flex-start;
 }
 .pending-quote-thumb[hidden] { display: none; }
-.pending-quote span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pending-quote-body > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pending-quote button { flex: none; margin-left: auto; border: 0; padding: 2px 5px; border-radius: 6px; background: transparent; color: var(--ink-faint); font: inherit; font-size: 16px; cursor: pointer; }
 .pending-quote button:hover { background: rgba(255,255,255,.6); color: var(--primary-ink); }
 .pending-quote[hidden] { display: none; }
