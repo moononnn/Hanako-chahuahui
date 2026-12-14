@@ -375,6 +375,11 @@ test("消息操作与投喂入口分开：操作悬停，投喂右键", () => {
   assert.match(panel, /pendingQuote: document\.getElementById\("pending-quote"\)/);
   assert.match(panel, /function quoteMessage\(message, selectedText = ""\)/);
   assert.match(panel, /pendingQuote = \{ messageId: message\.id, text \}/);
+  // 引的是自制表情（2026-12-14 她截图）：内部哨兵串不能当头字摆出来，得换成一句人话 + 那张图。
+  assert.match(panel, /if \(stickerIdOf\(raw\)\) return String\(selectedText \?\? ""\)\.trim\(\) \|\| "\[表情包\]"/, "复制/引用不露哨兵串");
+  assert.match(panel, /const quoteStickerId = stickerIdOf\(String\(message\?\.text \?\? ""\)\)/, "引用表情要认出那张图");
+  assert.match(panel, /loadStickerImage\(quoteStickerId, \{ agentId: current, thumb: true \}\)/, "引用条摆缩略图");
+  assert.match(panelCss, /\.pending-quote-thumb \{/, "缩略图有自己的样式");
   assert.doesNotMatch(panel, /el\.input\.value = existing \? `\$\{quote\}/, "引用不能把原文塞进输入框");
   assert.match(panel, /bindMessageFeed\(rendered\.row, m, current, piece\)/, "每个伙伴气泡都要绑定具体引用文本");
   assert.match(panel, /favorites-view/);

@@ -314,7 +314,7 @@
         </div>
         <div class="status-line" id="status" role="status" aria-live="polite"></div>
         <div class="pending-quote" id="pending-quote" hidden>
-          <div><strong>引用这条消息</strong><span id="pending-quote-text"></span></div>
+          <div><strong>引用这条消息</strong><img class="pending-quote-thumb" id="pending-quote-thumb" alt="" hidden><span id="pending-quote-text"></span></div>
           <button type="button" id="pending-quote-clear" aria-label="取消引用">×</button>
         </div>
         <!-- 来电邀请（2026-12-13）：只在响铃这几分钟里存在，接听进通话页，挂断就散。
@@ -457,6 +457,7 @@
       pendingStickerRemove: document.getElementById("pending-sticker-remove"),
       pendingQuote: document.getElementById("pending-quote"),
       pendingQuoteText: document.getElementById("pending-quote-text"),
+      pendingQuoteThumb: document.getElementById("pending-quote-thumb"),
       pendingQuoteClear: document.getElementById("pending-quote-clear"),
       imageLightbox: document.getElementById("image-lightbox"),
       imageLightboxClose: document.getElementById("image-lightbox-close"),
@@ -5192,6 +5193,7 @@
       pendingQuote = null;
       el.pendingQuote.hidden = true;
       el.pendingQuoteText.textContent = "";
+      if (el.pendingQuoteThumb) { el.pendingQuoteThumb.hidden = true; el.pendingQuoteThumb.removeAttribute("src"); }
     }
 
     /**
@@ -5709,7 +5711,11 @@
       }
     }
     function messageCopyText(message, selectedText = "") {
-      const text = String(selectedText || message?.text || "").trim();
+      const raw = String(message?.text ?? "");
+      // 自制表情在气泡里存的是哨兵串（\u0001stk:…），那是内部标记：
+      // 复制、引用都不该把它当头字摆到她面前（2026-12-14 她截了图）。
+      if (stickerIdOf(raw)) return String(selectedText ?? "").trim() || "[表情包]";
+      const text = String(selectedText || raw).trim();
       return text || (message?.voice ? "[语音]" : "");
     }
     /**
@@ -5776,6 +5782,19 @@
       if (!text || !current) return;
       pendingQuote = { messageId: message.id, text };
       el.pendingQuoteText.textContent = text.replace(/\s+/g, " ").slice(0, 180);
+      // 引的是自制表情：不把那串内部标记露给她，直接摆那张图（2026-12-14）。
+      const quoteStickerId = stickerIdOf(String(message?.text ?? ""));
+      if (el.pendingQuoteThumb) {
+        el.pendingQuoteThumb.hidden = true;
+        el.pendingQuoteThumb.removeAttribute("src");
+        if (quoteStickerId) {
+          void loadStickerImage(quoteStickerId, { agentId: current, thumb: true }).then((url) => {
+            if (!url || pendingQuote?.messageId !== message.id || el.pendingQuote.hidden) return;
+            el.pendingQuoteThumb.src = url;
+            el.pendingQuoteThumb.hidden = false;
+          });
+        }
+      }
       el.pendingQuote.hidden = false;
       closeMessageFeed();
       el.input.focus();
