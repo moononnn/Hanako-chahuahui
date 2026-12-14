@@ -260,6 +260,12 @@ import {
   GROW_MAX_LISTS,
   GROW_RETRY_MS,
   NEW_LIST_GAP_MS,
+  SPLIT_MIN_TRACKS,
+  SPLIT_MIN_MOVED,
+  SPLIT_MIN_KEEP,
+  musicSplitSpec,
+  parseMusicSplitReply,
+  matchSplitPicks,
 } from "./lib/music-taste.js";
 import { createMusicPlayback, DEFAULT_PLAYBACK, playbackLine } from "./lib/music-playback.js";
 import { createPartnerPlaying } from "./lib/partner-playing.js";
@@ -1427,19 +1433,15 @@ export function apply(ctx) {
   // 邀请挂 3 分钟，过了就是没接；她挂断和没接分开记。
   // 这里只负责「问 ta 想不想」和「把那一笔记下来」，接听与挂断在 /call/invite/answer。
 
-  /** 挂上去的那一条：屏幕上方那条悬浮条读它，聊天里也留一笔。 */
-  function appendCallInvite(agentId, { token, note = "" } = {}) {
-    const line = String(note ?? "").trim() || "想给你打个电话";
-    try {
-      return store.appendMessage(agentId, {
-        role: "assistant",
-        kind: "call-invite",
-        text: line.slice(0, 120),
-        proactive: true,
-        form: "word",
-        callInvite: { token: String(token ?? ""), state: "ringing", at: new Date().toISOString() },
-      });
-    } catch { return null; }
+  /**
+   * 来电挂着的时候不再往聊天里落字（2026-12-14 她指出）。
+   *
+   * 她说得对：聊天记录里只该有结果（接通 / 没接 / 被挂断），不该先把
+   * 「想给你打个电话」当一条消息写进去，响了没接再改成结果。那一刻的提醒
+   * 由浮条负责，ta 拨出去时想说的那句挂在账本上（begin 的 note）。
+   */
+  function appendCallInvite(agentId, { token } = {}) {
+    return Boolean(token);
   }
 
   /**
@@ -1504,7 +1506,7 @@ export function apply(ctx) {
     const token = `callinv_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
     // 没落进聊天就当没拨：她那边看不见，这一笔不该吃掉。
     if (!appendCallInvite(agentId, { token, note })) return { ok: false, reason: "append" };
-    callInviteBook.begin(agentId, token);
+    callInviteBook.begin(agentId, token, new Date(), note);
     diagnostics({ event: "call.tool.invite", agentId, token });
     return { ok: true, reason: "ok", token };
   }
@@ -1572,7 +1574,7 @@ export function apply(ctx) {
 
       const token = `callinv_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
       if (!appendCallInvite(agentId, { token, note: wanted.note })) continue;
-      callInviteBook.begin(agentId, token);
+      callInviteBook.begin(agentId, token, new Date(), wanted.note);
       diagnostics({ event: "call.invite.sent", agentId, token });
       // 一轮只打一通：共享池就一个池子，不该同一次巡检里两个人一起拨。
       return { ok: true, sent: [{ agentId, token }] };
@@ -10161,6 +10163,61 @@ export function apply(ctx) {
   }
 
   /**
+   * 分家：把一张歌单里「属于另一个时刻」的那一组，另立一张（2026-12-14）。
+   *
+   * 她说的：歌单要随时间慢慢多长出几张，不是硬塞一张进去。
+   * 新歌每次只来一两首，为这点开新张不划算，所以模型从来不开口——真正常发生的是分家。
+   * 挑人、定名、判据全交给 ta 自己；这里只负责：按歌名对回真歌、别把原歌单分空、记一笔。
+   */
+  async function splitPartnerList(agentId, { list, partnerName = "", personalityText = "" } = {}) {
+    if (!list || !Array.isArray(list.tracks) || list.tracks.length < SPLIT_MIN_TRACKS) {
+      return { ok: false, reason: "too-small" };
+    }
+    const spec = musicSplitSpec({ partnerName, personalityText, list });
+    let wanted = { split: false, newListName: "", why: "", picks: [] };
+    try {
+      wanted = parseMusicSplitReply(await askCheap(spec.systemPrompt, spec.userText, 500));
+    } catch (error) {
+      diagnostics({ event: "music.split.plan.failed", agentId, error: describeError(error) });
+      return { ok: false, reason: "plan" };
+    }
+    if (!wanted.split || !wanted.newListName) {
+      diagnostics({ event: "music.split.declined", agentId, picks: wanted.picks.length });
+      return { ok: false, reason: "declined" };
+    }
+
+    // 模型给的是文字，不是 id：按歌名对回去。对得上几首算几首，不够就不分。
+    const picked = matchSplitPicks(list.tracks, wanted.picks);
+    const keep = (list.tracks ?? []).length - picked.length;
+    if (picked.length < SPLIT_MIN_MOVED || keep < SPLIT_MIN_KEEP) {
+      diagnostics({ event: "music.split.thin", agentId, picked: picked.length, keep });
+      return { ok: false, reason: "thin" };
+    }
+
+    const moved = picked.map((id) => list.tracks.find((track) => track.id === id)).filter(Boolean);
+    const created = musicLists.createWithTracks({ agentId, name: wanted.newListName, tracks: moved });
+    if (!created) return { ok: false, reason: "create" };
+    // 先建后搬：建失败就不动原歌单，不弄丢她的歌。
+    for (const id of picked) musicLists.removeTrack(list.id, id);
+    const book = musicTasteBook.get(agentId) ?? {};
+    musicTasteBook.save(agentId, {
+      lastNewListAt: new Date().toISOString(),
+      lastSplitAt: new Date().toISOString(),
+      grown: Number(book.grown) || 0,
+    });
+    diagnostics({
+      event: "music.split.done",
+      agentId,
+      from: list.id,
+      to: created.id,
+      name: created.name,
+      moved: picked.length,
+      keep,
+    });
+    return { ok: true, list: created, moved: picked.length, keep, why: wanted.why };
+  }
+
+  /**
    * 往已有歌单里添几首，必要时另开一张。
    *
    * 只动 ta 自己的歌单；不碰她建的那些（那些 agentId 为空）。
@@ -10205,6 +10262,24 @@ export function apply(ctx) {
       if (!partner) return { ok: false, reason: "no-partner" };
 
       const knowing = store.getKnowing(agentId);
+
+      // 先看要不要分家（2026-12-14）：一张歌单越积越多，某天发现混了两类东西。
+      // 分家成功这一轮就到此为止；不分（或挑不出来）再按原路长歌。
+      if (canOpen) {
+        const splitSource = [...owned].sort((a, b) => b.tracks.length - a.tracks.length)[0] ?? null;
+        if (splitSource && splitSource.tracks.length >= SPLIT_MIN_TRACKS) {
+          const split = await splitPartnerList(agentId, {
+            list: splitSource,
+            partnerName: partner.name ?? agentId,
+            personalityText: nativeInterestSeed(knowing.personality),
+          });
+          if (split.ok) {
+            succeeded = true;
+            return split;
+          }
+        }
+      }
+
       const spec = musicGrowSpec({
         partnerName: partner.name ?? agentId,
         personalityText: nativeInterestSeed(knowing.personality),
@@ -15991,10 +16066,12 @@ export function apply(ctx) {
           agentId, callId, startedAt: new Date().toISOString(), at: Date.now(), voiceId,
           turns: [], pending: new Map(), listening: false,
         });
+        // 原话现在挂在账本上（聊天里不再落中间态）：settle 之前取出来。
+        const pendingRow = callInviteBook.pending();
+        const note = String(pendingRow?.token === token ? pendingRow.note : "").trim();
         callInviteBook.settle(token, "accepted");
+        // 旧账里可能还留着那条「想给你打个电话」（2026-12-14 之前落的）：顺手改成已接通。
         const row = store.getThread(agentId).messages.find((m) => m?.callInvite?.token === token) ?? null;
-        const note = String(row?.text ?? "").trim();
-        // 接通了：那条邀请不能一直挂着「还在响」，改成已接通。
         if (row) {
           try {
             store.patchMessage(agentId, row.id, { callInvite: { ...row.callInvite, state: "accepted", at: new Date().toISOString() } });

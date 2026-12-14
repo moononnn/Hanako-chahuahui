@@ -79,10 +79,10 @@ test("她说「给我打个电话」，真挂上一通，聊天里也落一笔",
   const pending = createCallInviteBook(app.dataDir).pending();
   assert.ok(pending, "账本里该有一通挂着的");
   assert.equal(pending.agentId, "nova");
+  // 响铃期间不再往聊天里落字（2026-12-14 她指出）：只有账本上挂着，原话也挂在账上。
   const invites = reopenThread(app.dataDir, "nova").filter((row) => row.kind === "call-invite");
-  assert.equal(invites.length, 1);
-  assert.equal(invites[0].callInvite.state, "ringing");
-  assert.equal(invites[0].text, "想听听你的声音");
+  assert.equal(invites.length, 0, "响铃时不往聊天里写，等有结果才落一条");
+  assert.equal(pending.note, "想听听你的声音", "拨出去时想说的那句不能丢，接通时还要用它");
 
   app.models.release(second, "打过去了，你接嘛。");
 });
