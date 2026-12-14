@@ -29,6 +29,7 @@ test("尺子：来电关着不拨，挂着一通不拨，刚被挂断半小时�
   const now = new Date("2026-12-14T20:00:00+08:00");
   assert.equal(decideManualCall({ enabled: false, now }).reason, "off");
   assert.equal(decideManualCall({ enabled: true, pending: true, now }).reason, "pending");
+  assert.equal(decideManualCall({ enabled: true, partnerEnabled: false, now }).reason, "partner-off");
   assert.equal(
     decideManualCall({ enabled: true, now, agent: { lastResult: "rejected", lastAt: new Date(now.getTime() - 10 * 60_000).toISOString() } }).reason,
     "just-rejected",
@@ -83,6 +84,10 @@ test("她说「给我打个电话」，真挂上一通，聊天里也落一笔",
   const invites = reopenThread(app.dataDir, "nova").filter((row) => row.kind === "call-invite");
   assert.equal(invites.length, 0, "响铃时不往聊天里写，等有结果才落一条");
   assert.equal(pending.note, "想听听你的声音", "拨出去时想说的那句不能丢，接通时还要用它");
+  const snap = createCallInviteBook(app.dataDir).snapshot("nova");
+  assert.equal(snap.pool.dayCount, 0, "她开口要的那通不吃后台共享池");
+  assert.equal(snap.pool.lastAt, "", "也不刷新后台的三小时间隔");
+  assert.equal(pending.source, "manual");
 
   app.models.release(second, "打过去了，你接嘛。");
 });

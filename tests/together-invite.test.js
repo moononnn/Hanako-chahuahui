@@ -38,6 +38,11 @@ test("什么时候不该问它想不想邀：挂着、她在放歌、刚邀过�
     decideTogetherInvite({ together: { state: "joined" }, now: NOW }).ok,
     false,
   );
+  // 她放歌时那一问还挂着（asked）：也不许再发新邀
+  assert.equal(
+    decideTogetherInvite({ together: { state: "asked" }, now: NOW }).ok,
+    false,
+  );
   // 她正在放歌：那条路归「放歌时搭一句」，不能两头同时开口
   const playing = decideTogetherInvite({ playing: true, now: NOW });
   assert.equal(playing.ok, false);

@@ -943,7 +943,8 @@ export function apply(ctx) {
    * 队列已经换成她的了，那就只改状态，谁也不许动。
    */
   function restoreSessionQueueIfNeeded(together) {
-    const live = together && together.state === "joined" && together.by === "partner";
+    // fromAsk（2026-12-14 晚）：她放歌时 ta 问「我也能一起听吗」那一场，队列本来就是她的，散场不许动。
+    const live = together && together.state === "joined" && together.by === "partner" && !together.fromAsk;
     return live && queueIsSessionQueue(musicQueue.get(), together)
       ? restoreSoloQueue({ musicQueue, musicPlayback, solo: musicSolo })
       : null;
@@ -1436,13 +1437,9 @@ export function apply(ctx) {
   /**
    * 来电挂着的时候不再往聊天里落字（2026-12-14 她指出）。
    *
-   * 她说得对：聊天记录里只该有结果（接通 / 没接 / 被挂断），不该先把
-   * 「想给你打个电话」当一条消息写进去，响了没接再改成结果。那一刻的提醒
-   * 由浮条负责，ta 拨出去时想说的那句挂在账本上（begin 的 note）。
+   * 聊天记录里只该有结果（接通 / 没接 / 被挂断）；响铃时 ta 拨出去想说
+   * 那一句挂在账本上（begin 的 note），浮条和接听后的开场白都用它。
    */
-  function appendCallInvite(agentId, { token } = {}) {
-    return Boolean(token);
-  }
 
   /**
    * 没接成的那一笔（2026-12-14 改）。
@@ -1496,6 +1493,8 @@ export function apply(ctx) {
    * 不吃后台那套日/周/间隔限流，但轻的三道留着（见 decideManualCall）。
    */
   function placeCallInvite({ agentId, note = "" } = {}) {
+    // 旧一通已经过期但还没人收尾的，先落账（不然会被下一次 begin 盖掉、那条「没人接」就没了）。
+    expireCallInvite();
     const decision = decideManualCall({
       enabled: store.getGlobalSettings().callInviteEnabled === true,
       partnerEnabled: store.getPartnerSettings(agentId).callInviteEnabled !== false,
@@ -1504,9 +1503,9 @@ export function apply(ctx) {
     });
     if (!decision.ok) return { ok: false, reason: decision.reason };
     const token = `callinv_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
-    // 没落进聊天就当没拨：她那边看不见，这一笔不该吃掉。
-    if (!appendCallInvite(agentId, { token, note })) return { ok: false, reason: "append" };
-    callInviteBook.begin(agentId, token, new Date(), note);
+    // 她开口要的那通不占后台共享池：不扣日/周额度，也不刷新 3 小时间隔（2026-12-14 晚修）。
+    const begun = callInviteBook.begin(agentId, token, new Date(), note, { countPool: false, source: "manual" });
+    if (!begun) return { ok: false, reason: "pending" };
     diagnostics({ event: "call.tool.invite", agentId, token });
     return { ok: true, reason: "ok", token };
   }
@@ -1573,8 +1572,9 @@ export function apply(ctx) {
       }
 
       const token = `callinv_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
-      if (!appendCallInvite(agentId, { token, note: wanted.note })) continue;
-      callInviteBook.begin(agentId, token, new Date(), wanted.note);
+      // begin 自己挡着「已有一通挂着」：模型那几秒里她开口要了一通的话，这里不覆盖它。
+      const begun = callInviteBook.begin(agentId, token, new Date(), wanted.note);
+      if (!begun) continue;
       diagnostics({ event: "call.invite.sent", agentId, token });
       // 一轮只打一通：共享池就一个池子，不该同一次巡检里两个人一起拨。
       return { ok: true, sent: [{ agentId, token }] };
@@ -1602,7 +1602,8 @@ export function apply(ctx) {
   function expireStaleTogether() {
     const current = musicPlayback.get();
     const together = current.together;
-    if (!together || together.state !== "invited") return current;
+    // asked（她放歌时问「我也能一起听吗」）同样会过期（2026-12-14 晚）：她一直不回不能永远挂着。
+    if (!together || (together.state !== "invited" && together.state !== "asked")) return current;
     const since = Date.parse(together.since ?? "") || 0;
     if (!since || Date.now() - since < INVITE_TTL_MS) return current;
     const next = musicPlayback.set({ together: { ...together, state: "declined", reply: "" } });
@@ -1692,6 +1693,8 @@ export function apply(ctx) {
       return { ok: false, reason: "plan" };
     }
     if (!wanted.ask) {
+      // 问了但 ta 说不想：也记一笔时间，两小时内不再去烦它（不然每五分钟被问一次）。
+      togetherAsks.set(agentId, { at: Date.now(), day: today, count: book.day === today ? book.count : 0 });
       diagnostics({ event: "music.together.ask.declined", agentId });
       return { ok: false, reason: "declined" };
     }
@@ -1705,21 +1708,24 @@ export function apply(ctx) {
         arguments: { action: "ask", reply: wanted.note },
       });
       if (asked.isError) return { ok: false, reason: "ask" };
-      // 条带上的按钮她不一定正看着，另留一句话在她聊天里。
+      // 条带上的按钮她不一定正看着，另留一句话在她聊天里。ta 自己写的那句优先，没写才用模板。
       const track = musicQueue.get()?.current ?? null;
       const title = String(track?.title ?? "").trim();
+      const said = String(wanted.note ?? "").trim();
       try {
         store.appendMessage(agentId, {
           role: "assistant",
-          text: title ? `你在听《${title}》？我也能一起听吗。` : "我也能一起听吗。",
+          text: said || (title ? `你在听《${title}》？我也能一起听吗。` : "我也能一起听吗。"),
           proactive: true,
         });
       } catch { /* 消息没落上不影响这一场 */ }
       return { ok: true, trackId: String(track?.id ?? "") };
     }));
-    if (result.ok) {
-      togetherAsks.set(agentId, { at: Date.now(), day: today, count: (book.day === today ? book.count : 0) + 1 });
-    }
+    togetherAsks.set(agentId, {
+      at: Date.now(),
+      day: today,
+      count: result.ok ? (book.day === today ? book.count : 0) + 1 : (book.day === today ? book.count : 0),
+    });
     diagnostics({
       event: result.ok ? "music.together.ask.sent" : "music.together.ask.failed",
       agentId,
@@ -1791,9 +1797,13 @@ export function apply(ctx) {
 
       // planner 只决定「邀不邀」：邀的是 ta 此刻在放的那首，不挑。
       const currentTrack = currentPartnerTrack(agentId);
+      const currentTrackId = String(currentTrack?.track?.id ?? "");
+      // 最近邀过的那首先不重复（账本里的 recentTracks 之前一直没人用）。
+      if (currentTrackId && togetherInviteBook.recentTracks(agentId).includes(currentTrackId)) continue;
       const spec = togetherInviteSpec({
         partnerName: partner.name ?? agentId,
-        currentTrack,
+        // 以前把 { track, listId, listName } 整个递进去，提示词读不到歌名，总写「你这会儿没在放歌」（2026-12-14 晚修）。
+        currentTrack: currentTrack?.track ?? null,
         lastTalkMinutes: Number.isFinite(gapMinutes) ? gapMinutes : null,
         lastUserLine: lastUser?.text ?? "",
       });
@@ -14656,9 +14666,11 @@ export function apply(ctx) {
          * 她换了半天，ta 那边还以为在听最开始那首。
          */
         const together = musicPlayback.get()?.together;
-        const follows = together && together.by === "user"
-          && (together.state === "invited" || together.state === "joined")
-          && String(together.trackId ?? "") !== nextId;
+        const follows = together && String(together.trackId ?? "") !== nextId && (
+          (together.by === "user" && (together.state === "invited" || together.state === "joined"))
+          // 她放歌时那一问（asked）：她换了歌，问的是不是也跟着变（2026-12-14 晚）。
+          || together.state === "asked"
+        );
         musicPlayback.set({
           listId: queue.source.listId,
           index: queue.index,
@@ -16032,6 +16044,7 @@ export function apply(ctx) {
           token: pending.token,
           at: pending.at,
           expiresAt: pending.expiresAt,
+          note: String(pending.note ?? ""),
         } });
       });
 
@@ -20546,6 +20559,7 @@ export function apply(ctx) {
               name: mobileSafeText(partner?.name ?? invite.agentId),
               token: invite.token,
               expiresAt: invite.expiresAt,
+              note: mobileSafeText(invite.note ?? ""),
             },
           };
         }

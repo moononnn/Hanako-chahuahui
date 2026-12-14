@@ -261,7 +261,50 @@ test("她发起的场（听她自己的歌单）：散场不动队列，也不�
   assert.deepEqual(queueIds(musicQueue.get()), ["12", "13", "14"]);
 });
 
-test("不是这一场的人：拒绝、退出都不许动她的队列", async () => {
+test("她放歌时 ta 问一起听（asked）：她答应再退出，不许清掉她自己的队列", async () => {
+  const dir = tempDir();
+  const { playback } = seedHerQueue(dir, { index: 1, progress: 12.3 });
+  const musicQueue = createMusicQueue(dir);
+
+  const asked = await performTogetherAction(
+    { playback, musicQueue },
+    { agentId: "nova", action: "ask", reply: "这首我也喜欢" },
+  );
+  assert.equal(asked.ok, true, asked.error);
+  assert.equal(playback.get().together.state, "asked");
+  assert.equal(playback.get().together.fromAsk, true, "asked 场要记着来源，散场时才好区别对待");
+
+  // 她点了「一起听」，这一场过了二十分钟她想退
+  playback.set({
+    together: {
+      ...playback.get().together,
+      state: "joined",
+      since: new Date(Date.now() - 20 * 60_000).toISOString(),
+    },
+  });
+  const left = await performTogetherAction(
+    { playback, musicQueue },
+    { agentId: "nova", action: "leave" },
+  );
+  assert.equal(left.ok, true, left.error);
+  assert.equal(left.queue, undefined, "队列本来就是她的，没有「还回去」这回事");
+  assert.deepEqual(queueIds(musicQueue.get()), ["12", "13", "14"], "她自己的队列不许被清掉");
+  assert.equal(playback.get().playing, true, "也不许把她停播");
+});
+
+test("她正在放歌：ta 的 invite 被拦（两头会打架），顺着她那一首就好", async () => {
+  const dir = tempDir();
+  const { playback } = seedHerQueue(dir, { playing: true });
+  const played = await performTogetherAction(
+    { playback, currentPlaying: () => ({ track: { id: "22", title: "ta的2" }, listId: "l9", listName: "ta" }) },
+    { agentId: "nova", action: "invite", reply: "听听这首" },
+  );
+  assert.equal(played.ok, false);
+  assert.match(String(played.error), /正放着/u);
+  assert.equal(playback.get().together ?? null, null);
+});
+
+ test("不是这一场的人：拒绝、退出都不许动她的队列", async () => {
   const dir = tempDir();
   const { playback } = seedHerQueue(dir, { index: 1, progress: 12.3 });
   const ta = seedPartnerList(dir);

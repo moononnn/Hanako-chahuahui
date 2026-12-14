@@ -9510,7 +9510,7 @@
       callInvite.agentId = String(invite.agentId ?? "");
       callInvite.expiresAt = Date.parse(invite.expiresAt) || 0;
       if (el.callInviteName) el.callInviteName.textContent = partnerName || "ta";
-      if (el.callInviteNote) el.callInviteNote.textContent = "想给你打个电话";
+      if (el.callInviteNote) el.callInviteNote.textContent = String(invite?.note ?? "").trim() || "想给你打个电话";
       if (el.callInvite) el.callInvite.hidden = false;
       if (!changed) return;
       playRingtone(callInvite.agentId);

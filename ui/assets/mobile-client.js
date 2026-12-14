@@ -3976,6 +3976,7 @@ export function startMobileClient(doc = document, { analyzeBackground = analyzeB
   const callEl = {
     invite: $("callInvite"),
     inviteWho: $("callInviteWho"),
+    inviteNote: $("callInviteNote"),
     inviteAccept: $("callInviteAccept"),
     inviteReject: $("callInviteReject"),
     page: $("callPage"),
@@ -3986,12 +3987,13 @@ export function startMobileClient(doc = document, { analyzeBackground = analyzeB
     hangup: $("callHangup"),
   };
   let callTimer = 0;
+  let callRingTimer = 0;
 
   function callRing() {
     if (call.ringing) return;
     try {
       const audio = new Audio("/assets/ringtone-bright.wav");
-      audio.loop = true;
+      // 响一次就停，不循环（跟桌面一致，2026-12-14 晚）：循环起来铃声能一直响下去。
       audio.volume = 0.8;
       void audio.play().catch(() => { /* 浏览器拦了自动播放，就只留那块条 */ });
       call.ringing = audio;
@@ -4004,6 +4006,7 @@ export function startMobileClient(doc = document, { analyzeBackground = analyzeB
   }
 
   function callHideInvite() {
+    if (callRingTimer) { clearTimeout(callRingTimer); callRingTimer = 0; }
     call.invite = null;
     if (callEl.invite) callEl.invite.hidden = true;
     callStopRing();
@@ -4012,8 +4015,13 @@ export function startMobileClient(doc = document, { analyzeBackground = analyzeB
   function callShowInvite(invite) {
     call.invite = invite;
     if (callEl.inviteWho) callEl.inviteWho.textContent = invite.name || "ta";
+    if (callEl.inviteNote) callEl.inviteNote.textContent = String(invite?.note ?? "").trim() || "想给你打个电话";
     if (callEl.invite) callEl.invite.hidden = false;
     callRing();
+    // 本地过期定时器（2026-12-14 晚）：跟桌面同款。轮询断了也能到时收掉，不会一直挂着响。
+    if (callRingTimer) clearTimeout(callRingTimer);
+    const left = Math.max(0, (Date.parse(invite.expiresAt) || 0) - Date.now());
+    callRingTimer = setTimeout(() => callHideInvite(), left + 500);
   }
 
   async function checkCallInvite() {
@@ -4383,10 +4391,13 @@ export function startMobileClient(doc = document, { analyzeBackground = analyzeB
       }
     } else {
       stopPlayback();
+      // 切到后台就不响来电铃了（2026-12-14 晚）；回到页面下一拍轮询会重新查
+      callStopRing();
       // 切到后台就不演了：把正在长的那一条当场补全，回来看到的是完整话
       clearReveal();
     }
   });
+  doc.addEventListener("pagehide", () => { callStopRing(); });
 
   boot();
   return {

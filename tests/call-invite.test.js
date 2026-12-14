@@ -130,6 +130,77 @@ test("过期邀请只取一次，取走之后就不挡新的", () => {
   assert.equal(book.snapshot("a").pool.lastResult, "missed");
 });
 
+test("她开口要的那通不吃共享池：不扣日/周额度，也不刷新三小时间隔", () => {
+  const book = createCallInviteBook(tmpDir());
+  const now = new Date(2026, 11, 14, 15, 0, 0);
+  const begun = book.begin("a", "m1", now, "想你了", { countPool: false, source: "manual" });
+  assert.ok(begun);
+  const snap = book.snapshot("a");
+  assert.equal(snap.pool.dayCount, 0);
+  assert.equal(snap.pool.weekCount, 0);
+  assert.equal(snap.pool.lastAt, "");
+  assert.equal(snap.pending?.source, "manual");
+  assert.equal(snap.pending?.note, "想你了");
+  book.settle("m1", "accepted", now);
+  const done = book.snapshot("a");
+  assert.equal(done.pool.dayCount, 0, "接通了也不占池子");
+  assert.equal(done.pool.lastAt, "", "不刷新间隔");
+  assert.equal(done.agent.rejectStreak, 0);
+});
+
+test("她挂断自己开口要的那通：不进连挂、不触发三天降温", () => {
+  const book = createCallInviteBook(tmpDir());
+  const now = new Date(2026, 11, 14, 15, 0, 0);
+  book.begin("a", "m1", now, "", { countPool: false, source: "manual" });
+  book.settle("m1", "rejected", now);
+  const snap = book.snapshot("a");
+  assert.equal(snap.agent.rejectStreak, 0);
+  assert.equal(snap.agent.cooldownUntil, "");
+  assert.equal(snap.agent.lastResult, "rejected", "半小时内再要也不硬拨（decideManualCall 靠它）");
+  // 池子也不动
+  assert.equal(snap.pool.lastResult, "");
+});
+
+test("接听之后旧冷却和连挂一笔勾销", () => {
+  const book = createCallInviteBook(tmpDir());
+  const now = new Date(2026, 11, 13, 15, 0, 0);
+  book.begin("a", "t1", now);
+  book.settle("t1", "rejected", now);
+  const cooled = book.snapshot("a").agent;
+  assert.equal(cooled.rejectStreak, 1);
+  assert.ok(cooled.cooldownUntil);
+  const later = new Date(now.getTime() + 6 * 60 * 60 * 1000);
+  book.begin("a", "m1", later, "", { countPool: false, source: "manual" });
+  book.settle("m1", "accepted", later);
+  const after = book.snapshot("a").agent;
+  assert.equal(after.rejectStreak, 0);
+  assert.equal(after.cooldownUntil, "");
+});
+
+test("连着两次挂断要在一周内才算；隔久了重新从三天算", () => {
+  const book = createCallInviteBook(tmpDir());
+  const now = new Date(2026, 11, 13, 15, 0, 0);
+  book.begin("a", "t1", now);
+  book.settle("t1", "rejected", now);
+  const late = new Date(now.getTime() + 8 * 24 * 60 * 60 * 1000);
+  book.begin("a", "t2", late);
+  book.settle("t2", "rejected", late);
+  const snap = book.snapshot("a").agent;
+  assert.equal(snap.rejectStreak, 1, "隔了八天不算连着");
+  assert.equal(Date.parse(snap.cooldownUntil) - late.getTime(), 3 * 24 * 60 * 60 * 1000);
+});
+
+test("已经有一通挂着时 begin 不覆盖（tick 与手动拨号撞车也护得住）", () => {
+  const book = createCallInviteBook(tmpDir());
+  const now = new Date(2026, 11, 14, 15, 0, 0);
+  book.begin("a", "t1", now);
+  assert.equal(book.begin("b", "t2", now), null);
+  assert.equal(book.pending(now).token, "t1");
+  // 过期之后可以接上新的
+  const later = new Date(now.getTime() + INVITE_TTL_MS + 1000);
+  assert.ok(book.begin("b", "t2", later));
+});
+
 test("同一周内两天算一周，跨周就分开", () => {
   assert.equal(weekOf(new Date(2026, 11, 7)), weekOf(new Date(2026, 11, 13)));
   assert.notEqual(weekOf(new Date(2026, 11, 13)), weekOf(new Date(2026, 11, 14)));
