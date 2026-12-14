@@ -5792,7 +5792,9 @@
         el.pendingQuoteThumb.hidden = true;
         el.pendingQuoteThumb.removeAttribute("src");
         if (quoteStickerId) {
-          void loadStickerImage(quoteStickerId, { agentId: current, thumb: true }).then((url) => {
+          // 用原图，不用缩略图（2026-12-14 她问的）：缩略图那条路后端一律输出静态 PNG，
+          // GIF 引用过来就不动了。引用条只有一张，多驮一点比不动强。
+          void loadStickerImage(quoteStickerId, { agentId: current }).then((url) => {
             if (!url || pendingQuote?.messageId !== message.id || el.pendingQuote.hidden) return;
             el.pendingQuoteThumb.src = url;
             el.pendingQuoteThumb.hidden = false;

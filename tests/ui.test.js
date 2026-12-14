@@ -380,7 +380,7 @@ test("消息操作与投喂入口分开：操作悬停，投喂右键", () => {
   assert.match(panel, /if \(stickerIdOf\(picked\)\) return "\[表情包\]"/, "分段气泡里的表情也不露哨兵串");
   assert.match(panel, /if \(stickerIdOf\(raw\)\) return picked \|\| "\[表情包\]"/, "整条正文就是表情时同理");
   assert.match(panel, /const quoteStickerId = stickerIdOf\(String\(selectedText \?\? ""\)\) \|\| stickerIdOf\(String\(message\?\.text \?\? ""\)\)/, "引用表情要认出那一片里的图");
-  assert.match(panel, /loadStickerImage\(quoteStickerId, \{ agentId: current, thumb: true \}\)/, "引用条摆缩略图");
+  assert.match(panel, /loadStickerImage\(quoteStickerId, \{ agentId: current \}\)/, "引用条读原图，GIF 才会动（缩略图是静态 PNG）");
   assert.match(panelCss, /\.pending-quote-thumb \{/, "缩略图有自己的样式");
   assert.doesNotMatch(panel, /el\.input\.value = existing \? `\$\{quote\}/, "引用不能把原文塞进输入框");
   assert.match(panel, /bindMessageFeed\(rendered\.row, m, current, piece\)/, "每个伙伴气泡都要绑定具体引用文本");
