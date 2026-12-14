@@ -376,8 +376,10 @@ test("消息操作与投喂入口分开：操作悬停，投喂右键", () => {
   assert.match(panel, /function quoteMessage\(message, selectedText = ""\)/);
   assert.match(panel, /pendingQuote = \{ messageId: message\.id, text \}/);
   // 引的是自制表情（2026-12-14 她截图）：内部哨兵串不能当头字摆出来，得换成一句人话 + 那张图。
-  assert.match(panel, /if \(stickerIdOf\(raw\)\) return String\(selectedText \?\? ""\)\.trim\(\) \|\| "\[表情包\]"/, "复制/引用不露哨兵串");
-  assert.match(panel, /const quoteStickerId = stickerIdOf\(String\(message\?\.text \?\? ""\)\)/, "引用表情要认出那张图");
+  // 关键是它可能在那条消息的分段气泡里，不在整条正文上——传进来的 selectedText 就是那一段。
+  assert.match(panel, /if \(stickerIdOf\(picked\)\) return "\[表情包\]"/, "分段气泡里的表情也不露哨兵串");
+  assert.match(panel, /if \(stickerIdOf\(raw\)\) return picked \|\| "\[表情包\]"/, "整条正文就是表情时同理");
+  assert.match(panel, /const quoteStickerId = stickerIdOf\(String\(selectedText \?\? ""\)\) \|\| stickerIdOf\(String\(message\?\.text \?\? ""\)\)/, "引用表情要认出那一片里的图");
   assert.match(panel, /loadStickerImage\(quoteStickerId, \{ agentId: current, thumb: true \}\)/, "引用条摆缩略图");
   assert.match(panelCss, /\.pending-quote-thumb \{/, "缩略图有自己的样式");
   assert.doesNotMatch(panel, /el\.input\.value = existing \? `\$\{quote\}/, "引用不能把原文塞进输入框");

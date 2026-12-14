@@ -5712,11 +5712,14 @@
     }
     function messageCopyText(message, selectedText = "") {
       const raw = String(message?.text ?? "");
-      // 自制表情在气泡里存的是哨兵串（\u0001stk:…），那是内部标记：
-      // 复制、引用都不该把它当头字摆到她面前（2026-12-14 她截了图）。
-      if (stickerIdOf(raw)) return String(selectedText ?? "").trim() || "[表情包]";
-      const text = String(selectedText || raw).trim();
-      return text || (message?.voice ? "[语音]" : "");
+      const picked = String(selectedText ?? "").trim();
+      // 自制表情存的是哨兵串（\u0001stk:…），那是内部标记：复制、引用都不该把它当头字。
+      // 注意它可能在那条消息的分段气泡里，不在整条正文上（2026-12-14 她截图）：
+      // 传进来的 selectedText 就是那一段，得优先看它。
+      if (stickerIdOf(picked)) return "[表情包]";
+      if (stickerIdOf(raw)) return picked || "[表情包]";
+      const text = picked || raw;
+      return text.trim() || (message?.voice ? "[语音]" : "");
     }
     /**
      * 写剪贴板：按可靠度一层层退。
@@ -5783,7 +5786,8 @@
       pendingQuote = { messageId: message.id, text };
       el.pendingQuoteText.textContent = text.replace(/\s+/g, " ").slice(0, 180);
       // 引的是自制表情：不把那串内部标记露给她，直接摆那张图（2026-12-14）。
-      const quoteStickerId = stickerIdOf(String(message?.text ?? ""));
+      // 表情可能在那条消息的分段气泡里（selectedText 就是那一段），所以两处都认。
+      const quoteStickerId = stickerIdOf(String(selectedText ?? "")) || stickerIdOf(String(message?.text ?? ""));
       if (el.pendingQuoteThumb) {
         el.pendingQuoteThumb.hidden = true;
         el.pendingQuoteThumb.removeAttribute("src");
