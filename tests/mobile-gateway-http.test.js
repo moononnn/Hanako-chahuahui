@@ -361,9 +361,9 @@ test("插画嵌套资源经网关保留动画字节，其他目录与穿越仍�
   let served = 0;
   for (const stem of stems) {
     const files = art.includes(stem)
-      ? [`${stem}.png`, `${stem}-base.png`, `${stem}-still.png`, `${stem}-motion.webp`]
-      : withShell.includes(stem) ? [`${stem}.png`, `${stem}-still.png`, `${stem}-motion.webp`]
-      : [`${stem}-still.png`, `${stem}-motion.webp`];
+      ? [`${stem}.webp`, `${stem}-base.webp`, `${stem}-still.webp`, `${stem}-motion.webp`]
+      : withShell.includes(stem) ? [`${stem}.webp`, `${stem}-still.webp`, `${stem}-motion.webp`]
+      : [`${stem}-still.webp`, `${stem}-motion.webp`];
     for (const file of files) {
       const name = `illustrated-bubbles/${file}`;
       const response = await fetch(`${base}/assets/${name}`, { headers: { connection: "close" } });

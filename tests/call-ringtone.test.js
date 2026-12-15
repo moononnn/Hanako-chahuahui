@@ -4,7 +4,7 @@
  * 为什么有这个测试：最初三段铃声写好了、却只有第一段会响、设置里也没有入口。
  * 补上入口后又按她的意见整批重做（嫌单薄、「干脆」难听），扩成六段和弦编配。
  * 这里盯四件事：
- *   ① 六段名字与随包的 wav 一一对得上（包里得真有六段才算能挑六段）；
+ *   ① 六段名字与随包的 mp3 一一对得上（包里得真有六段才算能挑六段）；
  *   ② 没挑过时按伙伴稳定散一段（同一 id 永远同一档，不同 id 不会全挤在一档）；
  *   ③ 老账本里的旧名字（bright / crisp）会被迁到新的一段，不是悄悄失效；
  *   ④ 设置页、聊天窗、手机端都认这个值，不再写死某一段。
@@ -29,17 +29,17 @@ import {
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const read = (rel) => readFileSync(path.join(root, rel), "utf8");
 
-test("六段铃声都有随包的 wav，名字和中文标签对得上", () => {
+test("六段铃声都有随包的 mp3，名字和中文标签对得上", () => {
   assert.deepEqual([...RINGTONE_IDS], ["clear", "soft", "bell", "box", "duo", "night"]);
   for (const id of RINGTONE_IDS) {
-    const file = path.join(root, "ui", "assets", `ringtone-${id}.wav`);
-    assert.ok(existsSync(file), `缺这一段铃声：ui/assets/ringtone-${id}.wav`);
+    const file = path.join(root, "ui", "assets", `ringtone-${id}.mp3`);
+    assert.ok(existsSync(file), `缺这一段铃声：ui/assets/ringtone-${id}.mp3`);
     assert.ok(RINGTONE_LABELS[id], `${id} 没有中文名，设置页会直接露出英文`);
   }
   assert.ok(RINGTONE_IDS.includes(RINGTONE_DEFAULT), "兜底那一段必须在名单里");
   // 目录里不许留旧的三段（她被「干脆」难听到过，那文件不该再随包发出去）
-  const wavs = readdirSync(path.join(root, "ui", "assets")).filter((name) => /^ringtone-.*\.wav$/u.test(name));
-  assert.deepEqual(wavs.sort(), RINGTONE_IDS.map((id) => `ringtone-${id}.wav`).sort(), "包里的铃声文件要跟名单一一对应，不多不少");
+  const ringtones = readdirSync(path.join(root, "ui", "assets")).filter((name) => /^ringtone-.*\.mp3$/u.test(name));
+  assert.deepEqual(ringtones.sort(), RINGTONE_IDS.map((id) => `ringtone-${id}.mp3`).sort(), "包里的铃声文件要跟名单一一对应，不多不少");
 });
 
 test("只收表里的名字或空串：手改配置文件塞进来的怪值不落账", () => {
@@ -86,5 +86,5 @@ test("设置页真有入口，「让 ta 自己选」这一档在，聊天窗与�
 
   const mobile = read("ui/assets/mobile-client.js");
   assert.match(mobile, /invite\?\.ringtone/, "手机端要跟桌面响同一段");
-  assert.doesNotMatch(mobile, /ringtone-bright\.wav|ringtone-crisp\.wav/, "手机端不许再写死旧的那几段");
+  assert.doesNotMatch(mobile, /ringtone-bright\.(?:wav|mp3)|ringtone-crisp\.(?:wav|mp3)/, "手机端不许再写死旧的那几段");
 });

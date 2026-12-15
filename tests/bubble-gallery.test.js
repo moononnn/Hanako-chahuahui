@@ -104,16 +104,12 @@ test("八款原画、底壳、静态角和动态角齐全，短句尺度也确�
     assert.ok(item.frames >= 20, `${item.id}: 动画帧太少`);
     assert.ok(item.changedByUnit["0.11"] >= 8, `${item.id}: 短句里看不见动态`);
     assert.ok(item.changedByUnit["0.15"] >= 8, `${item.id}: 正常尺寸里看不见动态`);
-    for (const suffix of [".png", "-base.png", "-still.png", "-motion.webp"]) {
+    for (const suffix of [".webp", "-base.webp", "-still.webp", "-motion.webp"]) {
       const bytes = fs.readFileSync(new URL(item.id + suffix, folder));
       assert.ok(bytes.length > 100);
-      if (suffix.endsWith(".png")) {
-        assert.equal(bytes.subarray(1, 4).toString(), "PNG");
-      } else {
-        assert.equal(bytes.subarray(0, 4).toString(), "RIFF");
-        assert.equal(bytes.subarray(8, 12).toString(), "WEBP");
-        assert.ok(bytes.includes(Buffer.from("ANIM")));
-      }
+      assert.equal(bytes.subarray(0, 4).toString(), "RIFF");
+      assert.equal(bytes.subarray(8, 12).toString(), "WEBP");
+      if (suffix === "-motion.webp") assert.ok(bytes.includes(Buffer.from("ANIM")));
     }
   }
 });

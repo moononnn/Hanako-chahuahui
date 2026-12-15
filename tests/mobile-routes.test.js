@@ -589,13 +589,13 @@ test("手机插画资源：只开放固定目录，字节与 MIME 原样返回",
   const { access } = await boot();
   const names = [];
   for (const stem of ["croc", "fox", "berry", "whale"]) {
-    names.push(`illustrated-bubbles/${stem}.png`, `illustrated-bubbles/${stem}-still.png`, `illustrated-bubbles/${stem}-motion.webp`);
+    names.push(`illustrated-bubbles/${stem}.webp`, `illustrated-bubbles/${stem}-still.webp`, `illustrated-bubbles/${stem}-motion.webp`);
   }
   for (const stem of ["whale-bubbles", "croc-details", "fox-details", "berry-details"]) {
-    names.push(`illustrated-bubbles/${stem}-still.png`, `illustrated-bubbles/${stem}-motion.webp`);
+    names.push(`illustrated-bubbles/${stem}-still.webp`, `illustrated-bubbles/${stem}-motion.webp`);
   }
   for (const stem of ["rabbit", "capybara", "jellyfish", "chick", "cloud", "letter", "pixel", "aquarium"]) {
-    for (const suffix of [".png", "-base.png", "-still.png", "-motion.webp"]) names.push(`illustrated-bubbles/art-${stem}${suffix}`);
+    for (const suffix of [".webp", "-base.webp", "-still.webp", "-motion.webp"]) names.push(`illustrated-bubbles/art-${stem}${suffix}`);
   }
   assert.equal(names.length, 52, "旧插画20件，新画廊32件");
   const css = await access.dispatch("mobile.asset", { name: "bubble-gallery.css" });

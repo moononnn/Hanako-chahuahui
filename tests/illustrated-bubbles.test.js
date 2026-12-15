@@ -59,12 +59,6 @@ const illustratedSection = skinsCss.slice(skinsCss.indexOf("插画气泡：四�
 /** 同一节去掉注释：样式契约只认代码，注释里提到什么不算。 */
 const illustratedCode = illustratedSection.replace(/\/\*[\s\S]*?\*\//g, "");
 
-function pngSize(buf, name) {
-  assert.equal(buf.subarray(0, 8).toString("hex"), "89504e470d0a1a0a", `${name} 不是 PNG（签名不对）`);
-  assert.equal(buf.subarray(12, 16).toString("ascii"), "IHDR", `${name} 缺 IHDR`);
-  return [buf.readUInt32BE(16), buf.readUInt32BE(20)];
-}
-
 /** WebP：RIFF/WEBP 头、动画块 ANIM、逐帧块 ANMF，还有画布尺寸。 */
 function webpInfo(buf, name) {
   assert.equal(buf.subarray(0, 4).toString("ascii"), "RIFF", `${name} 不是 RIFF`);
@@ -80,6 +74,13 @@ function webpInfo(buf, name) {
     if (fourcc === "ANMF") frames += 1;
     if (fourcc === "VP8X") {
       size = [buf.readUIntLE(offset + 12, 3) + 1, buf.readUIntLE(offset + 15, 3) + 1];
+    }
+    if (fourcc === "VP8 ") {
+      size = [buf.readUInt16LE(offset + 14) & 0x3fff, buf.readUInt16LE(offset + 16) & 0x3fff];
+    }
+    if (fourcc === "VP8L") {
+      const bits = buf.readUInt32LE(offset + 9);
+      size = [(bits & 0x3fff) + 1, ((bits >>> 14) & 0x3fff) + 1];
     }
     offset += 8 + chunkSize + (chunkSize % 2);
   }
@@ -135,17 +136,17 @@ test("伙伴能挑到这四款：写了心情的都在池子里", () => {
 
 // ── 素材 ──────────────────────────────────────────────────
 
-test("十二件素材都在：PNG 签名对、尺寸对", () => {
+test("十二件素材都在：WebP 签名对、尺寸对", () => {
   for (const row of ILL) {
-    const shell = fs.readFileSync(new URL(`${row.stem}.png`, assetsDir));
-    assert.deepEqual(pngSize(shell, `${row.stem}.png`), row.shell, `${row.stem}.png 的尺寸不对`);
+    const shell = fs.readFileSync(new URL(`${row.stem}.webp`, assetsDir));
+    assert.deepEqual(webpInfo(shell, `${row.stem}.webp`).size, row.shell, `${row.stem}.webp 的尺寸不对`);
 
     const [cw, ch] = cornerBox(row);
-    const still = fs.readFileSync(new URL(`${row.stem}-still.png`, assetsDir));
+    const still = fs.readFileSync(new URL(`${row.stem}-still.webp`, assetsDir));
     assert.deepEqual(
-      pngSize(still, `${row.stem}-still.png`),
+      webpInfo(still, `${row.stem}-still.webp`).size,
       [Math.round((cw + 48) / 2), Math.round((ch + 48) / 2)],
-      `${row.stem}-still.png 的尺寸跟角图对不上`,
+      `${row.stem}-still.webp 的尺寸跟角图对不上`,
     );
   }
 });
@@ -174,8 +175,8 @@ test("闭眼鲸鱼不再挤眼线，构建时逐帧保护真实眼部像素", ()
 });
 
 test("鲸鱼细节层有独立静态和动态资源，尺寸与 CSS 原生画布一致", () => {
-  const still = fs.readFileSync(new URL('whale-bubbles-still.png', assetsDir));
-  assert.deepEqual(pngSize(still, 'whale-bubbles-still.png'), [64, 104]);
+  const still = fs.readFileSync(new URL('whale-bubbles-still.webp', assetsDir));
+  assert.deepEqual(webpInfo(still, 'whale-bubbles-still.webp').size, [64, 104]);
   const motion = webpInfo(fs.readFileSync(new URL('whale-bubbles-motion.webp', assetsDir)), 'whale-bubbles-motion.webp');
   assert.deepEqual(motion.size, [64, 104]);
   assert.ok(motion.hasAnim && motion.frames > 2);
@@ -195,9 +196,9 @@ test("每套都有 me / ta 两份变量，指向自己的素材", () => {
       assert.match(block, new RegExp(`--skin-${side}-bg:`), `${row.id} ${side} 侧少了底色`);
       assert.match(block, new RegExp(`--skin-${side}-border-color:`), `${row.id} ${side} 侧少了描边色`);
       assert.match(block, new RegExp(`--skin-${side}-fg:`), `${row.id} ${side} 侧少了字色`);
-      assert.match(block, new RegExp(`--skin-${side}-ill-art:\\s*url\\("illustrated-bubbles/${row.stem}\\.png"\\);`));
+      assert.match(block, new RegExp(`--skin-${side}-ill-art:\\s*url\\("illustrated-bubbles/${row.stem}\\.webp"\\);`));
       assert.match(block, new RegExp(`--skin-${side}-ill-motion:\\s*url\\("illustrated-bubbles/${row.stem}-motion\\.webp"\\);`));
-      assert.match(block, new RegExp(`--skin-${side}-ill-still:\\s*url\\("illustrated-bubbles/${row.stem}-still\\.png"\\);`));
+      assert.match(block, new RegExp(`--skin-${side}-ill-still:\\s*url\\("illustrated-bubbles/${row.stem}-still\\.webp"\\);`));
       // 九切片四个整数得跟素材对得上
       const [top, right, bottom, left] = row.slice;
       assert.match(block, new RegExp(`--skin-${side}-ill-top:\\s*${top};`));
@@ -209,7 +210,7 @@ test("每套都有 me / ta 两份变量，指向自己的素材", () => {
       assert.match(block, new RegExp(`--skin-${side}-ill-corner-h:\\s*${ch};`));
     }
     // 资源路径是相对样式表的，写错了浏览器找不到
-    for (const file of [`${row.stem}.png`, `${row.stem}-motion.webp`, `${row.stem}-still.png`]) {
+    for (const file of [`${row.stem}.webp`, `${row.stem}-motion.webp`, `${row.stem}-still.webp`]) {
       assert.ok(fs.existsSync(new URL(`illustrated-bubbles/${file}`, new URL("../ui/assets/", import.meta.url))), `${file} 不在样式表旁边`);
     }
   }
@@ -409,7 +410,7 @@ test("三款的局部细节：各自一张图，变量不串侧也不挂共享�
     assert.ok(rule, `${row.id} 少了细节图那条规则`);
     // 动图与静态图各一份，指向自己的素材
     assert.match(rule, new RegExp(`--ill-detail-motion: url\\("illustrated-bubbles/${row.stem}-details-motion\\.webp"\\);`));
-    assert.match(rule, new RegExp(`--ill-detail-still: url\\("illustrated-bubbles/${row.stem}-details-still\\.png"\\);`));
+    assert.match(rule, new RegExp(`--ill-detail-still: url\\("illustrated-bubbles/${row.stem}-details-still\\.webp"\\);`));
     // 原图画布尺寸与贴的角
     assert.match(rule, new RegExp(`--ill-detail-w: ${row.canvas[0]};`));
     assert.match(rule, new RegExp(`--ill-detail-h: ${row.canvas[1]};`));
@@ -493,7 +494,7 @@ test("减少动态：三款的细节换静态版，鲸鱼那套不动", () => {
   assert.doesNotMatch(detailRule, /ill-whale/, "鲸鱼那套小泡规则不该被这条改掉");
   // 头角静态那条还在
   assert.match(reduced, /--ill-frame-image: var\(--ill-still\);/);
-  assert.match(reduced, /--ill-bubbles-image: url\("illustrated-bubbles\/whale-bubbles-still\.png"\);/);
+  assert.match(reduced, /--ill-bubbles-image: url\("illustrated-bubbles\/whale-bubbles-still\.webp"\);/);
   // 小熊跨侧的动效仍被挡着：公共两处，不许多
   assert.equal((illustratedSection.match(/animation: none !important;/g) ?? []).length, 2,
     "animation: none !important 必须留两处（::before 与 ::after）");
@@ -501,9 +502,9 @@ test("减少动态：三款的细节换静态版，鲸鱼那套不动", () => {
 
 test("三款的细节素材：六个文件都在，尺寸与动画都对", () => {
   for (const row of DETAILS) {
-    const still = fs.readFileSync(new URL(`${row.stem}-details-still.png`, assetsDir));
-    assert.deepEqual(pngSize(still, `${row.stem}-details-still.png`), row.encoded,
-      `${row.stem}-details-still.png 的尺寸不对`);
+    const still = fs.readFileSync(new URL(`${row.stem}-details-still.webp`, assetsDir));
+    assert.deepEqual(webpInfo(still, `${row.stem}-details-still.webp`).size, row.encoded,
+      `${row.stem}-details-still.webp 的尺寸不对`);
     assert.deepEqual(row.encoded, [Math.round(row.canvas[0] / 2), Math.round(row.canvas[1] / 2)],
       `${row.stem} 的编码尺寸该是原画布的一半`);
     const buf = fs.readFileSync(new URL(`${row.stem}-details-motion.webp`, assetsDir));
@@ -517,7 +518,7 @@ test("三款的细节素材：六个文件都在，尺寸与动画都对", () =>
 test("系统减少动态时，云鲸的小泡换静态版（透明，不冒泡）", () => {
   const reduced = illustratedSection.match(/@media \(prefers-reduced-motion: reduce\) \{[\s\S]*?\n\}/)?.[0] ?? "";
   assert.ok(reduced, "少了减少动态那一段");
-  assert.match(reduced, /--ill-bubbles-image: url\("illustrated-bubbles\/whale-bubbles-still\.png"\);/);
+  assert.match(reduced, /--ill-bubbles-image: url\("illustrated-bubbles\/whale-bubbles-still\.webp"\);/);
   // 只给云鲸
   const whaleRule = reduced.match(/[^{}]*\{[^{}]*--ill-bubbles-image[^{}]*\}/)?.[0] ?? "";
   assert.ok(whaleRule, "减少动态里少了云鲸小泡那条");

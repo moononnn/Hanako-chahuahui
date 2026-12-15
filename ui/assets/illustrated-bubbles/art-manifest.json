@@ -27,7 +27,7 @@
       "0.15": 305
     },
     "changedPixels": 305,
-    "sourceSha256": "f6a0a2f70cee28c0b8c1f12e914ebc6f21965d5605bd416079ed6a84c42c4aed"
+    "sourceSha256": "bc524378fb758ab8b667b669fb1899db0fa4e94b6fc4a1ee458bf2ef4936bfed"
   },
   {
     "name": "capybara",
@@ -57,7 +57,7 @@
       "0.15": 82
     },
     "changedPixels": 82,
-    "sourceSha256": "d6cccb2063dcfe865421a6c6502ad57595e1385402f9c2a888a5e9d988f3f42c"
+    "sourceSha256": "16996de1089150eeb8a5d8c551013d340dc3a43f67fd68543622532fb3d963eb"
   },
   {
     "name": "jellyfish",
@@ -87,7 +87,7 @@
       "0.15": 198
     },
     "changedPixels": 198,
-    "sourceSha256": "92c883c1916dc04888497bd0d21965909321da62999507bb594f813bef73b97f"
+    "sourceSha256": "46e3301c439af416821e9a66fbbbc0d21dcfb3c9119d90d7a53ad8065f8ed1d9"
   },
   {
     "name": "chick",
@@ -117,7 +117,7 @@
       "0.15": 150
     },
     "changedPixels": 150,
-    "sourceSha256": "0a2438aac119d052407c95a747499a9c834bc5f69e2730ab056fee03e9a13e39"
+    "sourceSha256": "8f7ed04b9fdc40f3210082eb248924cecb28ea7f874402859595a88cbb01f369"
   },
   {
     "name": "cloud",
@@ -147,7 +147,7 @@
       "0.15": 68
     },
     "changedPixels": 68,
-    "sourceSha256": "08b32fd048beea7504018fe658ccbd7affc5b2413fc537614d6c83f9c7389749"
+    "sourceSha256": "c3becc764026d4b68fc8166cd7155893111a7ef48bc1938ab6f4eec580541400"
   },
   {
     "name": "letter",
@@ -177,7 +177,7 @@
       "0.15": 72
     },
     "changedPixels": 72,
-    "sourceSha256": "079616c8353fb8a8fe0ae8ad3c1566a3b0395dfd926f7375697f503eae64f62b"
+    "sourceSha256": "c7c89902149ab909939c231e5ce8fa894e3e92717f8e081940bc790ea059f9ce"
   },
   {
     "name": "pixel",
@@ -207,7 +207,7 @@
       "0.15": 62
     },
     "changedPixels": 62,
-    "sourceSha256": "d9c00093169eaebe70ee104065c136c6165d1e5e61c0201514cb66db0049cfb0"
+    "sourceSha256": "dc8d4c27cc75122fe4d5b820d749e129cc4551ab35570410dfe48177cf8d848b"
   },
   {
     "name": "aquarium",
@@ -237,6 +237,6 @@
       "0.15": 53
     },
     "changedPixels": 53,
-    "sourceSha256": "1272958d231cee298535666260ec555c38af109f16552b10be96fa1d666673a4"
+    "sourceSha256": "6773fc14e020570dbca5cdfb549290b9b098d876a7bb58d0631f42abf14770a0"
   }
 ]

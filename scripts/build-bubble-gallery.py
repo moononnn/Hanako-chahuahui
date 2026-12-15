@@ -43,10 +43,13 @@ def visible(im):
  bg = Image.new('RGBA', im.size, '#fff9ef'); bg.alpha_composite(im.convert('RGBA'))
  return bg.convert('RGB')
 
+def save_still(im, path):
+ im.save(path, 'WEBP', quality=92, method=6)
+
 def build(name, spec, source):
- original = DEST / f'art-{name}.png'
+ original = DEST / f'art-{name}.webp'
  art = normalize(source) if source else Image.open(original).convert('RGBA')
- if source: art.save(original)
+ if source: save_still(art, original)
  w,h = art.size; top,right,bottom,left = spec['slices']; anchor = spec['anchor']
  assert top+bottom < h and left+right < w
  tw = left if anchor.endswith('l') else right
@@ -56,7 +59,7 @@ def build(name, spec, source):
  tile = Image.new('RGBA',(tw+PAD*2,th+PAD*2))
  tile.paste(art.crop((x0,y0,x0+tw,y0+th)),(PAD,PAD))
  base = art.copy(); base.paste((0,0,0,0),(x0,y0,x0+tw,y0+th))
- base.save(DEST/f'art-{name}-base.png')
+ save_still(base, DEST/f'art-{name}-base.webp')
  mask = Image.new('L',tile.size); draw=ImageDraw.Draw(mask)
  local = lambda box: tuple(c+PAD-(x0 if i%2==0 else y0) for i,c in enumerate(box))
  for box in spec['masks']: draw.rectangle(local(box),fill=255)
@@ -92,8 +95,8 @@ def build(name, spec, source):
  size=(math.ceil(tile.width/2),math.ceil(tile.height/2))
  frames=[frame(i/12).resize(size,Image.Resampling.LANCZOS) for i in range(33)]
  frames[-1]=frames[0].copy()
- still=DEST/f'art-{name}-still.png'; motion=DEST/f'art-{name}-motion.webp'
- frames[0].save(still)
+ still=DEST/f'art-{name}-still.webp'; motion=DEST/f'art-{name}-motion.webp'
+ save_still(frames[0], still)
  frames[0].save(motion,save_all=True,append_images=frames[1:],duration=[83]*32+[5344],loop=0,lossless=True,method=4)
  with Image.open(motion) as check:
   first=visible(check); assert ImageChops.difference(first,visible(frames[0])).getbbox() is None
@@ -121,7 +124,7 @@ def css():
    edges=dict(top='auto',right='auto',bottom='auto',left='auto'); edges['top' if s['anchor'][0]=='t' else 'bottom']='calc(-24px * var(--art-unit))';edges['left' if horizontal=='l' else 'right']='calc(-24px * var(--art-unit))'
    lines.append(f'[data-{side}-skin="art-{name}"] {{\n  --skin-{side}-bg: var(--bubble-{side}-bg, {"#e8f1e9" if side=="me" else "#fffaf2"}); --skin-{side}-border-color: transparent; --skin-{side}-shadow: none; --skin-{side}-fg: {s["ink"]};\n}}')
    selector=f'[data-{side}-skin="art-{name}"] .row.{side} .bubble, .skin-sample-bubble[data-{side}-skin="art-{name}"].{side}'
-   lines.append(selector+' { '+f'--art-base: url("illustrated-bubbles/art-{name}-base.png"); --art-motion: url("illustrated-bubbles/art-{name}-motion.webp"); --art-still: url("illustrated-bubbles/art-{name}-still.png"); --art-t: {t}; --art-r: {r}; --art-b: {b}; --art-l: {l}; --art-w: {tw}; --art-h: {th}; --art-slices: {t} {r} {b} {l}; --art-text-top: {s["top"]}px; --art-text-bottom: {s["bottom"]}px; --art-photo-left: {r if side=="me" else l}; --art-photo-right: {l if side=="me" else r}; --art-ink: {s["ink"]}; --art-flip: {"-1" if side=="me" else "1"}; '+ ' '.join(f'--art-corner-{k}: {v};' for k,v in edges.items())+' }')
+   lines.append(selector+' { '+f'--art-base: url("illustrated-bubbles/art-{name}-base.webp"); --art-motion: url("illustrated-bubbles/art-{name}-motion.webp"); --art-still: url("illustrated-bubbles/art-{name}-still.webp"); --art-t: {t}; --art-r: {r}; --art-b: {b}; --art-l: {l}; --art-w: {tw}; --art-h: {th}; --art-slices: {t} {r} {b} {l}; --art-text-top: {s["top"]}px; --art-text-bottom: {s["bottom"]}px; --art-photo-left: {r if side=="me" else l}; --art-photo-right: {l if side=="me" else r}; --art-ink: {s["ink"]}; --art-flip: {"-1" if side=="me" else "1"}; '+ ' '.join(f'--art-corner-{k}: {v};' for k,v in edges.items())+' }')
  scope=':is([data-me-skin^="art-"] .row.me .bubble, [data-ta-skin^="art-"] .row.ta .bubble, .skin-sample-bubble[data-me-skin^="art-"].me, .skin-sample-bubble[data-ta-skin^="art-"].ta)'
  guard=':not(.voice-transcript, .is-recalled, :has(.sticker, video, audio))'
  q=scope+guard

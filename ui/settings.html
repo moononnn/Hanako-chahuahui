@@ -5194,7 +5194,7 @@
       const playRingPreview = (tone) => {
         try {
           ringPreview?.pause();
-          const audio = new Audio(`assets/ringtone-${tone}.wav`);
+          const audio = new Audio(`assets/ringtone-${tone}.mp3`);
           audio.volume = 0.8;
           void audio.play().catch(() => { /* 自动播放被拦就只存不试听 */ });
           ringPreview = audio;

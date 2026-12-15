@@ -6,16 +6,19 @@
  *
  * 做法：正弦 + 少量泛音叠成音色，ADSR 包络避免爆音，最后过一遍
  * Schroeder 混响（4 个梳状 + 1 个全通）让声音不像贴着耳朵响。
- * 每段 4 秒左右，22050Hz 单声道 16bit，一条约 180KB。
+ * 每段 4 秒左右，22050Hz 单声道 16bit，合成后转 64kbps MP3 随包（约 35KB 一段）。
  *
  * 生成：node scripts/make-ringtones.mjs
- * 输出：ui/assets/ringtone-<id>.wav
+ * 输出：ui/assets/ringtone-<id>.mp3
+ * 依赖：PATH 上的 ffmpeg（或环境变量 FFMPEG_PATH）用来把合成的 WAV 转成 MP3。
  *
  * 改铃声时只改这个文件里 RINGTONES 表，再跑一遍；设置页和手机端都读
  * lib/call-ringtone.js 里的同一张三档表，不用另改。
  */
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
+import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 const SR = 22050;
@@ -257,21 +260,34 @@ const RINGTONES = [
 ];
 
 fs.mkdirSync(OUT_DIR, { recursive: true });
+const ffmpeg = process.env.FFMPEG_PATH || "ffmpeg";
+const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "chahuahui-ringtones-"));
 const rows = [];
 for (const row of RINGTONES) {
   const buf = emptyBuffer(row.seconds);
   row.build(buf);
   fadeEdges(buf);
   normalize(buf);
-  const file = path.join(OUT_DIR, `ringtone-${row.id}.wav`);
-  fs.writeFileSync(file, toWav16(buf));
+  const wav = path.join(tmpDir, `ringtone-${row.id}.wav`);
+  fs.writeFileSync(wav, toWav16(buf));
+  const file = path.join(OUT_DIR, `ringtone-${row.id}.mp3`);
+  const res = spawnSync(ffmpeg, ["-y", "-loglevel", "error", "-i", wav, "-codec:a", "libmp3lame", "-b:a", "64k", "-ac", "1", file], { stdio: "inherit" });
+  if (res.error || res.status !== 0) {
+    throw new Error(`转 MP3 失败（需要 PATH 上的 ffmpeg，或设 FFMPEG_PATH）：${res.error?.message ?? `退出码 ${res.status}`}`);
+  }
   rows.push({ id: row.id, file: path.basename(file), bytes: fs.statSync(file).size, seconds: buf.length / SR });
 }
+fs.rmSync(tmpDir, { recursive: true, force: true });
 
 // 旧版本留下的三段（2026-12-14 之前）：她嫌「干脆」难听、其余也太单薄，
 // 整批换掉。删掉它们，包和目录都不留旧文件。
 for (const legacy of ["ringtone-bright.wav", "ringtone-crisp.wav", "ringtone-soft-old.wav"]) {
   const file = path.join(OUT_DIR, legacy);
+  if (fs.existsSync(file)) fs.rmSync(file);
+}
+// 2026-12-15 起随包的是 mp3；本地如果还留着旧的 wav，一并清掉免得两套并存。
+for (const row of RINGTONES) {
+  const file = path.join(OUT_DIR, `ringtone-${row.id}.wav`);
   if (fs.existsSync(file)) fs.rmSync(file);
 }
 // soft 这个名字新的还在用（重制过），旧的那份已经被上面整段覆盖，不用单独删。

@@ -17,7 +17,7 @@
 
 | 位置 | 内容 |
 |---|---|
-| `ui/assets/icon.png`、`nav-icon.png`、`nav-icon.svg`、`nav-icon-adaptive.svg`、`assets/icon.png` | 应用图标与导航图标，自己画 |
+| `ui/assets/icon.webp`、`ui/assets/nav-icon-adaptive.svg`、`assets/icon.png` | 应用图标与导航图标，自己画 |
 | `ui/assets/illustrated-bubbles/` | 插画气泡的切图与动效帧。来自我自己批准的原图，由 `scripts/build-illustrated-bubbles.py` 纯像素处理后剪出来，没有生成模型参与 |
 | `ui/assets/*.css`、`ui/*.html`、`ui/assets/*.js`（上表之外） | 界面与交互代码 |
 | `runtime/mobile-gateway.mjs`、`scripts/*.py` | 手机接入网关、插画切图脚本 |

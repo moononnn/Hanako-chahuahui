@@ -72,7 +72,7 @@
         "title": "茶话会",
         "description": "好友列表与聊天窗口。",
         "face": {
-          "image": "assets/icon.png"
+          "image": "assets/icon.webp"
         },
         "pageIcon": "assets/nav-icon-adaptive.svg",
         "route": "/panel.html",
@@ -93,7 +93,7 @@
         "title": "茶话会·小窗",
         "description": "跟主对话框并排用的茶话会小卡，同一份聊天账。",
         "face": {
-          "image": "assets/icon.png"
+          "image": "assets/icon.webp"
         },
         "route": "/panel.html",
         "cardForm": "edge-to-edge"

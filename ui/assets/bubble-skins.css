@@ -707,9 +707,9 @@
   --skin-me-border-color: #b6d89c;
   --skin-me-fg: #33502a;
   --skin-me-shadow: none;
-  --skin-me-ill-art: url("illustrated-bubbles/croc.png");
+  --skin-me-ill-art: url("illustrated-bubbles/croc.webp");
   --skin-me-ill-motion: url("illustrated-bubbles/croc-motion.webp");
-  --skin-me-ill-still: url("illustrated-bubbles/croc-still.png");
+  --skin-me-ill-still: url("illustrated-bubbles/croc-still.webp");
   --skin-me-ill-top: 248;
   --skin-me-ill-right: 340;
   --skin-me-ill-bottom: 158;
@@ -722,9 +722,9 @@
   --skin-ta-border-color: #c8e3b1;
   --skin-ta-fg: #37552d;
   --skin-ta-shadow: none;
-  --skin-ta-ill-art: url("illustrated-bubbles/croc.png");
+  --skin-ta-ill-art: url("illustrated-bubbles/croc.webp");
   --skin-ta-ill-motion: url("illustrated-bubbles/croc-motion.webp");
-  --skin-ta-ill-still: url("illustrated-bubbles/croc-still.png");
+  --skin-ta-ill-still: url("illustrated-bubbles/croc-still.webp");
   --skin-ta-ill-top: 248;
   --skin-ta-ill-right: 340;
   --skin-ta-ill-bottom: 158;
@@ -738,9 +738,9 @@
   --skin-me-border-color: #e8b795;
   --skin-me-fg: #5a3a26;
   --skin-me-shadow: none;
-  --skin-me-ill-art: url("illustrated-bubbles/fox.png");
+  --skin-me-ill-art: url("illustrated-bubbles/fox.webp");
   --skin-me-ill-motion: url("illustrated-bubbles/fox-motion.webp");
-  --skin-me-ill-still: url("illustrated-bubbles/fox-still.png");
+  --skin-me-ill-still: url("illustrated-bubbles/fox-still.webp");
   --skin-me-ill-top: 262;
   --skin-me-ill-right: 346;
   --skin-me-ill-bottom: 167;
@@ -753,9 +753,9 @@
   --skin-ta-border-color: #efc7a8;
   --skin-ta-fg: #5f3e29;
   --skin-ta-shadow: none;
-  --skin-ta-ill-art: url("illustrated-bubbles/fox.png");
+  --skin-ta-ill-art: url("illustrated-bubbles/fox.webp");
   --skin-ta-ill-motion: url("illustrated-bubbles/fox-motion.webp");
-  --skin-ta-ill-still: url("illustrated-bubbles/fox-still.png");
+  --skin-ta-ill-still: url("illustrated-bubbles/fox-still.webp");
   --skin-ta-ill-top: 262;
   --skin-ta-ill-right: 346;
   --skin-ta-ill-bottom: 167;
@@ -769,9 +769,9 @@
   --skin-me-border-color: #eda3b0;
   --skin-me-fg: #5b2b33;
   --skin-me-shadow: none;
-  --skin-me-ill-art: url("illustrated-bubbles/berry.png");
+  --skin-me-ill-art: url("illustrated-bubbles/berry.webp");
   --skin-me-ill-motion: url("illustrated-bubbles/berry-motion.webp");
-  --skin-me-ill-still: url("illustrated-bubbles/berry-still.png");
+  --skin-me-ill-still: url("illustrated-bubbles/berry-still.webp");
   --skin-me-ill-top: 191;
   --skin-me-ill-right: 261;
   --skin-me-ill-bottom: 152;
@@ -784,9 +784,9 @@
   --skin-ta-border-color: #f3b7c0;
   --skin-ta-fg: #633038;
   --skin-ta-shadow: none;
-  --skin-ta-ill-art: url("illustrated-bubbles/berry.png");
+  --skin-ta-ill-art: url("illustrated-bubbles/berry.webp");
   --skin-ta-ill-motion: url("illustrated-bubbles/berry-motion.webp");
-  --skin-ta-ill-still: url("illustrated-bubbles/berry-still.png");
+  --skin-ta-ill-still: url("illustrated-bubbles/berry-still.webp");
   --skin-ta-ill-top: 191;
   --skin-ta-ill-right: 261;
   --skin-ta-ill-bottom: 152;
@@ -801,9 +801,9 @@
   --skin-me-border-color: #a2cbe4;
   --skin-me-fg: #274b5e;
   --skin-me-shadow: none;
-  --skin-me-ill-art: url("illustrated-bubbles/whale.png");
+  --skin-me-ill-art: url("illustrated-bubbles/whale.webp");
   --skin-me-ill-motion: url("illustrated-bubbles/whale-motion.webp");
-  --skin-me-ill-still: url("illustrated-bubbles/whale-still.png");
+  --skin-me-ill-still: url("illustrated-bubbles/whale-still.webp");
   --skin-me-ill-top: 217;
   --skin-me-ill-right: 205;
   --skin-me-ill-bottom: 154;
@@ -816,9 +816,9 @@
   --skin-ta-border-color: #b6d8ea;
   --skin-ta-fg: #2b5064;
   --skin-ta-shadow: none;
-  --skin-ta-ill-art: url("illustrated-bubbles/whale.png");
+  --skin-ta-ill-art: url("illustrated-bubbles/whale.webp");
   --skin-ta-ill-motion: url("illustrated-bubbles/whale-motion.webp");
-  --skin-ta-ill-still: url("illustrated-bubbles/whale-still.png");
+  --skin-ta-ill-still: url("illustrated-bubbles/whale-still.webp");
   --skin-ta-ill-top: 217;
   --skin-ta-ill-right: 205;
   --skin-ta-ill-bottom: 154;
@@ -1130,7 +1130,7 @@
   .skin-sample-bubble:is([data-ta-skin="ill-croc"]).ta
 ) {
   --ill-detail-motion: url("illustrated-bubbles/croc-details-motion.webp");
-  --ill-detail-still: url("illustrated-bubbles/croc-details-still.png");
+  --ill-detail-still: url("illustrated-bubbles/croc-details-still.webp");
   --ill-detail-w: 237;
   --ill-detail-h: 206;
   --ill-detail-anchor: left bottom;
@@ -1142,7 +1142,7 @@
   .skin-sample-bubble:is([data-ta-skin="ill-fox"]).ta
 ) {
   --ill-detail-motion: url("illustrated-bubbles/fox-details-motion.webp");
-  --ill-detail-still: url("illustrated-bubbles/fox-details-still.png");
+  --ill-detail-still: url("illustrated-bubbles/fox-details-still.webp");
   --ill-detail-w: 394;
   --ill-detail-h: 215;
   --ill-detail-anchor: right bottom;
@@ -1154,7 +1154,7 @@
   .skin-sample-bubble:is([data-ta-skin="ill-berry"]).ta
 ) {
   --ill-detail-motion: url("illustrated-bubbles/berry-details-motion.webp");
-  --ill-detail-still: url("illustrated-bubbles/berry-details-still.png");
+  --ill-detail-still: url("illustrated-bubbles/berry-details-still.webp");
   --ill-detail-w: 209;
   --ill-detail-h: 200;
   --ill-detail-anchor: left bottom;
@@ -1311,7 +1311,7 @@
     .skin-sample-bubble:is([data-me-skin="ill-whale"]).me,
     .skin-sample-bubble:is([data-ta-skin="ill-whale"]).ta
   ):not(.voice-transcript, .is-recalled, :has(.sticker, video, audio))::after {
-    --ill-bubbles-image: url("illustrated-bubbles/whale-bubbles-still.png");
+    --ill-bubbles-image: url("illustrated-bubbles/whale-bubbles-still.webp");
   }
   /* 三款的下角细节也换静态版（和头角一起生效；鲸鱼那套小泡规则不动） */
   :is(

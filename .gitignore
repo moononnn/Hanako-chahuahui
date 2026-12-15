@@ -53,3 +53,7 @@ assets/ffmpeg/
 
 # 云构建模块的安装登记清单（本机生成，不进仓库）
 .installed-by.json
+
+# Python 构建脚本的字节码缓存（本机跑脚本留下，不进仓库）
+__pycache__/
+*.pyc

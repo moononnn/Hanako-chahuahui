@@ -8,7 +8,6 @@ import argparse
 import hashlib
 import json
 import math
-import shutil
 from pathlib import Path
 from PIL import Image, ImageChops, ImageDraw, ImageEnhance
 
@@ -144,7 +143,7 @@ def build_lower_detail(name, art, target, period, slices):
     encoded = (math.ceil(sw / 2), math.ceil(sh / 2))
     frames = [frame(i / FPS).resize(encoded, Image.Resampling.LANCZOS)
               for i in range(math.ceil(period * FPS))]
-    frames[0].save(target / (name + '-details-still.png'))
+    frames[0].save(target / (name + '-details-still.webp'), 'WEBP', quality=92, method=6)
     dest = target / (name + '-details-motion.webp')
     frames[0].save(dest, save_all=True, append_images=frames[1:], duration=round(1000 / FPS),
                    loop=0, lossless=True, method=4, background=(0, 0, 0, 0))
@@ -216,7 +215,7 @@ def build_whale_bubbles(art, target, period):
             sprite.putalpha(sprite.getchannel('A').point(lambda a: round(a * alpha)))
             canvas.alpha_composite(sprite, (x + round(6 * smooth(phase)), round(155 - 64 * smooth(phase))))
         frames.append(canvas.resize((64, 104), Image.Resampling.LANCZOS))
-    frames[0].save(target / 'whale-bubbles-still.png')
+    frames[0].save(target / 'whale-bubbles-still.webp', 'WEBP', quality=92, method=6)
     frames[0].save(target / 'whale-bubbles-motion.webp', save_all=True,
                    append_images=frames[1:], duration=round(1000 / FPS), loop=0,
                    lossless=True, method=4, background=(0, 0, 0, 0))
@@ -234,13 +233,16 @@ def visible(im):
 
 
 def build(name, spec, source, target):
-    original = source / (name + '.png')
-    dest = target / (name + '.png')
-    if original.resolve() != dest.resolve():
-        if dest.exists() and dest.read_bytes() != original.read_bytes():
-            raise ValueError('Refusing to overwrite different original artwork: ' + name)
-        if not dest.exists():
-            shutil.copy2(original, dest)
+    dest = target / (name + '.webp')
+    source_png = source / (name + '.png')
+    if source.resolve() != target.resolve():
+        incoming = Image.open(source_png).convert('RGBA')
+        if dest.exists():
+            existing = Image.open(dest).convert('RGBA')
+            if existing.size != incoming.size or existing.tobytes() != incoming.tobytes():
+                raise ValueError('Refusing to overwrite different original artwork: ' + name)
+        else:
+            incoming.save(dest, 'WEBP', quality=92, method=6)
     art = Image.open(dest).convert('RGBA')
     percents, left, cx, cy, active, period = spec
     width, height = art.size
@@ -309,7 +311,7 @@ def build(name, spec, source, target):
     encoded_size = (math.ceil(sw / 2), math.ceil(sh / 2))
     frames = [im.resize(encoded_size, Image.Resampling.LANCZOS) for im in frames]
     exported_still = frames[0]
-    exported_still.save(target / (name + '-still.png'))
+    exported_still.save(target / (name + '-still.webp'), 'WEBP', quality=92, method=6)
     durations = [round(1000 / FPS)] * count + [round((period - count / FPS) * 1000)]
     animated = target / (name + '-motion.webp')
     frames[0].save(animated, save_all=True, append_images=frames[1:], duration=durations,

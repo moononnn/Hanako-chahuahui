@@ -24,7 +24,7 @@ const row = (i) => `<div class="row me"><div class="msg-col"><div class="msg-lin
 const html = `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/panel.css"><link rel="stylesheet" href="/skins.css" id="skins"><style>body{display:block;padding:24px;background:#faf6ef;color:#334b36}.chat{display:block;width:min(500px,100%);height:auto;overflow:visible}.stream{height:auto;overflow:visible}.row{margin:8px 0}.sample{position:absolute;left:580px;top:80px}.native{position:absolute;left:580px;top:260px;width:194px}.clock{position:absolute;left:580px;top:450px;width:40px;height:40px;background:green;animation:tick 1s linear infinite}@keyframes tick{50%{background:orange;transform:translateX(30px)}}@media(max-width:600px){.sample{left:24px;top:620px}}</style><div class="chat" data-me-skin="ill-croc"><div class="stream">${[1,2,3,4].map(row).join('')}</div></div><div class="sample skin-sample"><span class="skin-sample-bubble me" data-me-skin="ill-croc" id="sample">来啦</span></div><img class="native" src="/illustrated-bubbles/croc-motion.webp" id="native"><div class="clock"></div>`;
 const detailSpec = { croc:[237,206,'left'], fox:[394,215,'right'], berry:[209,200,'left'], whale:[128,208,'right'] };
 const textInsets = { croc:[32.64,17.76], fox:[37.16,21.44], berry:[24.38,14], whale:[27.06,14.04] };
-const allowed = new Set([...['croc', 'fox', 'berry', 'whale'].flatMap(s => [`${s}.png`, `${s}-still.png`, `${s}-motion.webp`]), ...['croc','fox','berry'].flatMap(s=>[`${s}-details-still.png`,`${s}-details-motion.webp`]), 'whale-bubbles-still.png', 'whale-bubbles-motion.webp']);
+const allowed = new Set([...['croc', 'fox', 'berry', 'whale'].flatMap(s => [`${s}.webp`, `${s}-still.webp`, `${s}-motion.webp`]), ...['croc','fox','berry'].flatMap(s=>[`${s}-details-still.webp`,`${s}-details-motion.webp`]), 'whale-bubbles-still.webp', 'whale-bubbles-motion.webp']);
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://127.0.0.1');
   let file, type;
@@ -38,7 +38,7 @@ const server = http.createServer((req, res) => {
   if (url.pathname === '/skins.css') { file = 'bubble-skins.css'; type = 'text/css'; }
   if (url.pathname.startsWith('/illustrated-bubbles/')) {
     const name = url.pathname.slice('/illustrated-bubbles/'.length);
-    if (allowed.has(name)) { file = `illustrated-bubbles/${name}`; type = name.endsWith('.webp') ? 'image/webp' : 'image/png'; }
+    if (allowed.has(name)) { file = `illustrated-bubbles/${name}`; type = 'image/webp'; }
   }
   if (!file) { res.writeHead(404); return res.end(); }
   res.writeHead(200, { 'content-type': type, 'cache-control': 'no-store' });
@@ -182,9 +182,9 @@ try {
     const state = await inspect();
     assert.equal(state.reducedMotion, true);
     for (const e of state.elements) {
-      assert.ok(!e.image.includes('.webp'), `${stem}/${e.id}: reduced motion must not reference any animation`);
-      assert.ok(e.image.includes(`${stem}-still.png`), `${stem}/${e.id}: reduced motion must use still head`);
-      assert.ok(e.image.includes(`${stem}-${stem==='whale'?'bubbles':'details'}-still.png`), `${stem}/${e.id}: reduced motion must use still detail`);
+      assert.ok(!e.image.includes('-motion.webp'), `${stem}/${e.id}: reduced motion must not reference any animation`);
+      assert.ok(e.image.includes(`${stem}-still.webp`), `${stem}/${e.id}: reduced motion must use still head`);
+      assert.ok(e.image.includes(`${stem}-${stem==='whale'?'bubbles':'details'}-still.webp`), `${stem}/${e.id}: reduced motion must use still detail`);
     }
     const distinctFrames = await capture(`reduced-${stem}`, state);
     report.reduced.push({stem,...state,distinctFrames});
@@ -218,9 +218,9 @@ try {
           await evaluate(`document.getElementById('voice').className='bubble voice-bubble ${reduced?'is-paused':'is-playing'}'`);
           const geometry = await evaluate(`(()=>{const voice=document.getElementById('voice'),play=voice.querySelector('.voice-play'),toggle=document.querySelector('.voice-transcript-toggle'),transcript=document.getElementById('transcript'),b=voice.getBoundingClientRect(),t=toggle.getBoundingClientRect(),s=getComputedStyle(voice);const rect=e=>{const r=e.getBoundingClientRect();return{x:r.x,y:r.y,right:r.right,bottom:r.bottom,width:r.width,height:r.height}};const hit=e=>{const r=e.getBoundingClientRect(),target=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);return target===e||e.contains(target)};return{box:rect(voice),row:rect(voice.closest('.row')),chat:rect(document.querySelector('.chat')),controls:[...voice.querySelectorAll('.voice-play,.voice-wave,.voice-duration,.voice-unplayed-dot')].map(rect),playHit:hit(play),toggleHit:hit(toggle),toggleOverlaps:b.left<t.right&&b.right>t.left&&b.top<t.bottom&&b.bottom>t.top,paddingTop:parseFloat(s.paddingTop),background:s.backgroundColor,shell:getComputedStyle(voice,'::before').borderImageSource,corner:getComputedStyle(voice,'::after').backgroundImage,transcriptShell:getComputedStyle(transcript,'::before').borderImageSource,transcriptCorner:getComputedStyle(transcript,'::after').backgroundImage}})()`);
           const label = `${surface}/${width}/${side}/${stem}/${reduced?'reduced':'motion'}`;
-          assert.ok(geometry.shell.includes(`${stem}.png`), `${label}: missing matching voice shell`);
-          assert.ok(geometry.corner.includes(`${stem}-${reduced?'still.png':'motion.webp'}`), `${label}: wrong character source`);
-          assert.ok(geometry.corner.includes(`${stem}-${stem==='whale'?'bubbles':'details'}-${reduced?'still.png':'motion.webp'}`), `${label}: wrong detail source`);
+          assert.ok(geometry.shell.includes(`${stem}.webp`), `${label}: missing matching voice shell`);
+          assert.ok(geometry.corner.includes(`${stem}-${reduced?'still.webp':'motion.webp'}`), `${label}: wrong character source`);
+          assert.ok(geometry.corner.includes(`${stem}-${stem==='whale'?'bubbles':'details'}-${reduced?'still.webp':'motion.webp'}`), `${label}: wrong detail source`);
           assert.equal(geometry.background, 'rgba(0, 0, 0, 0)', `${label}: default capsule still painted`);
           assert.ok(Math.abs(geometry.paddingTop-textInsets[stem][0])<.1, `${label}: control inset must match text skin`);
           assert.ok(geometry.box.width<= (surface==='mobile'?Math.min(260,width*.7):330)+1, `${label}: voice width exceeds cap`);

@@ -9562,7 +9562,7 @@
       if (ringtoneFor === tone && ringtone && !ringtone.paused) return;
       stopRingtone();
       try {
-        ringtone = new Audio(`assets/ringtone-${tone}.wav`);
+        ringtone = new Audio(`assets/ringtone-${tone}.mp3`);
         ringtone.volume = 0.8;
         ringtoneFor = tone;
         void ringtone.play().catch(() => { /* 自动播放被拦就当静音 */ });
