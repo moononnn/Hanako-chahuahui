@@ -80,7 +80,7 @@ import { collectUsage } from "./lib/usage-stats.js";
 import { recordUsageCall } from "./lib/usage-book.js";
 import { registerPersonalityTool } from "./lib/personality-tool.js";
 import { registerListenTogetherTool } from "./lib/listen-together-tool.js";
-import { readCallAction, nextInvite, withdrawsInvite, promisedTrack } from './lib/call-actions.js';
+import { readCallAction, nextInvite, withdrawsInvite, promisedTrack, requestedSong } from './lib/call-actions.js';
 import { TOGETHER_TOOL, TOGETHER_TOOL_NAME, createTogetherChatTool, asksMusicInvite, unconfirmedInvite } from "./lib/listen-together-chat.js";
 import { makeTogetherInviteId, togetherInviteId } from "./lib/listen-together-core.js";
 import { MUSIC_LOOKUP_TOOL, createMusicLookupTool } from "./lib/music-lookup-tool.js";
@@ -1641,7 +1641,7 @@ export function apply(ctx) {
     // asked（她放歌时问「我也能一起听吗」）同样会过期（2026-12-14 晚）：她一直不回不能永远挂着。
     if (!together || (together.state !== "invited" && together.state !== "asked")) return current;
     const since = Date.parse(together.since ?? "") || 0;
-    if (!since || Date.now() - since < INVITE_TTL_MS) return current;
+    if (since && Date.now() - since < INVITE_TTL_MS) return current;
     const next = musicPlayback.set({ together: { ...together, state: "declined", reply: "" } });
     if (together.state === "asked") patchTogetherAskResult(together.agentId, together, "declined");
     diagnostics({ event: "music.together.expired", agentId: together.agentId, by: together.by });
@@ -1664,8 +1664,21 @@ export function apply(ctx) {
 
   /** 造一起听工具的那套依赖：tick 与聊天走同一份，不各写一遍。 */
   // 两条入口共用执行、门禁及投递回执。明确约定的曲目不改变播放队列。
-  async function issueMusicInvite(agentId, title = '', reply = '') {
-    const deps = togetherToolDeps(agentId);
+  function pendingPartnerInvite(together, agentId) {
+    return together?.agentId === agentId && together.by === 'partner' && together.state === 'invited'
+      ? togetherInviteId(together) : '';
+  }
+
+  async function issueMusicInvite(agentId, title = '', reply = '', replaceInviteId = '') {
+    const deps = { ...togetherToolDeps(agentId), replaceInviteId };
+    if (replaceInviteId && !title) {
+      const prior = musicPlayback.get()?.together;
+      const lists = musicLists.of(agentId);
+      const list = lists.find(row => row.tracks?.some(track => String(track.id) === String(prior?.trackId)));
+      const track = list?.tracks.find(item => String(item.id) === String(prior?.trackId));
+      if (!track) return { isError: true, text: '之前邀请的歌已不在自己的歌单里，没能重发。' };
+      deps.currentPlaying = () => ({ track, listId: list.id, listName: list.name });
+    }
     if (title) {
       const selected = promisedTrack(title, currentPartnerTrack(agentId), musicLists.of(agentId));
       if (!selected) return { isError: true, text: '自己的歌单里没能唯一确定约好的那首歌，没发出邀请。' };
@@ -11892,6 +11905,8 @@ export function apply(ctx) {
     }
     const shownPlayback = expireStaleTogether();
     const shownTogether = shownPlayback?.together;
+    const musicRequest = asksMusicInvite(latestUser?.text) && !/电话|打给我|查歌|歌单/u.test(latestUser.text);
+    const replaceInviteId = musicRequest ? pendingPartnerInvite(shownTogether, agentId) : '';
     const shownIncomingInviteId = shownTogether?.agentId === agentId && shownTogether.by === "user"
       && shownTogether.state === "invited" ? togetherInviteId(shownTogether) : "";
     const scene = replyScene(memoryQuery, {
@@ -11924,7 +11939,7 @@ export function apply(ctx) {
       // 心情日盘：一天一个底子，只作背景，不写在脸上。
       moodText: moodLineFor(agentId),
       // 她在听什么、听到哪句、有没有在邀 ta 一起听（2026-12-01）。
-      musicText: musicContextText(agentId, partner?.name ?? "", shownPlayback),
+      musicText: replaceInviteId ? '她明确请你重新邀请，这一次可以换发一张新卡。旧卡不算本次送达。' : musicContextText(agentId, partner?.name ?? "", shownPlayback),
       // ta 自己这会儿在听什么（2026-12-04）：分别听，不是一起听。
       musicSelfText: selfMusicContextText(agentId),
       // 气泡：她知道两边现在各穿什么就够了；聊天这一侧不给换装的口子，
@@ -12066,18 +12081,17 @@ export function apply(ctx) {
      * 她说「你邀请我嘛」，五个字里一个关键词都没有，工具就不在手上，
      * ta 只能嘴上说「来跟我一起听这首」——话说了，面板上什么都没发生。
      * 现在改成常备：邀请本来就是这个伙伴自己的动作，不该看她这一轮用了哪几个字。
-     * 唯一不摆出来的时机，是 ta 已经邀过、她还端着没点：这时候再给只会重复发。
+     * 等待她回应时不重复发，除非她这轮明确要求换发；只能替换同一条旧卡。
      * 什么时候该用、什么时候别乱邀，交给工具描述里的纪律去管。
      */
-    const musicRequest = asksMusicInvite(latestUser?.text) && !/电话|打给我|查歌|歌单/u.test(latestUser.text);
-    const repeatTrack = musicRequest && /再|重新|刚才|上次/u.test(latestUser.text) && /邀|一起听/u.test(lastAssistantText)
+    const repeatTrack = musicRequest && !replaceInviteId && /再|重新|刚才|上次/u.test(latestUser.text) && /邀|一起听/u.test(lastAssistantText)
       ? lastAssistantText.match(/《([^》]+)》/u)?.[1] : '';
-    const requestedTitle = musicRequest ? (latestUser.text.match(/《([^》]+)》/u)?.[1] || repeatTrack || '') : '';
+    const requestedTitle = musicRequest ? (requestedSong(latestUser.text) || repeatTrack || '') : '';
     let inviteAttempted = false;
     let inviteDelivered = false;
     const togetherWaiting = () => {
-      const together = musicPlayback.get()?.together;
-      return together?.agentId === agentId && together.by === "partner" && together.state === "invited";
+      const waitingId = pendingPartnerInvite(musicPlayback.get()?.together, agentId);
+      return Boolean(waitingId && (inviteAttempted || waitingId !== replaceInviteId));
     };
     // 按需查歌（2026-12-15）：不把整张歌单常驻进提示词，模型要报歌名、挑歌时自己翻。
     // 只读这位伙伴自己的歌单与当前这场合听队列，权限在 lib 里按调用方绑定复核。
@@ -12127,7 +12141,7 @@ export function apply(ctx) {
             }
           }
           const result = payload?.arguments?.action === 'invite'
-            ? await issueMusicInvite(agentId, requestedTitle, payload.arguments.reply)
+            ? await issueMusicInvite(agentId, requestedTitle, payload.arguments.reply, replaceInviteId)
             : await createTogetherChatTool(togetherToolDeps(agentId))(payload);
           if (payload?.arguments?.action === 'invite') {
             inviteAttempted = true;
@@ -12265,7 +12279,7 @@ export function apply(ctx) {
     generated = await callModel();
     const needsInviteCorrection = text => {
       const live = musicPlayback.get()?.together;
-      return unconfirmedInvite(latestUser?.text, text, inviteDelivered || togetherWaiting() ||
+      return unconfirmedInvite(latestUser?.text, text, inviteDelivered || (!musicRequest && togetherWaiting()) ||
         (live?.agentId === agentId && live.state === 'joined'));
     };
     const missingAction = musicRequest && !togetherWaiting() && !isListeningTogetherWith(agentId) &&
@@ -12277,12 +12291,13 @@ export function apply(ctx) {
       // 普通跟进、拒绝、改天、撤回和已经尝试失败的动作均不自动重发。
       if (!retry.unavailable && musicRequest && !inviteAttempted && !togetherWaiting() &&
           !isListeningTogetherWith(agentId) && !supersededResult('invite-promise')) {
-        const request = repeatTrack && !latestUser.text.includes('《') ? latestUser.text + '《' + repeatTrack + '》' : latestUser.text;
+        const request = replaceInviteId && !requestedTitle ? latestUser.text + '（一起听）' :
+          repeatTrack && !requestedSong(latestUser.text) ? latestUser.text + '《' + repeatTrack + '》' : latestUser.text;
         const commitment = text => nextInvite(null, request, { text: String(text || '').trim() });
         const first = commitment(generated.text);
         const second = commitment(retry.text);
         if (first && second && first.title === second.title) {
-          const result = await issueMusicInvite(agentId, first.title);
+          const result = await issueMusicInvite(agentId, first.title, '', replaceInviteId);
           inviteAttempted = true;
           inviteDelivered = !result.isError;
           diagnostics({ event: 'music.together.invite.fulfilled', agentId, ok: inviteDelivered });
@@ -16745,7 +16760,11 @@ export function apply(ctx) {
         }
         if (!replyText) return callJsonError(c, 503, "CALL_REPLY_EMPTY", "这轮没接上话");
         if (session.turns.at(-1)?.role === 'user' && session.turns.at(-1)?.text === turn.transcript) {
-          session.invite = nextInvite(session.invite ?? null, turn.transcript, turn.action);
+          const next = nextInvite(session.invite ?? null, turn.transcript, turn.action);
+          if (next && next !== session.invite && asksMusicInvite(turn.transcript)) {
+            next.replaceInviteId = pendingPartnerInvite(expireStaleTogether()?.together, agentId);
+          }
+          session.invite = next;
         }
         session.turns.push({ role: "assistant", text: replyText, at: new Date().toISOString() });
         turn.replyText = replyText;
@@ -16884,7 +16903,7 @@ export function apply(ctx) {
         const stored = archiveCall(session, expired ? session.at : Date.now());
         if (!stored) return c.json({ ok: true, saved: false });
         if (session.invite && !expired) {
-          const result = await issueMusicInvite(agentId, session.invite.title).catch(() => ({ isError: true }));
+          const result = await issueMusicInvite(agentId, session.invite.title, '', session.invite.replaceInviteId).catch(() => ({ isError: true }));
           diagnostics({ event: 'music.together.after-call', agentId, ok: !result.isError });
           if (result.isError) {
             const reason = String(result.text ?? '');
@@ -20144,7 +20163,7 @@ export function apply(ctx) {
      */
     const mobileTogetherView = (agentId) => {
       let current = null;
-      try { current = musicPlayback.get(); } catch { return null; }
+      try { current = expireStaleTogether(); } catch { return null; }
       const together = current?.together ?? null;
       if (!together || together.agentId !== agentId) return null;
       if (!["invited", "asked", "joined"].includes(together.state)) return null;
@@ -20168,6 +20187,7 @@ export function apply(ctx) {
         state: together.state,
         by: together.by === "partner" ? "partner" : "user",
         inviteId: String(together.inviteId || together.since || ""),
+        expiresAt: together.state === 'joined' ? null : Date.parse(together.since) + INVITE_TTL_MS,
         trackId: id,
         title: mobileSafeText(title),
         reply: mobileSafeText(together.reply ?? ""),

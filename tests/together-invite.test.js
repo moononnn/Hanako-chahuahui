@@ -197,16 +197,16 @@ test("未回应后的跟进：只按时间、换歌事件放行，且各道门�
   const ago = (minutes) => new Date(now.getTime() - minutes * 60_000).toISOString();
   const invited = (patch = {}) => ({
     agentId: "hana", state: "invited", by: "partner", inviteId: "inv-1",
-    since: ago(40), trackId: "111", ...patch,
+    since: ago(12), trackId: "111", ...patch,
   });
 
   // 时间还没到、歌也没换：等
-  assert.equal(decideTogetherFollowUp({ together: invited({ since: ago(10) }), now }).reason, "wait");
+  assert.equal(decideTogetherFollowUp({ together: invited({ since: ago(9) }), now }).reason, "wait");
   // 到时间线了
   const byTime = decideTogetherFollowUp({ together: invited({ since: ago(FOLLOWUP_TIME_MS / 60_000) }), now });
   assert.equal(byTime.ok, true);
   assert.equal(byTime.reason, "time");
-  // 换歌事件（过了最短等待线），不用等满半小时
+  // 换歌事件（过了最短等待线），不用等到十分钟
   const byTrack = decideTogetherFollowUp({
     together: invited({ since: ago(FOLLOWUP_TRACK_CHANGE_MIN_MS / 60_000) }),
     now,
