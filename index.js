@@ -1671,19 +1671,23 @@ export function apply(ctx) {
 
   async function issueMusicInvite(agentId, title = '', reply = '', replaceInviteId = '') {
     const deps = { ...togetherToolDeps(agentId), replaceInviteId };
+    let chosen = null;
     if (replaceInviteId && !title) {
       const prior = musicPlayback.get()?.together;
       const lists = musicLists.of(agentId);
       const list = lists.find(row => row.tracks?.some(track => String(track.id) === String(prior?.trackId)));
       const track = list?.tracks.find(item => String(item.id) === String(prior?.trackId));
       if (!track) return { isError: true, text: '之前邀请的歌已不在自己的歌单里，没能重发。' };
-      deps.currentPlaying = () => ({ track, listId: list.id, listName: list.name });
+      chosen = { track, listId: list.id, listName: list.name };
     }
     if (title) {
       const selected = promisedTrack(title, currentPartnerTrack(agentId), musicLists.of(agentId));
       if (!selected) return { isError: true, text: '自己的歌单里没能唯一确定约好的那首歌，没发出邀请。' };
-      deps.currentPlaying = () => selected;
+      chosen = selected;
     }
+    // 没指定曲目就用此刻在放的；没在放歌时，核心会从这位伙伴自己的歌单里拿一首，
+    // 不用把 ta 的听歌状态硬拉成「正在听」。
+    if (chosen) deps.currentPlaying = () => chosen;
     return createTogetherChatTool(deps)({ name: TOGETHER_TOOL_NAME, arguments: { action: 'invite', reply } });
   }
 

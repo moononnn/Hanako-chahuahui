@@ -154,7 +154,27 @@ function currentPlaying(track = taTracks[0], listId = "lst_ta", listName = "夜�
   return () => ({ track, listId, listName });
 }
 
-test("没在放歌就不该邀：如实说邀不了，也不落状态", async () => {
+test("没在放歌也能邀：从自己的歌单里拿一首，不碰她的歌单", async () => {
+  const playback = createMusicPlayback(tempDir());
+  const sent = [];
+  const tool = makeTool(playback, {
+    musicLists: fakeLists("hana", taTracks),
+    currentPlaying: () => null,
+    sendInvite: async (payload) => { sent.push(payload); return true; },
+  });
+
+  const result = await tool.call({ action: "invite" }, { agentId: "hana" });
+
+  assert.equal(result.ok, true);
+  assert.equal(result.state, "invited");
+  assert.equal(sent.length, 1);
+  const together = playback.get().together;
+  assert.equal(together.by, "partner");
+  assert.equal(together.listId, "lst_ta");
+  assert.ok(taTracks.some((track) => track.id === together.trackId), "邀的歌来自自己的歌单");
+});
+
+test("没在放歌、歌单里也没歌：如实说没歌可邀，也不落状态", async () => {
   const playback = createMusicPlayback(tempDir());
   const tool = makeTool(playback, { currentPlaying: () => null });
 
