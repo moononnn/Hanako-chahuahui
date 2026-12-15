@@ -106,6 +106,8 @@ import { planIncomingCall, dialMissLine, callAnswerSpec } from "./lib/call-dial.
 // 她放歌时 ta 要不要问一句一起听（2026-12-14）：看心情、关系、这首喜不喜欢。
 import { likesHerTrack, shouldConsiderAsking, togetherAskSpec, parseTogetherAskReply } from "./lib/together-ask.js";
 import { createTogetherAskBook, TOGETHER_ASK_GAP_MS, TOGETHER_ASK_DAILY } from "./lib/together-ask-book.js";
+// 一起听时 ta 自己掂量要不要先走（2026-12-15）：跟主动挂电话一样，把去留交给 ta 自己。
+import { createTogetherLeaveBook, togetherLeaveSpec, parseTogetherLeaveReply } from "./lib/together-leave.js";
 // 来电铃声（2026-12-14 晚补）：六段名单一处定，保存校验、下发和手机端都认这一份。
 import { RINGTONE_IDS, RINGTONE_LABELS, normalizeRingtone, pickRingtone } from "./lib/call-ringtone.js";
 import { judgeByTitle, judgeTrack } from "./lib/music-judge.js";
@@ -1148,9 +1150,10 @@ export function apply(ctx) {
         "不想听这首就用 chahuahui_listen_together 的 next 切掉（要指定哪首就用 pick），切的是这一场那份歌单里的歌，不跳到别的歌单去。",
         "一看就是改编舞曲（DJ 版那类）的可以开头就切；其余的先放够一分钟再说，不然叫手抽筋，不叫有主见。",
         cuts >= 3
-          ? `这一场你已经切了 ${cuts} 首，到上限了，接下来只能好好听或者提前走。`
+          ? `这一场你已经切了 ${cuts} 首，到上限了，接下来只能好好听或者自己退出。`
           : `这一场还能切 ${3 - cuts} 首。`,
-        "想撒手就走 leave，不过门槛是真的：切过三首、这首今天已经第四遍、或者这场听够十五分钟，缺一样都走不了。",
+        "真不想继续听了，想走就自己用 leave，不用等她开口，也不用她批准；走了这一场就散了，回话里用自己的话说一声（为啥走、道个别都行），别悄悄消失。",
+        "别拿退出当脾气：只是这一首不对味就先用 next 切，还愿意听就继续陪着；真觉得这一场不想待了再走。",
         "不切也能说：嫌难听就明说，觉得好听就说哪一句好，别每首都要点评。",
       ].join("");
     }
@@ -1661,6 +1664,8 @@ export function apply(ctx) {
    */
   // 她放歌时 ta 问「我也能一起听吗」的账（2026-12-14 晚落盘）：跟邀歌那本一样，重启不清零。
   const togetherAskBook = createTogetherAskBook(ctx.dataDir);
+  /** ta 在一起听里自己掂量要不要先走的账（2026-12-15）：每场只掂量一次。 */
+  const togetherLeaveBook = createTogetherLeaveBook(ctx.dataDir);
 
   /** 造一起听工具的那套依赖：tick 与聊天走同一份，不各写一遍。 */
   // 两条入口共用执行、门禁及投递回执。明确约定的曲目不改变播放队列。
@@ -1813,6 +1818,115 @@ export function apply(ctx) {
       reason: result.ok ? "" : String(result.reason ?? ""),
     });
     return result;
+  }
+
+  let togetherLeaveTickPromise = null;
+  async function runTogetherLeaveTick() {
+    if (togetherLeaveTickPromise) return togetherLeaveTickPromise;
+    togetherLeaveTickPromise = runTogetherLeaveTickInternal().finally(() => {
+      togetherLeaveTickPromise = null;
+    });
+    return togetherLeaveTickPromise;
+  }
+
+  /**
+   * 一起听里，ta 自己掂量要不要先走（2026-12-15）。
+   *
+   * 她给了 ta 主动挂电话的自主权，一起听这边也照样：聊天里的 leave 随时能走，
+   * 就算她没开口，一起听满一会儿后也由 ta 自己想一想还愿不愿意继续。
+   * 每场只掂量一次；真不想走了就记下，不反复问。
+   */
+  async function runTogetherLeaveTickInternal() {
+    if (focusCompanion.active()) return { ok: true, reason: "focus" };
+    const current = expireStaleTogether();
+    const together = current?.together ?? null;
+    if (!together || together.state !== "joined" || !together.agentId) return { ok: true, reason: "none" };
+    const agentId = String(together.agentId);
+    const snapshot = togetherNowSnapshot(agentId);
+    const decision = togetherLeaveBook.decide(agentId, {
+      together,
+      sessionId: togetherInviteId(together),
+      playing: snapshot.ok && snapshot.playing,
+      now: new Date(),
+    });
+    if (!decision.ok) return { ok: true, reason: decision.reason };
+    const gate = autonomousGateNow(agentId, "proactive", { ignoreSleep: true });
+    if (!gate.ok) {
+      diagnostics({ event: "music.together.leave.gated", agentId, reason: gate.reason });
+      return { ok: true, reason: gate.reason };
+    }
+    if (hasReplyInFlight(agentId)) return { ok: true, reason: "reply-in-flight" };
+
+    let partnerName = agentId;
+    try {
+      const rows = await listPartners();
+      const partner = rows.find((one) => one.id === agentId);
+      if (partner?.name) partnerName = partner.name;
+    } catch { /* 拿不到名字就先用 id，不妨碍这一次掂量 */ }
+    let lastUserLine = "";
+    try {
+      const last = [...store.getThread(agentId).messages].reverse().find((row) => row.role === "user" && !row.recalled);
+      lastUserLine = String(last?.text ?? "");
+    } catch { lastUserLine = ""; }
+    const knowing = store.getKnowing(agentId);
+    const joinedAt = Date.parse(together.joinedAt ?? together.since ?? "") || Date.now();
+    const minutes = Math.max(1, (Date.now() - joinedAt) / 60_000);
+    const spec = togetherLeaveSpec({
+      partnerName,
+      track: snapshot.track ?? nowPlayingTrack(musicQueue.get(), current),
+      minutes,
+      progress: Number(snapshot.progress ?? current.progress) || 0,
+      cuts: Math.max(0, Number(together.cuts) || 0),
+      lastUserLine,
+      personalityText: togetherInviteBook.personaBrief(knowing.personality, knowing.palette),
+      now: new Date(),
+    });
+    const stamp = threadStamp(agentId);
+    let wanted = { leave: false, note: "" };
+    try {
+      wanted = parseTogetherLeaveReply(await askCheap(spec.systemPrompt, spec.userText, 260));
+    } catch (error) {
+      diagnostics({ event: "music.together.leave.plan.failed", agentId, error: describeError(error) });
+      return { ok: true, reason: "plan-failed" };
+    }
+    if (!wanted.leave) {
+      togetherLeaveBook.mark(agentId, decision.sessionId, "stay");
+      diagnostics({ event: "music.together.leave.stay", agentId });
+      return { ok: true, reason: "stay" };
+    }
+
+    const sent = await withAutonomousLane(agentId, () => withGlobalAutonomousLane(async () => {
+      if (focusCompanion.active()) return { ok: false, reason: "focus" };
+      if (hasReplyInFlight(agentId) || threadStamp(agentId) !== stamp) return { ok: false, reason: "reply-in-flight" };
+      const finalGate = autonomousGateNow(agentId, "proactive", { ignoreSleep: true });
+      if (!finalGate.ok) return { ok: false, reason: finalGate.reason, gateBlocked: true };
+      // 模型那几秒里她可能停了歌、换了歌或已经散了这一场：那份旧的就别去退了。
+      const live = togetherNowSnapshot(agentId);
+      if (!live.ok || live.sessionId !== decision.sessionId || String(live.trackId) !== String(snapshot.trackId)) {
+        return { ok: false, reason: "stale" };
+      }
+      const note = String(wanted.note || "").trim() || "我先退出一起听啦，你慢慢听。";
+      const result = await createTogetherChatTool(togetherToolDeps(agentId))({
+        name: TOGETHER_TOOL_NAME,
+        arguments: { action: "leave", reply: note },
+      });
+      if (result.isError) return { ok: false, reason: String(result.text ?? "").slice(0, 80) };
+      // 退成功之后，在聊天里留一句她自己说的话。
+      let speechId = "";
+      try {
+        const row = store.appendMessage(agentId, { role: "assistant", text: note, proactive: true });
+        speechId = String(row?.id ?? "");
+      } catch { speechId = ""; }
+      return { ok: true, note, speechId };
+    }));
+    if (sent.ok) togetherLeaveBook.mark(agentId, decision.sessionId, "left");
+    diagnostics({
+      event: sent.ok ? "music.together.leave.auto.left" : "music.together.leave.auto.failed",
+      agentId,
+      reason: sent.ok ? "" : String(sent.reason ?? ""),
+    });
+    if (sent.ok) return { ok: true, left: true, agentId, sessionId: decision.sessionId, speechId: sent.speechId };
+    return { ok: false, reason: sent.reason ?? "failed" };
   }
 
   /**
@@ -15376,7 +15490,7 @@ export function apply(ctx) {
               patchTogetherAskResult(agentId, together, "declined");
               return c.json({ ok: true, playback: next });
             }
-            const next = musicPlayback.set({ together: { ...together, state: "joined" } });
+            const next = musicPlayback.set({ together: { ...together, state: "joined", joinedAt: new Date().toISOString() } });
             patchTogetherAskResult(agentId, together, "joined");
             return c.json({ ok: true, playback: next, queue: musicQueue.get(), joined: true });
           }
@@ -15407,7 +15521,7 @@ export function apply(ctx) {
           captureSoloSnapshot({ musicQueue, musicPlayback, solo: musicSolo });
           const queue = musicQueue.fromList(list, inList.id);
           const next = musicPlayback.set({
-            together: { ...together, state: "joined" },
+            together: { ...together, state: "joined", joinedAt: new Date().toISOString() },
             playing: true,
             listId: list.id,
             index: queue.index,
@@ -18031,6 +18145,15 @@ export function apply(ctx) {
         }
       });
 
+      // 内测：立刻跑一次「ta 在一起听里要不要先走」的巡检，不必等五分钟。
+      if (DEV_TOOLS) app.post("/music/together/leave-tick", async (c) => {
+        try {
+          return c.json({ ok: true, result: await runTogetherLeaveTick() });
+        } catch (error) {
+          return c.json({ ok: false, error: describeError(error) }, 500);
+        }
+      });
+
       // 内测：立刻跑一次「她放歌时搭一句」的巡检，不必等五分钟（合听那条也在这里面）。
       if (DEV_TOOLS) app.post("/music/dropby/tick", async (c) => {
         try {
@@ -20025,6 +20148,8 @@ export function apply(ctx) {
     void runProactiveTick()
       .then(() => runAwaitingTick())
       .then(() => runFeedTick())
+      // 一起听时 ta 自己掂量要不要先走（2026-12-15）：真不想听了就自己散场。
+      .then(() => runTogetherLeaveTick())
       // 她放歌时 ta 路过搭一句（2026-12-04）：摆在最后，前面那几件先说话。
       .then(() => runMusicDropbyTick())
       // 歌单自己长（2026-12-04）：到点了才跑一次，一次只伺候一个伙伴，也摆最后。

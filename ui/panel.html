@@ -8182,13 +8182,36 @@
     async function refreshMusicTogether() {
       try {
         const data = await api("GET", "music/queue");
+        const prevMine = current && musicPlayback?.together?.agentId === current ? musicPlayback.together : null;
+        const wasJoined = prevMine?.state === "joined";
         if (data?.playback) musicPlayback = data.playback;
+        const mineNow = current && musicPlayback?.together?.agentId === current ? musicPlayback.together : null;
+        const joinedNow = Boolean(mineNow && mineNow.state === "joined");
+        /*
+         * ta 主动退出了（2026-12-15）：跟上她点「不听了」时一样的收尾。
+         * 只有 ta 发起的那一场才需要把她自己的歌单摆回来；她自己发起的那场和
+         * 她放歌时 ta 问进来的那场（fromAsk）遇不到还原，音乐照放，别替她按停。
+         */
+        if (wasJoined && !joinedNow && mineNow?.leftBy === "partner") {
+          const sessionList = String(prevMine?.listId ?? "");
+          const nowList = String(data?.queue?.source?.listId ?? "");
+          const needRestore = prevMine?.by === "partner" && !prevMine?.fromAsk
+            && nowList !== sessionList && data?.playback?.playing === false;
+          if (needRestore) {
+            applyRestoredMusic(data);
+            setStatus(data.queue?.tracks?.length
+              ? "ta 先退出一起听了，你自己的歌单回来了（先停着，想听再点）"
+              : "ta 先退出一起听了，ta 的队列不会留在你的播放器上");
+          } else {
+            paintMusicTogether();
+            setStatus("ta 先退出一起听了，你自己的音乐照放");
+          }
+          return;
+        }
         /*
          * 只有真在一起听才跟着换：只分别听、或者这一场是别人的，都不许因为
          * 多了一次轮询就替她开声（2026-12-05）。
          */
-        const joinedNow = Boolean(current && musicPlayback?.together
-          && musicPlayback.together.agentId === current && musicPlayback.together.state === "joined");
         if (joinedNow && data?.queue?.current?.id && musicTrack?.id && data.queue.current.id !== musicTrack.id) {
           followExternalTrack(data.queue);
           paintMusicTogether();

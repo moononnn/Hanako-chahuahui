@@ -70,10 +70,6 @@ test("加入之后能退出", async () => {
   const tool = makeTool(playback);
   invite(playback);
   await tool.call({ action: "accept" }, { agentId: "hana" });
-  // 2026-12-03 起退场有门槛：这里直接给一个成立的依据（这场已经听了很久），
-  // 门槛本身的行为在下面单独测。
-  playback.set({ together: { ...playback.get().together, since: new Date(Date.now() - 20 * 60 * 1000).toISOString() } });
-
   const result = await tool.call({ action: "leave" }, { agentId: "hana" });
 
   assert.equal(result.ok, true);
@@ -439,9 +435,6 @@ test("已经在一起听时能退", async () => {
   herInvite(playback);
   const call = chatTool(playback);
   await call({ arguments: { action: "accept" } });
-  // 退场要有门槛，这里给它一个成立的依据。
-  playback.set({ together: { ...playback.get().together, since: new Date(Date.now() - 20 * 60 * 1000).toISOString() } });
-
   const result = await call({ arguments: { action: "leave" } });
 
   assert.equal(result.isError, false, result.text);
@@ -629,15 +622,18 @@ test("一场最多连切三首：再切就拦住，得让歌活一会儿", async
   assert.match(result.text, /切了 3 首/u);
 });
 
-test("退场有门槛：刚听两分钟、一首没切，走不了", async () => {
+test("真不想听了随时能走：刚听两分钟、一首没切也能退（2026-12-15 放开硬门槛）", async () => {
   const playback = createMusicPlayback(tempDir());
   joinedTogether(playback);
 
-  const result = await cutTool(playback)({ arguments: { action: "leave" } });
+  const result = await cutTool(playback)({ arguments: { action: "leave", reply: "这首实在不想听了，先走啦" } });
 
-  assert.equal(result.isError, true);
-  assert.match(result.text, /还不能走/u);
-  assert.equal(playback.get().together.state, "joined");
+  assert.equal(result.isError, false, result.text);
+  const after = playback.get().together;
+  assert.equal(after.state, "declined");
+  assert.equal(after.reply, "这首实在不想听了，先走啦");
+  assert.equal(after.leftBy, "partner", "要记下是 ta 主动退的，界面才知道怎么提示");
+  assert.ok(after.leftAt, "退出的时刻也记下");
 });
 
 test("切过三首就准走：它已经忍过了", async () => {
