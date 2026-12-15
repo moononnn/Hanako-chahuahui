@@ -4757,9 +4757,10 @@
      * 它会把 iframe URL 上的 appSurfaceSession 放进请求头；
      * 直接用裸 fetch 会被宿主判 403。
      */
-    async function api(method, sub, body, { timeoutMs = 30000 } = {}) {
+    async function api(method, sub, body, { timeoutMs = 30000, keepalive = false } = {}) {
       const path = String(sub).replace(/^\//, "");
       const init = { method };
+      if (keepalive) init.keepalive = true;
       if (body) {
         init.headers = { "content-type": "application/json" };
         init.body = JSON.stringify(body);
@@ -9329,6 +9330,23 @@
       }
     }
 
+    const CALL_END_RETRY_DELAY_MS = 500;
+
+    // 挂断请求失败只重试一次，固定这一场的 callId：不碰新开的那一通，也不无限重试。
+    async function requestCallEnd(agentId, callId, { keepalive = false } = {}) {
+      const send = () => api("POST", "call/end", { agentId, callId }, {
+        timeoutMs: keepalive ? 5000 : 15000,
+        keepalive,
+      });
+      try {
+        return await send();
+      } catch (error) {
+        if (keepalive) throw error;
+        await new Promise((resolve) => setTimeout(resolve, CALL_END_RETRY_DELAY_MS));
+        return await send();
+      }
+    }
+
     async function callTurn(session, segment) {
       if (!callLiving(session) || session.busy) return;
       session.busy = true;
@@ -9415,7 +9433,7 @@
       }
     }
 
-    async function closeCall({ hangup = false, byPartner = false } = {}) {
+    async function closeCall({ hangup = false, byPartner = false, keepalive = false } = {}) {
       const session = call;
       if (!session) return;
       call = null;
@@ -9433,12 +9451,14 @@
       }
       if (!hangup || !session.callId) return;
       try {
-        const ended = await api("POST", "call/end", { agentId: session.agentId, callId: session.callId }, { timeoutMs: 15000 });
+        const ended = await requestCallEnd(session.agentId, session.callId, { keepalive });
+        if (keepalive) return;
         // 等这个回包的几秒里她可能已经又接了一通：旧结束只当没看见，不去盖新界面。
         if (call || session.generation !== callGeneration) return;
         if (ended.saved && current === session.agentId) await appendNew(session.agentId);
         if (!call && session.generation === callGeneration) setStatus(byPartner ? "对方已挂断" : ended.saved ? "通话结束" : "通话结束，这轮没等到人接");
       } catch {
+        if (keepalive) return;
         if (!call && session.generation === callGeneration) setStatus("通话已挂断");
       }
     }
@@ -9507,7 +9527,7 @@
         const callId = String(started?.callId ?? "");
         if (call !== session) {
           // 接通比挂断慢了一步：这一场没人要了，替她把后端那场也收掉，不留空会话。
-          if (callId) void api("POST", "call/end", { agentId, callId }, { timeoutMs: 15000 }).catch(() => {});
+          if (callId) void requestCallEnd(agentId, callId).catch(() => {});
           return;
         }
         if (!callId) throw new Error("这会儿打不通");
@@ -9663,7 +9683,12 @@
     });
     el.callHold?.addEventListener("contextmenu", (event) => event.preventDefault());
     // 页面收起/卸载：麦和播放器当场放掉，不留一路没人管的录音。
-    window.addEventListener("pagehide", () => { stopRingtone(); if (call) void closeCall(); });
+    // 真正离开（不是进 bfcache）时把已接通的那一场也用 keepalive 尽力交回后端。
+    window.addEventListener("pagehide", (event) => {
+      stopRingtone();
+      if (event?.persisted || !call) return;
+      void closeCall({ hangup: true, keepalive: true });
+    });
     el.pendingQuoteClear.addEventListener("click", () => {
       clearPendingQuote();
       setStatus("已取消引用");

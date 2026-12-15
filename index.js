@@ -80,6 +80,7 @@ import { collectUsage } from "./lib/usage-stats.js";
 import { recordUsageCall } from "./lib/usage-book.js";
 import { registerPersonalityTool } from "./lib/personality-tool.js";
 import { registerListenTogetherTool } from "./lib/listen-together-tool.js";
+import { readCallAction, nextInvite, withdrawsInvite, promisedTrack } from './lib/call-actions.js';
 import { TOGETHER_TOOL, TOGETHER_TOOL_NAME, createTogetherChatTool, asksMusicInvite, unconfirmedInvite } from "./lib/listen-together-chat.js";
 import { makeTogetherInviteId, togetherInviteId } from "./lib/listen-together-core.js";
 import { MUSIC_LOOKUP_TOOL, createMusicLookupTool } from "./lib/music-lookup-tool.js";
@@ -848,6 +849,7 @@ export function apply(ctx) {
   try { registerUsageQuery(ctx); }
   catch { ctx.logger?.error?.("[chahuahui] 用量查询工具注册失败，其余功能继续装载"); }
   const diagnostics = createDiagnostics(ctx.dataDir);
+  let archiveIdleCalls = null;
   // 电脑那边手上有没有活（2026-11-28）：宿主每一轮开工与收尾的事件配对推断。
   // 只存在内存里：重启后回到“手上没事”，比带着一个过期的“忙”强。
   let workBusy = createWorkBusy();
@@ -1661,6 +1663,17 @@ export function apply(ctx) {
   const togetherAskBook = createTogetherAskBook(ctx.dataDir);
 
   /** 造一起听工具的那套依赖：tick 与聊天走同一份，不各写一遍。 */
+  // 两条入口共用执行、门禁及投递回执。明确约定的曲目不改变播放队列。
+  async function issueMusicInvite(agentId, title = '', reply = '') {
+    const deps = togetherToolDeps(agentId);
+    if (title) {
+      const selected = promisedTrack(title, currentPartnerTrack(agentId), musicLists.of(agentId));
+      if (!selected) return { isError: true, text: '自己的歌单里没能唯一确定约好的那首歌，没发出邀请。' };
+      deps.currentPlaying = () => selected;
+    }
+    return createTogetherChatTool(deps)({ name: TOGETHER_TOOL_NAME, arguments: { action: 'invite', reply } });
+  }
+
   function togetherToolDeps(agentId) {
     return {
       playback: musicPlayback,
@@ -12057,6 +12070,9 @@ export function apply(ctx) {
      * 什么时候该用、什么时候别乱邀，交给工具描述里的纪律去管。
      */
     const musicRequest = asksMusicInvite(latestUser?.text) && !/电话|打给我|查歌|歌单/u.test(latestUser.text);
+    const repeatTrack = musicRequest && /再|重新|刚才|上次/u.test(latestUser.text) && /邀|一起听/u.test(lastAssistantText)
+      ? lastAssistantText.match(/《([^》]+)》/u)?.[1] : '';
+    const requestedTitle = musicRequest ? (latestUser.text.match(/《([^》]+)》/u)?.[1] || repeatTrack || '') : '';
     let inviteAttempted = false;
     let inviteDelivered = false;
     const togetherWaiting = () => {
@@ -12110,21 +12126,9 @@ export function apply(ctx) {
               return { text: "这一轮看到的邀请已经过去了，不要把它当成新的一场。", isError: true };
             }
           }
-          const result = await createTogetherChatTool({
-            playback: musicPlayback,
-            musicLists,
-            sendInvite: sendTogetherInvite,
-            // 邀的是 ta 此刻在放的那首：官方口是 partnerPlayingFor，这里补上所属歌单。
-            currentPlaying: currentPartnerTrack,
-            // 切歌与退场要的东西：队列、今天第几遍的账、判断是不是改编舞曲的那套。
-            musicQueue,
-            musicSolo,
-            plays: musicPlays,
-            judge: { byTitle: judgeByTitle },
-            now: () => new Date(),
-            day: dayKey(new Date()),
-            agentId,
-          })(payload);
+          const result = payload?.arguments?.action === 'invite'
+            ? await issueMusicInvite(agentId, requestedTitle, payload.arguments.reply)
+            : await createTogetherChatTool(togetherToolDeps(agentId))(payload);
           if (payload?.arguments?.action === 'invite') {
             inviteAttempted = true;
             inviteDelivered ||= !result.isError;
@@ -12200,7 +12204,7 @@ export function apply(ctx) {
         const seesImages = !candidate || !modelCatalog || catalogRowSupportsImage(modelCatalog, candidate);
         if (!seesImages) await describeImagesForDegradedModel(agentId, messages, signal);
         try {
-          const inviteHint = musicRequest && !togetherWaiting() ? '她在请你发一起听邀请卡。愿意就直接用 chahuahui_listen_together 的 invite，以送达结果为准；不想邀可以明说。' : '';
+          const inviteHint = musicRequest && !togetherWaiting() ? '她在请你发一起听邀请卡。她明确点名的《歌名》会从你自己的歌单精确匹配，其他情况邀正在播的歌。愿意就直接用 chahuahui_listen_together 的 invite，以送达结果为准；不想邀可以明说。' : '';
           const finalSystem = [system, inviteHint, lifePlacesPrompt({ ...store.getGlobalSettings(), lifeCity: effectiveCityFor(agentId).city }), imagePromptText, imageFirstText, stickerLimitText, errandOwedText,
                imageEnabled && stickerSourceNow ? '【自制表情的设计交接】如果你要做她刚提的表情包，并说了具体造型，在末尾用唯一一个隐藏标记 [生图:{"prompt":"只写定好的视觉改动，例如帽檐向一侧压、双眼半睁","self":true}]。它是这张表情的画面要求，不会另拍一张照片；没定新细节就不写。' : "",
                stickerCommissionText,
@@ -12268,7 +12272,23 @@ export function apply(ctx) {
       !/不想|不方便|不了|先不|不行|等会|稍后|晚点|改天|拒绝|没在放|没歌|下次|再说/u.test(generated.text);
     if (!generated.unavailable && !inviteAttempted && (missingAction || needsInviteCorrection(generated.text)) && !supersededResult('invite')) {
       diagnostics({ event: 'music.together.invite.repair', agentId });
-      const retry = await callModel(systemPrompt + '\n\n刚才没有发出一起听邀请卡。重新回答：想邀请就用 chahuahui_listen_together 的 invite，只能邀当前正在播的歌。曲目不符或不想邀就照实说，别用口头邀请代替卡片。', true);
+      const retry = await callModel(systemPrompt + '\n\n刚才没有发出一起听邀请卡。重新回答：想邀请就用 chahuahui_listen_together 的 invite，以实际回执为准。曲目不符或不想邀就照实说，别用口头邀请代替卡片。', true);
+      // 两次均明确承诺、她本轮确实请邀歌、没有执行过动作时，复用通话约定的投递口。
+      // 普通跟进、拒绝、改天、撤回和已经尝试失败的动作均不自动重发。
+      if (!retry.unavailable && musicRequest && !inviteAttempted && !togetherWaiting() &&
+          !isListeningTogetherWith(agentId) && !supersededResult('invite-promise')) {
+        const request = repeatTrack && !latestUser.text.includes('《') ? latestUser.text + '《' + repeatTrack + '》' : latestUser.text;
+        const commitment = text => nextInvite(null, request, { text: String(text || '').trim() });
+        const first = commitment(generated.text);
+        const second = commitment(retry.text);
+        if (first && second && first.title === second.title) {
+          const result = await issueMusicInvite(agentId, first.title);
+          inviteAttempted = true;
+          inviteDelivered = !result.isError;
+          diagnostics({ event: 'music.together.invite.fulfilled', agentId, ok: inviteDelivered });
+          retry.text = result.isError ? '刚才说好的一起听邀请没发出去。' : '邀请卡发过去啦，点「来听」就好。';
+        }
+      }
       if (!retry.unavailable) generated = retry;
     }
     // 模型回来了就要先查，不能等 unavailable / 空正文那些早退走完。
@@ -16177,6 +16197,7 @@ export function apply(ctx) {
       // 不会把模型和合成白跑第二遍；挂断之后的回包一律不算数。
       // 通话本身不往聊天里落字，正常挂断了才把两边真的收到的话存成一份通话记录。
       const callSessions = new Map();
+      const endedCalls = new Map(); // 最近的回执即可；旧请求即使被淘汰也不会再次落库。
       const CALL_IDLE_MS = 15 * 60_000;
       // 拨号：她点了电话之后，先记一条“正在响”，接不接由判定决定（2026-12-14）。
       // 响的时间是她等的那几秒，过时就算这通没打通，不留下任何会话。
@@ -16188,11 +16209,23 @@ export function apply(ctx) {
       // 只留最近几轮给后两段认领：认不回的轮次说明界面已经错过了，别一直挂着录音。
       const CALL_PENDING_TURNS = 8;
 
+      // 关页时结束请求可能没送达。复用已有巡检归档，不在十几分钟后补发过时的邀请。
+      archiveIdleCalls = () => {
+        for (const session of callSessions.values()) {
+          if (Date.now() - session.at <= CALL_IDLE_MS) continue;
+          try { archiveCall(session, session.at); }
+          catch { diagnostics({ event: 'call.archive.failed', agentId: session.agentId }); }
+        }
+      };
+
       function callSessionOf(agentId, callId) {
         const key = String(callId ?? "");
         const session = callSessions.get(key) ?? null;
         if (!session || session.agentId !== agentId) return null;
-        if (Date.now() - session.at > CALL_IDLE_MS) { callSessions.delete(key); return null; }
+        if (Date.now() - session.at > CALL_IDLE_MS) {
+          archiveCall(session, session.at);
+          return null;
+        }
         return session;
       }
 
@@ -16268,6 +16301,7 @@ export function apply(ctx) {
             `【电话里】你是${partnerName}，正跟${USER_NAME}打电话，她刚说完，直接接话。`,
             "像真的在讲电话：口语、短句，一到两句，最多六十个字；不分条、不写旁白或动作、不描述画面、不发链接、不念表情。",
             "听不清或不知道该说什么，就照实问一句，别硬接。",
+            "电话里不能发一起听卡。只有你明确答应挂断后马上邀请她听歌时，句末加 [[INVITE_AFTER_CALL]]；约定具体曲目就用《歌名》说清楚，否则邀你正在播的歌。她邀你、只聊音乐、约改天都不加。取消约定用 [[CANCEL_INVITE]]。可以和挂断标记连用，别提前说已发。",
             "不管谁打来的，你觉得聊完了、想去忙或不想继续，都可以主动结束电话。决定现在挂断时，先用自己的话道别，在最后加 [[END_CALL]]，说完就会挂断。还想聊、只是在问要不要挂或转述别人的话时不加。",
           ].filter(Boolean).join("\n\n"),
           messages: [...recent, ...said],
@@ -16279,10 +16313,9 @@ export function apply(ctx) {
           allowUtilityFallback: false,
           usageTag: { agentId, kind: "chat" },
         });
-        const raw = String(result.text ?? '').trim();
-        const hangup = raw.endsWith('[[END_CALL]]');
-        const replyText = stripTimeHeader(cleanVoice(raw.replaceAll('[[END_CALL]]', ''), 'voice')).trim().slice(0, 200);
-        return { replyText, hangup };
+        const action = readCallAction(stripTimeHeader(String(result.text ?? '').trim()));
+        const replyText = cleanVoice(action.text, 'voice').trim().slice(0, 200);
+        return { ...action, replyText };
       }
 
       /**
@@ -16669,6 +16702,7 @@ export function apply(ctx) {
         const turnId = `turn_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
         const at = new Date().toISOString();
         // 只有真的听到的话才进记录：没听清、没接上、没合成的都不算。
+        if (withdrawsInvite(asr.text)) session.invite = null;
         session.turns.push({ role: "user", text: asr.text, at, durationMs: asr.durationMs || normalized.durationMs });
         session.pending.set(turnId, {
           id: turnId, at, transcript: asr.text, durationMs: asr.durationMs || normalized.durationMs,
@@ -16698,6 +16732,7 @@ export function apply(ctx) {
           const draft = await draftCallReply(agentId, session);
           replyText = draft.replyText;
           turn.hangup = draft.hangup;
+          turn.action = draft;
         } catch (error) {
           diagnostics({ event: "call.reply.failed", agentId, error: describeError(error) });
         } finally {
@@ -16709,6 +16744,9 @@ export function apply(ctx) {
           return callStageError(c, "ended");
         }
         if (!replyText) return callJsonError(c, 503, "CALL_REPLY_EMPTY", "这轮没接上话");
+        if (session.turns.at(-1)?.role === 'user' && session.turns.at(-1)?.text === turn.transcript) {
+          session.invite = nextInvite(session.invite ?? null, turn.transcript, turn.action);
+        }
         session.turns.push({ role: "assistant", text: replyText, at: new Date().toISOString() });
         turn.replyText = replyText;
         session.at = Date.now();
@@ -16735,6 +16773,7 @@ export function apply(ctx) {
         const turnId = `turn_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
         const at = new Date().toISOString();
         // 打字来的那句也算真的说过：跟录音转写落同一种账，挂断后通话记录里能看到。
+        if (withdrawsInvite(text)) session.invite = null;
         session.turns.push({ role: "user", text, at, durationMs: 0 });
         session.pending.set(turnId, {
           id: turnId, at, transcript: text, durationMs: 0,
@@ -16791,6 +16830,40 @@ export function apply(ctx) {
         return c.json({ ok: true, audio });
       });
 
+      function archiveCall(session, endedAt = Date.now()) {
+        const { agentId, callId } = session;
+        if (!session.turns.length) {
+          callSessions.delete(callId);
+          diagnostics({ event: 'call.ended.empty', agentId, callId });
+          return null;
+        }
+        const durationMs = Math.max(0, endedAt - Date.parse(session.startedAt));
+        const minutes = Math.floor(durationMs / 60_000);
+        const seconds = Math.floor((durationMs % 60_000) / 1000);
+        const stored = store.appendMessage(agentId, {
+          role: "assistant",
+          text: `通话 ${minutes ? `${minutes} 分 ` : ""}${seconds} 秒`,
+          kind: "call",
+          call: {
+            startedAt: session.startedAt,
+            endedAt: new Date(endedAt).toISOString(),
+            durationMs,
+            turns: session.turns.slice(0, CALL_TRANSCRIPT_TURNS),
+          },
+          proactive: true,
+          form: "word",
+          proactiveKind: "call",
+          proactiveExpression: "call",
+        });
+        // 写入成功后再释放；若存储失败，原场次还在，前端可以用同一编号重试。
+        if (!stored) throw new Error('通话记录保存失败');
+        callSessions.delete(callId);
+        endedCalls.set(callId, { agentId, messageId: stored.id });
+        if (endedCalls.size > 100) endedCalls.delete(endedCalls.keys().next().value);
+        diagnostics({ event: 'call.ended', agentId, callId, turns: session.turns.length, durationMs });
+        return stored;
+      }
+
       app.post("/call/end", async (c) => {
         const body = await c.req.json().catch(() => ({}));
         const agentId = String(body?.agentId ?? "").trim();
@@ -16801,35 +16874,29 @@ export function apply(ctx) {
           diagnostics({ event: "call.end.rejected", agentId, callId });
           return callJsonError(c, 403, "CALL_FORBIDDEN", "这一场不是这位伙伴的电话");
         }
-        if (session) callSessions.delete(callId);
-        // 已经散场了（或空闲过期被清掉）：没有可归档的就当结束，什么都不落。
-        if (!session) return c.json({ ok: true, saved: false });
-        const started = Date.parse(session.startedAt) || Date.now();
-        const durationMs = Math.max(0, Date.now() - started);
-        // 交给记录的都是真的收到的东西：她那句来自转写，ta 那句来自接话；没接上 / 没合成的都不补。
-        if (!session.turns.length) {
-          diagnostics({ event: "call.ended.empty", agentId, callId });
-          return c.json({ ok: true, saved: false });
+        if (!session) {
+          const prior = endedCalls.get(callId);
+          return c.json(prior && prior.agentId === agentId
+            ? { ok: true, saved: true, messageId: prior.messageId, repeated: true }
+            : { ok: true, saved: false });
         }
-        const minutes = Math.floor(durationMs / 60_000);
-        const seconds = Math.floor((durationMs % 60_000) / 1000);
-        const stored = store.appendMessage(agentId, {
-          role: "assistant",
-          text: `通话 ${minutes ? `${minutes} 分 ` : ""}${seconds} 秒`,
-          kind: "call",
-          call: {
-            startedAt: session.startedAt,
-            endedAt: new Date().toISOString(),
-            durationMs,
-            turns: session.turns.slice(0, CALL_TRANSCRIPT_TURNS),
-          },
-          proactive: true,
-          form: "word",
-          proactiveKind: "call",
-          proactiveExpression: "call",
-        });
-        diagnostics({ event: "call.ended", agentId, callId, turns: session.turns.length, durationMs });
-        return c.json({ ok: true, saved: Boolean(stored), messageId: stored?.id ?? null });
+        const expired = Date.now() - session.at > CALL_IDLE_MS;
+        const stored = archiveCall(session, expired ? session.at : Date.now());
+        if (!stored) return c.json({ ok: true, saved: false });
+        if (session.invite && !expired) {
+          const result = await issueMusicInvite(agentId, session.invite.title).catch(() => ({ isError: true }));
+          diagnostics({ event: 'music.together.after-call', agentId, ok: !result.isError });
+          if (result.isError) {
+            const reason = String(result.text ?? '');
+            const note = /唯一确定/u.test(reason) ? '我没在自己的歌单里找到能确定的那一版，先不乱邀了。'
+              : /没在放歌/u.test(reason) ? '我这边还没放歌，刚才说的邀请没发出去。'
+              : /她正放/u.test(reason) ? '你那边正放着歌，我没另发邀请。'
+              : /已经邀过/u.test(reason) ? '上一张邀请卡还在等你点，我没重复发。'
+              : '刚才说好的一起听邀请没发出去。';
+            store.appendMessage(agentId, { role: 'assistant', text: note, proactive: true });
+          }
+        }
+        return c.json({ ok: true, saved: true, messageId: stored.id });
       });
 
       app.post("/turns", async (c) => {
@@ -19920,6 +19987,7 @@ export function apply(ctx) {
   // 三层巡检串着跑，不并行：并行时投喂可能先落盘，紧接着主动联系又发一条，
   // 同一分钟里两个动作叠着出站。串起来后，投喂那轮看到的是主动那轮更新完的账。
   const timer = setInterval(() => {
+    archiveIdleCalls?.();
     void recoverPendingReplies();
     void runProactiveTick()
       .then(() => runAwaitingTick())

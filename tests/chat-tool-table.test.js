@@ -133,6 +133,20 @@ for (const repair of [false, true, "resend"]) test((repair ? "先口头邀请后
   app.models.release(second, "邀出去了。");
 });
 
+for (const repeat of [false, true]) test('明确请邀歌且连续两次都答应却漏工具，仍只发一张约定曲目的卡：' + repeat, async () => {
+  const app = await bootChahuahui({ seed(store, ctx) {
+    if (repeat) store.appendMessage('nova', { role: 'assistant', text: '我也点起《晚风》了 邀请发出去了 你那边有了没' });
+    createMusicLists(ctx.dataDir).createWithTracks({ agentId: 'nova', name: '晚上听', tracks: [{ id: '98765', title: '晚风', artists: '歌手' }] });
+  }});
+  const text = repeat ? '你再邀请我一次？' : '你再邀请我一起听《晚风》吧';
+  app.models.answer(req => String(req.messages?.at(-1)?.content).endsWith(text), repeat ? '要得 我再点一次\n怪了 我这边点了没反应 卡起的 你那边有没有冒出来嘛' : '要得，我这就邀请你一起听《晚风》。');
+  await app.request('POST', '/turns', { json: { agentId: 'nova', text, watching: true } });
+  const cards = () => reopenThread(app.dataDir, 'nova').filter(row => row.kind === 'music-invite');
+  for (let i = 0; i < 80 && !cards().length; i++) await new Promise(resolve => setTimeout(resolve, 40));
+  assert.equal(cards().length, 1);
+  assert.equal(cards()[0].musicInvite.track.title, '晚风');
+});
+
 test("工具表：九件工具各自带 schema/可用判断/执行，没给的不执行", () => {
   const source = fs.readFileSync(new URL("../index.js", import.meta.url), "utf8");
   assert.match(source, /const chatToolTable = \[/);

@@ -131,7 +131,7 @@ function makeDom() {
       docListeners[type] = (docListeners[type] || []).filter((each) => each !== fn);
     },
   };
-  return { doc, ids, el: (id) => doc.getElementById(id) };
+  return { doc, ids, el: (id) => doc.getElementById(id), listeners: docListeners };
 }
 
 const realSetTimeout = globalThis.setTimeout;
@@ -339,7 +339,12 @@ async function withClient(t) {
   };
   const replyAudios = () => audios.filter((audio) => audio.src.startsWith("data:audio"));
   const endCalls = () => net.calls.filter((row) => row.path.includes("/api/call.end"));
-  const timers3000 = () => [...fakeTimeouts.values()].filter((handle) => handle.ms === 3000);
+  const fakeTimersWith = (ms) => [...fakeTimeouts.values()].filter((handle) => handle.ms === ms);
+  const timers3000 = () => fakeTimersWith(3000);
+  const timers500 = () => fakeTimersWith(500);
+  const fireDoc = (type, event = {}) => {
+    for (const fn of [...(dom.listeners[type] ?? [])]) fn(event);
+  };
   const runTimer = (handle) => {
     assert.ok(fakeTimeouts.has(handle.id), "定时器应该还在等");
     fakeTimeouts.delete(handle.id);
@@ -354,7 +359,9 @@ async function withClient(t) {
     replyAudios,
     endCalls,
     timers3000,
+    timers500,
     runTimer,
+    fireDoc,
     answerCall,
     say,
     setAudioReject(value) { audioPlayReject = Boolean(value); },
@@ -544,4 +551,67 @@ test("普通通话不变：没有 hangup:true 时播完也不自动挂", async (
   assert.equal(h.endCalls().length, 0, "普通通话不该自动挂");
   assert.equal(h.timers3000().length, 0, "普通通话不该挂兜底挂断");
   assert.equal(h.el("callPage").hidden, false, "通话页还开着");
+});
+
+test("call.end 失败：短延时只重试一次，固定原 callId，不无限重试", async (t) => {
+  const h = await withClient(t);
+  h.net.set("call.end", () => { throw new Error("offline"); });
+
+  await h.answerCall("c1", "tok1");
+  h.el("callHangup").click();
+  await waitFor(() => h.endCalls().length === 1 && h.timers500().length === 1, "第一次失败后应排一次重试");
+  assert.equal(h.endCalls()[0].init.keepalive, undefined, "手动挂断的首次请求不带 keepalive");
+  assert.equal(h.timers500()[0].ms, 500);
+  await tick(20);
+  assert.equal(h.endCalls().length, 1, "还没到重试时间");
+
+  h.runTimer(h.timers500()[0]);
+  await waitFor(() => h.endCalls().length === 2, "500ms 后应该重试一次");
+  assert.deepEqual(h.endCalls()[1].body, { agentId: "A", callId: "c1" }, "重试还是原来那一场");
+  await tick(30);
+  assert.equal(h.endCalls().length, 2, "重试也失败就停，不再无限重试");
+  assert.equal(h.timers500().length, 0, "不再排第三次重试");
+  assert.equal(h.el("callPage").hidden, true);
+});
+
+test("失败重试固定旧 callId：期间开新通话也不误挂", async (t) => {
+  const h = await withClient(t);
+  let failed = false;
+  h.net.set("call.end", ({ body }) => {
+    if (!failed && body?.callId === "c1") { failed = true; throw new Error("offline"); }
+    return h.net.ok({});
+  });
+
+  await h.answerCall("c1", "tok1");
+  h.el("callHangup").click();
+  await waitFor(() => h.endCalls().length === 1 && h.timers500().length === 1, "旧通话挂断失败后等着重试");
+
+  await h.answerCall("c2", "tok2");
+  h.runTimer(h.timers500()[0]);
+  await waitFor(() => h.endCalls().length === 2, "重试请求应该发出");
+  assert.deepEqual(h.endCalls()[1].body, { agentId: "A", callId: "c1" }, "重试只挂旧的那一场");
+  await tick(20);
+  assert.equal(h.endCalls().length, 2);
+  assert.equal(h.el("callPage").hidden, false, "新通话还开着");
+  assert.equal(h.el("callPageWho").textContent, "阿岚");
+});
+
+test("pagehide：真正离开用 keepalive 结束；bfcache 不算离开；已结束不重复", async (t) => {
+  const h = await withClient(t);
+
+  await h.answerCall("c1", "tok1");
+  h.fireDoc("pagehide", { persisted: true });
+  await tick(20);
+  assert.equal(h.endCalls().length, 0, "进 bfcache 还会回来，不许挂断");
+  assert.equal(h.el("callPage").hidden, false, "通话页还开着");
+
+  h.fireDoc("pagehide", { persisted: false });
+  await waitFor(() => h.endCalls().length === 1, "真正离开时应该结束已接通通话");
+  assert.equal(h.endCalls()[0].init.keepalive, true, "离开页面走 keepalive");
+  assert.deepEqual(h.endCalls()[0].body, { agentId: "A", callId: "c1" });
+  assert.equal(h.el("callPage").hidden, true);
+
+  h.fireDoc("pagehide", { persisted: false });
+  await tick(20);
+  assert.equal(h.endCalls().length, 1, "已经结束的场次不许重复挂");
 });

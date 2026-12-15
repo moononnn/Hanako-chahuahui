@@ -3991,6 +3991,7 @@ export function startMobileClient(doc = document, { analyzeBackground = analyzeB
   };
   // call.reply 说 hangup:true，但没声音或声音放不出来时：字幕留这么久再挂。
   const CALL_HANGUP_FALLBACK_MS = 3000;
+  const CALL_END_RETRY_DELAY_MS = 500;
   const callEl = {
     invite: $("callInvite"),
     inviteWho: $("callInviteWho"),
@@ -4213,7 +4214,24 @@ export function startMobileClient(doc = document, { analyzeBackground = analyzeB
     }
   }
 
-  async function callHangup() {
+  // 挂断请求失败只重试一次，固定这一场的 callId：不碰新开的那一通，也不无限重试。
+  async function callEndRequest(agentId, callId, { keepalive = false } = {}) {
+    const send = () => api("call.end", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ agentId, callId }),
+      ...(keepalive ? { keepalive: true } : {}),
+    }, { timeoutMs: keepalive ? 5000 : 15000 });
+    try {
+      return await send();
+    } catch (error) {
+      if (keepalive) throw error;
+      await new Promise((resolve) => setTimeout(resolve, CALL_END_RETRY_DELAY_MS));
+      return await send();
+    }
+  }
+
+  async function callHangup({ keepalive = false } = {}) {
     const callId = call.callId;
     const agentId = call.agentId;
     callClearHangupTimer();
@@ -4228,12 +4246,9 @@ export function startMobileClient(doc = document, { analyzeBackground = analyzeB
     if (callEl.page) callEl.page.hidden = true;
     if (!callId) return;
     try {
-      await api("call.end", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ agentId, callId }),
-      }, { timeoutMs: 15000 });
+      await callEndRequest(agentId, callId, { keepalive });
     } catch { /* 挂断没送到也不追着她报 */ }
+    if (keepalive) return;
     if (state.chatOpen && state.agent?.id === agentId) void pull();
   }
 
@@ -4564,7 +4579,11 @@ export function startMobileClient(doc = document, { analyzeBackground = analyzeB
       clearReveal();
     }
   });
-  doc.addEventListener("pagehide", () => { callStopRing(); });
+  doc.addEventListener("pagehide", (event) => {
+    callStopRing();
+    if (event?.persisted || !call.callId) return; // 进 bfcache 还会回来；没接通也没什么可挂
+    void callHangup({ keepalive: true });
+  });
 
   boot();
   return {

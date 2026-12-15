@@ -465,7 +465,13 @@ test("面板：接通就用 call-capture 播收音，三个接口按次序上字
 
   // 晚到的 call/start 留下的空会话要收尾；旧那场的结束回包不能盖新通话的状态。
   assert.match(block, /接通比挂断慢了一步/);
-  assert.match(block, /api\("POST", "call\/end", \{ agentId, callId \}/, "晚到那场也得去后端挂掉");
+  assert.match(block, /requestCallEnd\(agentId, callId\)/, "晚到那场也得去后端挂掉");
+  assert.match(block, /const send = \(\) => api\("POST", "call\/end", \{ agentId, callId \}/, "挂断固定传这一场的 callId");
+  assert.match(block, /if \(keepalive\) throw error;/, "离开页面走 keepalive 时不再等重试");
+  assert.match(PANEL, /if \(keepalive\) init\.keepalive = true;/, "keepalive 要落到实际 fetch 的 init 上");
+  assert.match(PANEL, /window\.addEventListener\("pagehide", \(event\) => \{/, "页面离开用 pagehide 判断");
+  assert.match(PANEL, /if \(event\?\.persisted \|\| !call\) return;/, "进 bfcache 不算离开，不许挂断");
+  assert.match(PANEL, /void closeCall\(\{ hangup: true, keepalive: true \}\)/, "真正离开时用 keepalive 尽力结束已接通通话");
   const closeBody = block.slice(block.indexOf("async function closeCall("), block.indexOf("async function openCall("));
   assert.match(closeBody, /session\.generation !== callGeneration/, "旧结束回包不许盖新一通的界面");
 
@@ -479,4 +485,97 @@ test("面板：接通就用 call-capture 播收音，三个接口按次序上字
   assert.match(opening, /call\/speak/, "开场白走 /call/speak 合成");
   assert.match(opening, /playCallAudio/, "合成后真的播出来");
   assert.match(opening, /callNote\("ta", line\)/, "播完才落成 ta 的气泡");
+});
+
+test('挂断失败：短延时重试一次、固定原 callId、不误伤新通话、失败两次就停', async () => {
+  const { runInNewContext } = await import('node:vm');
+  const closeBlock = PANEL.slice(
+    PANEL.indexOf('const CALL_END_RETRY_DELAY_MS = 500;'),
+    PANEL.indexOf('async function openCall('),
+  );
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+  function harness(apiImpl) {
+    const requests = [];
+    const statuses = [];
+    const appended = [];
+    const timers = [];
+    const el = { callView: { hidden: false, classList: { remove() {} }, dataset: {} } };
+    const sandbox = {
+      call: null,
+      callGeneration: 1,
+      current: 'nova',
+      el,
+      api: (...args) => {
+        if (args[2]) args[2] = JSON.parse(JSON.stringify(args[2]));
+        requests.push(args);
+        return apiImpl(args, requests.length);
+      },
+      stopCallPlayer() {},
+      setCallCaption() {},
+      setCallHold() {},
+      appendNew: async (id) => { appended.push(id); },
+      setStatus: (text) => { statuses.push(text); },
+      clearInterval() {},
+      setTimeout: (fn, ms) => { timers.push({ fn, ms }); return timers.length; },
+    };
+    const fn = runInNewContext(closeBlock + '; ({ closeCall, requestCallEnd })', sandbox);
+    return {
+      fn, sandbox, requests, statuses, appended, timers,
+      setCall(callId, generation = 1) {
+        sandbox.call = { agentId: 'nova', callId, generation, turnSeq: 0 };
+        sandbox.callGeneration = generation;
+      },
+    };
+  }
+
+  // 第一次失败：等 500ms 再重试，只重试一次，回包后照常收尾。
+  const retry = harness((_, n) => n === 1 ? Promise.reject(new Error('掉线')) : Promise.resolve({ saved: true }));
+  retry.setCall('c1');
+  const running = retry.fn.closeCall({ hangup: true });
+  await settle();
+  assert.equal(retry.requests.length, 1);
+  assert.deepEqual(retry.requests[0].slice(0, 3), ['POST', 'call/end', { agentId: 'nova', callId: 'c1' }]);
+  assert.equal(retry.timers.length, 1);
+  assert.equal(retry.timers[0].ms, 500, "失败后短延时重试");
+  retry.timers[0].fn();
+  await running;
+  assert.equal(retry.requests.length, 2);
+  assert.deepEqual(retry.requests[1].slice(0, 3), ['POST', 'call/end', { agentId: 'nova', callId: 'c1' }], "重试还是原来那一场");
+  assert.deepEqual(retry.statuses, ['通话结束']);
+
+  // 连续失败两次就停：不再排第三次定时器，也不无限重试。
+  const dead = harness(() => Promise.reject(new Error('一直掉线')));
+  dead.setCall('c2');
+  const deadRun = dead.fn.closeCall({ hangup: true });
+  await settle();
+  assert.equal(dead.requests.length, 1);
+  assert.equal(dead.timers.length, 1);
+  dead.timers[0].fn();
+  await deadRun;
+  assert.equal(dead.requests.length, 2, "最多两次请求");
+  assert.equal(dead.timers.length, 1, "不再安排下一次重试");
+  assert.deepEqual(dead.statuses, ['通话已挂断']);
+
+  // 重试等待期间接了新一通：重试仍然只挂旧 callId，旧回包不许盖新通话。
+  const race = harness((_, n) => n === 1 ? Promise.reject(new Error('掉线')) : Promise.resolve({ saved: true }));
+  race.setCall('old-call', 1);
+  const raceRun = race.fn.closeCall({ hangup: true });
+  await settle();
+  race.sandbox.call = { agentId: 'nova', callId: 'new-call', generation: 2, turnSeq: 0 };
+  race.sandbox.callGeneration = 2;
+  race.timers[0].fn();
+  await raceRun;
+  assert.deepEqual(race.requests[1].slice(0, 3), ['POST', 'call/end', { agentId: 'nova', callId: 'old-call' }]);
+  assert.equal(race.sandbox.call.callId, 'new-call', "新通话还在");
+  assert.deepEqual(race.appended, [], "旧结束不许刷新新通话");
+  assert.deepEqual(race.statuses, [], "旧状态不许盖新通话");
+
+  // keepalive 离开页面：不等重试，失败就直接结束尝试，并确实传 keepalive 给 api。
+  const leave = harness(() => Promise.reject(new Error('页面走了')));
+  leave.setCall('c3');
+  await leave.fn.closeCall({ hangup: true, keepalive: true });
+  assert.equal(leave.requests.length, 1);
+  assert.equal(leave.requests[0][3].keepalive, true, "离开时请求带 keepalive");
+  assert.equal(leave.timers.length, 0, "keepalive 失败不再排重试");
 });

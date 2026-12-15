@@ -13,6 +13,7 @@ import assert from "node:assert/strict";
 
 import { bootChahuahui, reopenThread } from "./helpers/app-harness.js";
 
+import { createMusicLists } from '../lib/music-lists.js';
 const AGENT = "nova";
 const OTHER = "mika";
 const WEBM = Buffer.from("1a45dfa3a3428681", "hex");
@@ -80,12 +81,13 @@ function callShapeProblem(request) {
  * stages 记下三段实际发生的顺序：transcribe → model → tts。
  * shapeViolations 记下电话那条流递错的形状（桩子照宿主的原话把它打回去）。
  */
-async function boot(t, { asr = null, tts = "ok", answer = true, voiceModel = TTS_MODEL, voice = null } = {}) {
+async function boot(t, { songs = false, asr = null, tts = "ok", answer = true, voiceModel = TTS_MODEL, voice = null } = {}) {
   const spoken = [];
   const stages = [];
   const shapeViolations = [];
   const app = await bootChahuahui({ seed(store, ctx) {
     store.setGlobalSettings({ voiceModel });
+    if (songs) createMusicLists(ctx.dataDir).createWithTracks({ agentId: AGENT, name: '晚上听', tracks: [{ id: '12345', title: '晚风', artists: '歌手' }] });
     if (voice) store.setPartnerSettings(AGENT, { voice });
     const original = ctx.bus.request;
     ctx.bus.request = async (method, payload, ...rest) => {
@@ -192,6 +194,47 @@ for (const [line, hangup] of [['那先挂了，晚点聊。[[END_CALL]]', true],
     assert.equal(receipt.call.turns.at(-1).text, plain);
   });
 }
+
+for (const mode of ['promise', 'cancel', 'missing', 'implicit']) test(`挂断后邀歌：${mode}，归档一次、绝不提前发`, async t => {
+  const { app } = await boot(t, { songs: true, answer: false });
+  const callId = await startCall(app);
+  const say = text => app.request('POST', '/call/say', { json: { agentId: AGENT, callId, text } });
+  const end = () => app.request('POST', '/call/end', { json: { agentId: AGENT, callId } });
+  const title = mode === 'missing' ? '不在库里' : '晚风';
+  app.models.answer(req => String(req.systemPrompt).includes('【电话里】'), mode === 'implicit' ? '要得 我挂了哈' : '好，我挂了就邀你。[[INVITE_AFTER_CALL]][[END_CALL]]。');
+  const said = await say(`挂了电话邀请我一起听《${title}》吧`);
+  const res = await reply(app, callId, said.body.turnId);
+  assert.equal(res.body.hangup, true);
+  assert.doesNotMatch(res.body.replyText, /\[\[/);
+  assert.equal(reopenThread(app.dataDir, AGENT).length, 0);
+  if (mode === 'cancel') await say('算了，不用邀我了');
+  const [a,b] = await Promise.all([end(), end()]);
+  assert.ok(a.body.saved && b.body.saved);
+  assert.equal(a.body.messageId, b.body.messageId);
+  const thread = reopenThread(app.dataDir, AGENT);
+  assert.equal(thread[0].kind, 'call');
+  assert.equal(thread.length, mode === 'cancel' ? 1 : 2);
+  if (mode === 'missing') assert.match(thread[1].text, /没在自己的歌单/);
+  if (mode === 'promise' || mode === 'implicit') {
+    assert.equal(thread[1].kind, 'music-invite');
+    assert.equal(thread[1].musicInvite.track.title, '晚风');
+  }
+});
+
+test('语音通话中途答应邀歌，下一轮按口头道别收尾，先归档后发卡', async t => {
+  const { app } = await boot(t, { songs: true, answer: false, asr: () => asrReady('挂完电话邀请我听歌吧') });
+  const callId = await startCall(app);
+  const heard = await listen(app, callId);
+  app.models.answer(req => String(req.systemPrompt).includes('【电话里】') && !JSON.stringify(req.messages).includes('那你挂了吧'), '好，我挂了就邀你听《晚风》。');
+  app.models.answer(req => String(req.systemPrompt).includes('【电话里】') && JSON.stringify(req.messages).includes('那你挂了吧'), '要得 我挂了哈');
+  const first = await reply(app, callId, heard.body.turnId);
+  assert.equal(first.body.hangup, false);
+  const said = await app.request('POST', '/call/say', { json: { agentId: AGENT, callId, text: '好，那你挂了吧？' } });
+  assert.equal((await reply(app, callId, said.body.turnId)).body.hangup, true);
+  assert.equal(reopenThread(app.dataDir, AGENT).length, 0);
+  await app.request('POST', '/call/end', { json: { agentId: AGENT, callId } });
+  assert.deepEqual(reopenThread(app.dataDir, AGENT).map(row => row.kind), ['call','music-invite']);
+});
 
 test("一句话分三段走：先转写、再接话、最后才合成", async t => {
   const { app, spoken, stages } = await boot(t);
