@@ -256,7 +256,7 @@ dataDir/stickers/                                表情图库图片
 ## 兼容性
 
 - 这是个 Hana v2 应用（`manifestVersion: 2`），最低版本见 `manifest.json` 的 `minAppVersion`（站点导航里的茶杯小图标从 0.1020.0 起才认 `pageIcon`，低了整个应用会装载失败）
-- 图标一共三处，各归各位：卡片面上用的是新画的那张（`ui/assets/icon.png`），整页和并排两张卡共用；扩展列表和 App 管理里用的是另一张 App 图标（包根 `assets/icon.png`，走顶层 `manifest.icon`）；站点导航条上另有一只「薄荷绿茶与聊天气泡」的矢量版（`ui/assets/nav-icon-adaptive.svg`，描边颜色跟着宿主主题走，宿主的深浅色切换都看得清；宿主按 `ui/` 目录解析 `pageIcon`）。三份都跟着安装包走，不用另外下载
+- 图标一共三处，各归各位：卡片面上用的是新画的那张（`ui/assets/icon.webp`），整页和并排两张卡共用；扩展列表和 App 管理里用的是另一张 App 图标（包根 `assets/icon.png`，走顶层 `manifest.icon`）；站点导航条上另有一只「薄荷绿茶与聊天气泡」的矢量版（`ui/assets/nav-icon-adaptive.svg`，描边颜色跟着宿主主题走，宿主的深浅色切换都看得清；宿主按 `ui/` 目录解析 `pageIcon`）。三份都跟着安装包走，不用另外下载
 - 零额外运行时依赖（纯 Node，用 Hana 自带的运行时）
 - 支持独立窗口，卡片可以拖出来单独放；另有一张画布卡可以拖到主页面，跟 Hana 主对话框左右并排
 - 联网搜索和语音合成走的是应用在 `manifest.network.allowedHosts` 里声明的域名。如果你在设置里填了自定义的语音服务地址，它不在这个名单里时可能发不出去，换成默认的 MiniMax 或 MiMo 最稳
