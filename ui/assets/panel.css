@@ -3919,3 +3919,57 @@ button.music-src-tag:hover { background: #d7ebe1; color: var(--primary-ink, #2f6
 .call-invite-btn.is-accept { background: #7fa877; color: #fff; }
 .call-invite-btn:active { transform: scale(0.97); }
 .call-invite-btn:disabled { opacity: 0.6; cursor: default; }
+
+/* 伙伴发来的待回应一起听邀请（2026-12-15）：仿照来电浮条，摆在输入框上方、照常占位，
+   不盖住待发内容和回车钮；来电正在响时由 JS 先让位。 */
+.music-invite-float {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 8px;
+  padding: 9px 12px;
+  border-radius: 14px;
+  background: linear-gradient(180deg, rgba(250, 255, 251, 0.98), rgba(237, 247, 240, 0.98));
+  border: 1px solid rgba(93, 174, 142, 0.28);
+  box-shadow: 0 8px 22px rgba(49, 76, 62, 0.11);
+  animation: music-invite-float-in 0.22s ease-out;
+  position: relative;
+  z-index: 1;
+}
+.music-invite-float[hidden] { display: none; }
+@keyframes music-invite-float-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+.music-invite-float-head { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.music-invite-float-name { font-size: 13px; font-weight: 600; color: var(--primary-ink); }
+.music-invite-float-note {
+  font-size: 12px;
+  color: var(--ink-soft);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.music-invite-float-actions { display: flex; gap: 6px; flex: none; }
+.music-invite-float-btn {
+  font: inherit;
+  font-size: 12px;
+  line-height: 1;
+  padding: 7px 13px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  cursor: pointer;
+  transition: transform 0.12s ease, filter 0.12s ease;
+}
+.music-invite-float-btn.is-reject {
+  background: #edf4ef;
+  color: #4f6a5a;
+  border-color: rgba(93, 174, 142, 0.28);
+}
+.music-invite-float-btn.is-accept { background: var(--primary, #5dae8e); color: #fff; }
+.music-invite-float-btn:hover { filter: brightness(0.97); }
+.music-invite-float-btn:active { transform: scale(0.97); }
+.music-invite-float-btn:disabled { opacity: 0.6; cursor: default; }
+@media (prefers-reduced-motion: reduce) {
+  .music-invite-float { animation: none; }
+}

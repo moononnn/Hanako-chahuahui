@@ -1073,6 +1073,8 @@ export function startMobileClient(doc = document, { analyzeBackground = analyzeB
   const quoteDrop = $("quoteDrop");
   const togetherBar = $("togetherBar");
   const togetherText = $("togetherText");
+  const togetherSong = $("togetherSong");
+  let togetherExpiry = null;
   const togetherMain = $("togetherMain");
   const togetherSecond = $("togetherSecond");
   const fileInput = $("pickImage");
@@ -4047,12 +4049,14 @@ export function startMobileClient(doc = document, { analyzeBackground = analyzeB
   function callHideInvite() {
     if (callRingTimer) { clearTimeout(callRingTimer); callRingTimer = 0; }
     call.invite = null;
+    paintTogetherBar();
     if (callEl.invite) callEl.invite.hidden = true;
     callStopRing();
   }
 
   function callShowInvite(invite) {
     call.invite = invite;
+    paintTogetherBar();
     if (callEl.inviteWho) callEl.inviteWho.textContent = invite.name || "ta";
     if (callEl.inviteNote) callEl.inviteNote.textContent = String(invite?.note ?? "").trim() || "想给你打个电话";
     if (callEl.invite) callEl.invite.hidden = false;
@@ -4256,17 +4260,32 @@ export function startMobileClient(doc = document, { analyzeBackground = analyzeB
   // 手机没有播放器；这里只摆状态与「来听 / 一起听 / 不听了 / 算了」，点完让宿主去改那一场。
   function paintTogetherBar() {
     if (!togetherBar) return;
+    clearTimeout(togetherExpiry);
     const t = state.chatOpen ? state.together : null;
-    if (!t) { togetherBar.hidden = true; return; }
+    if (!t || t.agentId !== state.agent?.id || call.invite || (t.expiresAt && t.expiresAt <= Date.now())) {
+      togetherBar.hidden = true;
+      return;
+    }
+    if (t.expiresAt) {
+      togetherExpiry = setTimeout(paintTogetherBar, Math.max(0, t.expiresAt - Date.now()));
+      togetherExpiry?.unref?.();
+    }
+    const incoming = t.state === 'invited' && t.by === 'partner';
+    togetherBar.classList.toggle('is-incoming', incoming);
+    if (togetherSong) {
+      togetherSong.hidden = !incoming;
+      const shortTitle = String(t.title || '').replace(/^(?:【[^】]{1,24}】|\[[^\]]{1,24}\])\s*/u, '');
+      togetherSong.textContent = incoming ? (shortTitle || t.title || '一起听音乐') : '';
+    }
     const title = String(t.title ?? "").trim();
     const named = title ? `《${title}》` : "";
     let text = "";
     let main = "";
     let second = "";
     if (t.state === "invited" && t.by === "partner") {
-      text = `ta 邀你一起听${named}`;
+      text = (state.agent.name || 'ta') + ' 邀你一起听';
       main = "来听";
-      second = "算了";
+      second = "拒绝";
     } else if (t.state === "asked") {
       text = `ta 想跟你一起听${named}`;
       main = "一起听";
@@ -4301,19 +4320,23 @@ export function startMobileClient(doc = document, { analyzeBackground = analyzeB
     }
     if (!action) return;
     state.togetherBusy = true;
+    const epoch = state.epoch;
+    const same = () => state.epoch === epoch && state.agent?.id === t.agentId && state.together?.inviteId === t.inviteId;
     try {
       const data = await api("music.togetherAction", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ agentId: t.agentId, action, inviteId: t.inviteId, trackId: t.trackId }),
       }, { timeoutMs: 15000 });
+      if (!same()) return;
       state.together = data?.together ?? null;
       paintTogetherBar();
       const title = String(state.together?.title ?? "").trim();
       if (action === "accept" || action === "join") setStatus(title ? `一起听《${title}》` : "一起听");
-      else setStatus("这一场散了");
+      else setStatus(action === 'decline' ? '已拒绝一起听邀请' : '这一场散了');
       void pull();
     } catch (error) {
+      if (!same()) return;
       setStatus(String(error?.message || "这一场已经过去了"));
       void pull();
     } finally {

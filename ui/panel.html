@@ -331,6 +331,18 @@
           <div><strong>引用这条消息</strong><span class="pending-quote-body"><img class="pending-quote-thumb" id="pending-quote-thumb" alt="" hidden><span id="pending-quote-text"></span></span></div>
           <button type="button" id="pending-quote-clear" aria-label="取消引用">×</button>
         </div>
+        <!-- 伙伴发来的待回应一起听邀请（2026-12-15）：仿照来电浮条放在输入框上方，
+             只挂 15 分钟；聊天里的邀请卡照旧保留，这里只是多一个够得着的入口。 -->
+        <div class="music-invite-float" id="music-invite-float" hidden>
+          <div class="music-invite-float-head">
+            <span class="music-invite-float-name" id="music-invite-float-name"></span>
+            <span class="music-invite-float-note" id="music-invite-float-note"></span>
+          </div>
+          <div class="music-invite-float-actions">
+            <button class="music-invite-float-btn is-reject" id="music-invite-float-reject" type="button">拒绝</button>
+            <button class="music-invite-float-btn is-accept" id="music-invite-float-accept" type="button">来听</button>
+          </div>
+        </div>
         <!-- 来电邀请（2026-12-13）：只在响铃这几分钟里存在，接听进通话页，挂断就散。
              聊天记录里那一条是事后账，跟这块不是同一份。 -->
         <div class="call-invite" id="call-invite" hidden>
@@ -458,6 +470,11 @@
       callInviteNote: document.getElementById("call-invite-note"),
       callInviteAccept: document.getElementById("call-invite-accept"),
       callInviteReject: document.getElementById("call-invite-reject"),
+      musicInviteFloat: document.getElementById("music-invite-float"),
+      musicInviteFloatName: document.getElementById("music-invite-float-name"),
+      musicInviteFloatNote: document.getElementById("music-invite-float-note"),
+      musicInviteFloatAccept: document.getElementById("music-invite-float-accept"),
+      musicInviteFloatReject: document.getElementById("music-invite-float-reject"),
       imageFile: document.getElementById("image-file"),
       pendingImage: document.getElementById("pending-image"),
       pendingImageView: document.getElementById("pending-image-view"),
@@ -1264,6 +1281,10 @@
     /** 搜索结果里那几颗播放键（2026-12-03）：要跟着真实播放状态换形。 */
     let searchPlayMarks = [];
     let musicPlayback = null;
+    /** 输入框上方那条待回邀请浮条只挂 15 分钟；聊天卡和后端过期仍按原规则。 */
+    const MUSIC_INVITE_FLOAT_TTL_MS = 15 * 60 * 1000;
+    const musicInviteFloat = { timer: null, inviteId: "", trackId: "", agentId: "", since: 0, busyKey: "" };
+    let callInviteShowing = false;
     /** 搜哪个源：netease（默认）或 bilibili。两个源并列，不合并结果。 */
     let musicSource = "netease";
     let musicLyricRows = [];
@@ -1725,6 +1746,110 @@
       }
       // 一起听开了或散了，标题旁那条也跟着换（2026-12-04）。
       paintChatMusic();
+      if (typeof paintMusicInviteFloat === "function") paintMusicInviteFloat();
+    }
+
+    /** 输入框上方浮条的场次身份：跟后端 accept/decline 对暗号用的是同一套。 */
+    function musicInviteFloatKey(together) {
+      return [
+        String(together?.agentId ?? ""),
+        togetherInviteIdOf(together),
+        String(together?.trackId ?? ""),
+      ].join("|");
+    }
+
+    /** 找这一场对应的伙伴邀请卡，歌名从真实卡片里取，不另编。 */
+    function musicInviteFloatPartnerMessage(together) {
+      const rows = Array.isArray(currentMessages) ? currentMessages : [];
+      for (let i = rows.length - 1; i >= 0; i -= 1) {
+        const m = rows[i];
+        if (!m || m.recalled || m.kind !== "music-invite" || m.musicInvite?.by !== "partner") continue;
+        if (togetherInviteSameAsLive(m.musicInvite, together)) return m;
+      }
+      return null;
+    }
+
+    function hideMusicInviteFloat() {
+      if (musicInviteFloat.timer) { clearTimeout(musicInviteFloat.timer); musicInviteFloat.timer = null; }
+      musicInviteFloat.inviteId = "";
+      musicInviteFloat.trackId = "";
+      musicInviteFloat.agentId = "";
+      musicInviteFloat.since = 0;
+      if (el.musicInviteFloat) el.musicInviteFloat.hidden = true;
+      return false;
+    }
+
+    /**
+     * 伙伴发来的待回应一起听邀请：在输入框上方挂一条，跟聊天里的卡并存。
+     * 不是 asked（ta 问「我也能一起听吗」仍走原来播放器那条，不换成邀请浮条），
+     * 也不抢来电浮条：来电正在响时先让位，响了再回来。
+     */
+    function paintMusicInviteFloat() {
+      const wrap = el.musicInviteFloat;
+      if (!wrap) return false;
+      const together = musicPlayback?.together;
+      const mine = current && together && together.agentId === current ? together : null;
+      const active = Boolean(mine && mine.by === "partner" && mine.state === "invited" && !callInviteShowing);
+      if (!active) return hideMusicInviteFloat();
+      const since = Date.parse(mine.since ?? "") || 0;
+      if (since && Date.now() - since >= MUSIC_INVITE_FLOAT_TTL_MS) return hideMusicInviteFloat();
+      const partner = partners.find((one) => one.id === current) || null;
+      const msg = musicInviteFloatPartnerMessage(mine);
+      let title = String(msg?.musicInvite?.track?.title ?? "").trim();
+      if (!title && partner?.playing && String(partner.playing.id ?? "") === String(mine.trackId ?? "")) {
+        title = String(partner.playing.title ?? "").trim();
+      }
+      const who = String(partner?.name ?? "").trim() || "ta";
+      if (el.musicInviteFloatName) el.musicInviteFloatName.textContent = who;
+      if (el.musicInviteFloatNote) {
+        el.musicInviteFloatNote.textContent = title ? `邀你一起听《${playingTitleText(title)}》` : "邀你一起听这首歌";
+        el.musicInviteFloatNote.title = title;
+      }
+      const identity = {
+        agentId: String(mine.agentId ?? ""),
+        inviteId: togetherInviteIdOf(mine),
+        trackId: String(mine.trackId ?? ""),
+        since,
+      };
+      const changed = musicInviteFloat.agentId !== identity.agentId
+        || musicInviteFloat.inviteId !== identity.inviteId
+        || musicInviteFloat.trackId !== identity.trackId
+        || musicInviteFloat.since !== identity.since;
+      musicInviteFloat.agentId = identity.agentId;
+      musicInviteFloat.inviteId = identity.inviteId;
+      musicInviteFloat.trackId = identity.trackId;
+      musicInviteFloat.since = identity.since;
+      const key = musicInviteFloatKey(mine);
+      const busy = Boolean(musicInviteFloat.busyKey && musicInviteFloat.busyKey === key);
+      if (el.musicInviteFloatAccept) el.musicInviteFloatAccept.disabled = busy;
+      if (el.musicInviteFloatReject) el.musicInviteFloatReject.disabled = busy;
+      wrap.hidden = false;
+      if (changed || !musicInviteFloat.timer) {
+        if (musicInviteFloat.timer) { clearTimeout(musicInviteFloat.timer); musicInviteFloat.timer = null; }
+        if (since) {
+          const left = Math.max(0, since + MUSIC_INVITE_FLOAT_TTL_MS - Date.now());
+          musicInviteFloat.timer = setTimeout(() => { musicInviteFloat.timer = null; paintMusicInviteFloat(); }, left + 50);
+          if (typeof musicInviteFloat.timer?.unref === "function") musicInviteFloat.timer.unref();
+        }
+      }
+      return true;
+    }
+
+    async function answerMusicInviteFloat(answer) {
+      const agentId = musicInviteFloat.agentId;
+      if (!agentId || agentId !== current) { paintMusicInviteFloat(); return false; }
+      const inviteId = musicInviteFloat.inviteId;
+      const trackId = musicInviteFloat.trackId;
+      const key = [agentId, inviteId, trackId].join("|");
+      if (musicInviteFloat.busyKey === key) return false;
+      musicInviteFloat.busyKey = key;
+      paintMusicInviteFloat();
+      try {
+        return await answer({ expectInviteId: inviteId, expectTrackId: trackId });
+      } finally {
+        if (musicInviteFloat.busyKey === key) musicInviteFloat.busyKey = "";
+        paintMusicInviteFloat();
+      }
     }
 
     /**
@@ -1900,6 +2025,8 @@
      */
     async function acceptTogetherInvite({ expectInviteId = "", expectTrackId = "", asked = false } = {}) {
       if (!current) return false;
+      const opening = musicPlayback?.together;
+      const owner = current;
       try {
         const data = await api("POST", "music/together", {
           // asked 是 ta 在问她「我也能一起听吗」：那个动作叫 join，
@@ -1909,6 +2036,7 @@
           expectInviteId,
           expectTrackId,
         });
+        if (owner !== current || togetherInviteIdOf(opening) !== togetherInviteIdOf(musicPlayback?.together)) return false;
         if (data?.playback) musicPlayback = data.playback;
         if (data?.queue) applyMusicQueue(data.queue);
         paintMusicTogether();
@@ -2021,19 +2149,24 @@
     }
 
     /** 点「算了」：拒掉 ta 这次邀请，什么都不换。 */
-    async function declineListenTogether() {
-      if (!current) return;
+    async function declineListenTogether({ expectInviteId, expectTrackId } = {}) {
+      if (!current) return false;
       try {
         const together = musicPlayback?.together;
         const data = await api("POST", "music/together", {
           action: "decline", agentId: current,
-          expectInviteId: togetherInviteIdOf(together), expectTrackId: together?.trackId,
+          expectInviteId: expectInviteId === undefined ? togetherInviteIdOf(together) : String(expectInviteId),
+          expectTrackId: expectTrackId === undefined ? together?.trackId : String(expectTrackId),
         });
+        if (togetherInviteIdOf(together) !== togetherInviteIdOf(musicPlayback?.together)) return false;
         if (data?.playback) musicPlayback = data.playback;
         paintMusicTogether();
         setStatus("跟 ta 说了这次先不听了");
+        return true;
       } catch (error) {
+        void refreshMusicTogether();
         setStatus(`没回上：${error.message}`);
+        return false;
       }
     }
 
@@ -3580,6 +3713,8 @@
     el.musicDrawerClose.addEventListener("click", collapseStageToBar);
     el.musicInvite.addEventListener("click", () => void onMusicInviteClick());
     el.musicDecline?.addEventListener("click", () => onMusicDeclineClick());
+    el.musicInviteFloatAccept?.addEventListener("click", () => { void answerMusicInviteFloat(acceptTogetherInvite); });
+    el.musicInviteFloatReject?.addEventListener("click", () => { void answerMusicInviteFloat(declineListenTogether); });
     el.chatMusic?.addEventListener("click", () => onClickChatMusic());
     el.chatSharedLeave?.addEventListener("click", () => { void leaveListenTogether(); });
     // 收进歌单：窄条和面板共用一个入口，收的是此刻在放的那首（包括一起听时放的）。
@@ -4985,6 +5120,12 @@
         if (!rect.height) continue;
         lift = Math.max(lift, rowTop - rect.top);
       }
+      for (const panel of [el.callInvite, el.musicInviteFloat]) {
+        if (!panel || panel.hidden) continue;
+        const rect = panel.getBoundingClientRect();
+        if (!rect.height) continue;
+        lift = Math.max(lift, rowTop - rect.top);
+      }
       if (el.musicStage && !el.musicStage.hidden) {
         const stageTop = el.musicStage.getBoundingClientRect().top;
         // 按钮原本底边就在输入行顶上方 24px；从这条线再抬到面板顶上方 12px。
@@ -5002,6 +5143,8 @@
       jumpLiftObserver.observe(el.pendingQuote);
       jumpLiftObserver.observe(el.pendingImage);
       jumpLiftObserver.observe(el.pendingSticker);
+      jumpLiftObserver.observe(el.callInvite);
+      jumpLiftObserver.observe(el.musicInviteFloat);
       jumpLiftObserver.observe(el.musicStage);
     }
 
@@ -7351,6 +7494,7 @@
       } finally {
         renderingAll = false;
         autoScrollAllowed = previousAutoScroll;
+        if (typeof paintMusicInviteFloat === "function") paintMusicInviteFloat();
         scrollDown(true, false);
       }
     }
@@ -7429,6 +7573,7 @@
       for (const m of currentMessages) paintTick(tickNodes.get(m.id), read.has(m.id));
       // ta 递给这条的东西可能这轮才出现：只补挂件，不动气泡
       for (const m of currentMessages) syncPartnerFeed(m);
+      if (typeof paintMusicInviteFloat === "function") paintMusicInviteFloat();
       return restoreScroll(added);
     }
     function appendNew(agentId) {
@@ -8476,6 +8621,7 @@
         return;
       }
       current = agentId;
+      if (typeof paintMusicInviteFloat === "function") paintMusicInviteFloat();
       renderFriends();
       foldAfterPick();
       const partner = partners.find((p) => p.id === agentId);
@@ -9611,7 +9757,9 @@
       if (callInvite.timer) { clearTimeout(callInvite.timer); callInvite.timer = null; }
       callInvite.token = "";
       callInvite.agentId = "";
+      callInviteShowing = false;
       if (el.callInvite) el.callInvite.hidden = true;
+      if (typeof paintMusicInviteFloat === "function") paintMusicInviteFloat();
     }
 
     function showCallInvite(invite, partnerName) {
@@ -9623,7 +9771,9 @@
       callInvite.expiresAt = Date.parse(invite.expiresAt) || 0;
       if (el.callInviteName) el.callInviteName.textContent = partnerName || "ta";
       if (el.callInviteNote) el.callInviteNote.textContent = String(invite?.note ?? "").trim() || "想给你打个电话";
+      callInviteShowing = true;
       if (el.callInvite) el.callInvite.hidden = false;
+      if (typeof paintMusicInviteFloat === "function") paintMusicInviteFloat();
       if (!changed) return;
       playRingtone(callInvite.agentId);
       if (callInvite.timer) clearTimeout(callInvite.timer);

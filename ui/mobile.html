@@ -226,6 +226,16 @@
     border-radius: 8px; font-size: 12.5px; color: var(--ink, #43403a); line-height: 1.45;
   }
   .ch-together[hidden] { display: none; }
+  .ch-together.is-incoming {
+    padding: 11px 12px; border: 1px solid rgba(176,152,116,.28); border-radius: 18px;
+    background: var(--paper, #fffdf9); box-shadow: 0 6px 20px rgba(96,76,48,.12);
+  }
+  .ch-together-copy { flex: 1; min-width: 0; display: grid; gap: 2px; }
+  .ch-together-copy > * { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .ch-together.is-incoming .ch-together-text { font-size: 14px; font-weight: 600; }
+  .ch-together.is-incoming .ch-together-btn { min-height: 38px; font-size: 13px; font-weight: 600; }
+  .ch-together.is-incoming #togetherSecond { background: #f7ece7; color: #985338; }
+  .ch-together.is-incoming #togetherMain { order: 1; }
   .ch-together-text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .ch-together-btn {
     flex: 0 0 auto; font: inherit; font-size: 12px; padding: 6px 12px; border-radius: 999px; border: none;
@@ -461,7 +471,10 @@
         <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5 7.5 5 5 5-5"></path></svg>
       </button>
       <div class="ch-together" id="togetherBar" hidden>
-        <span class="ch-together-text" id="togetherText"></span>
+        <div class="ch-together-copy" aria-live="polite">
+          <span class="ch-together-text" id="togetherText"></span>
+          <span class="ch-call-note" id="togetherSong" hidden></span>
+        </div>
         <button class="ch-together-btn is-main" id="togetherMain" type="button"></button>
         <button class="ch-together-btn" id="togetherSecond" type="button"></button>
       </div>

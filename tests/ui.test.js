@@ -2985,7 +2985,7 @@ test("api 调用不许塞第五个参数（那个坑把三个按钮一起弄哑�
   // 2026-12-02 实机：写成了 api("POST", url, body, null, { timeoutMs })，
   // 而签名是 (method, sub, body, { timeoutMs }) —— 第四个 null 解构当场抛
   // TypeError，播放、加入歌单、去 B 站三个按钮全哑，提示只闪三秒没人看得见。
-  assert.match(panel, /async function api\(method, sub, body, \{ timeoutMs = 30000 \} = \{\}\)/);
+  assert.match(panel, /async function api\(method, sub, body, \{ timeoutMs = 30000, keepalive = false \} = \{\}\)/);
   assert.match(panel, /const data = await api\("POST", "music\/bili\/tracks", \{ bvid, page \}, \{ timeoutMs: 35000 \}\);/);
   assert.doesNotMatch(panel, /api\("POST"[^\n]{0,200}?,\s*null\s*,/, "POST 不要给 api 塞第五个参数");
 });

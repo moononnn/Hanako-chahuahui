@@ -1143,6 +1143,21 @@ async function withClient(t, { threadFor, analyzeBackground, bgMode, createTools
   return { dom, net, client, el: (id) => dom.el(id), fire, type, fireOn, audios, createdUrls, revokedUrls, sampled };
 }
 
+test('手机一起听：来邀显示歌名与来听/拒绝，切到过期邀请时收起', async t => {
+  const page = (agentId, expiresAt) => ({ messages: [], total: 0, hasMore: false,
+    together: { agentId, inviteId: agentId, by: 'partner', state: 'invited', title: '晚风', expiresAt } });
+  const h = await withClient(t, { threadFor: { A: page('A',Date.now()+60000), B: page('B',Date.now()-1) } });
+  await h.client.openChat({ id:'A', name:'阿岚' });
+  assert.equal(h.el('togetherBar').hidden,false);
+  assert.equal(h.el('togetherText').textContent,'阿岚 邀你一起听');
+  assert.equal(h.el('togetherSong').textContent,'晚风');
+  assert.equal(h.el('togetherMain').textContent,'来听');
+  assert.equal(h.el('togetherSecond').textContent,'拒绝');
+  await h.client.openChat({ id:'B', name:'小满' });
+  assert.equal(h.el('togetherBar').hidden,true);
+  await h.client.closeChat();
+});
+
 test("dispatch：A 的成功回包迟到，不许清 B 的输入/选图/引用", async (t) => {
   const h = await withClient(t);
   await h.client.openChat({ id: "A", name: "阿岚" });
