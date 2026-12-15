@@ -2777,21 +2777,26 @@ body.ob-open { overflow: hidden; }
 
 .music-bar-ctrl { flex: none; display: flex; align-items: center; gap: 1px; }
 .music-bar-ctrl .music-ctrl { width: 24px; }
-/* 宽面板照旧摊成一行；顺序靠 order 兜住，DOM 里把播放键提到外面给窄面板用。 */
-.music-bar-extra { display: contents; }
-#music-bar-add { order: 1; }
-#music-bar-mode { order: 2; }
-#music-bar-vol { order: 3; }
-#music-vol-bar { order: 4; }
-#music-prev { order: 5; }
-#music-toggle { order: 6; }
-#music-next { order: 7; }
-#music-hide { order: 8; }
+/* 控制组是独立的伸缩块：宽度在 0 与自然宽之间过渡，
+   窄面板收起/展开、窗口窄↔宽都共用这一条过渡，不用 display:none 硬切。 */
+.music-bar-extra {
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  min-width: 0;
+  max-width: 100px;
+  overflow: hidden;
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transition: max-width .28s cubic-bezier(.22, 1, .36, 1), opacity .18s ease, visibility 0s linear 0s;
+}
+.music-bar-extra-right { max-width: 50px; }
+/* 音量条展开时左组多一条滑块（宽面板 80px、窄面板 64px），别被 100px 的封顶裁掉。 */
+.music-bar-extra:has(#music-vol-bar.open) { max-width: 184px; }
 /* id 选择器压过 .music-ctrl.is-icon 的 inline-flex，宽面板才能真把「更多」藏住。 */
-#music-bar-more { display: none; order: 9; }
-.music-bar-more .music-more-collapse { display: none; }
-.music-bar-more[aria-expanded="true"] .music-more-dots { display: none; }
-.music-bar-more[aria-expanded="true"] .music-more-collapse { display: block; }
+#music-bar-more { display: none; }
+.music-bar-more { transition: background .16s ease, color .16s ease; }
 /* is-icon 会设 display:inline-flex，把 [hidden] 顶掉；这一颗要能藏起来。 */
 .music-bar-add[hidden], #music-bar-add[hidden] { display: none; }
 /* 窄条整条都能点：封面、歌名、空白处都是展开。不另设一个「展开按钮」。 */
@@ -3680,9 +3685,9 @@ button.music-src-tag:hover { background: #d7ebe1; color: var(--primary-ink, #2f6
 }
 
 /* 窄面板（2026-12-15）：播放条窄到歌名只剩几个字时，控制键先精简。
-   平时只留播放/暂停和「更多」把宽度让给歌名与歌词；点「更多」变成原版那种
-   一堆按钮排成一行（挤的是歌名/歌词的宽，不往下面多长一排）；再点一下收回。
-   歌词最多两行，放下更多内容。 */
+   平时只留播放/暂停和「更多」把宽度让给歌名与歌词；点「更多」两组控制块
+   一起张开并回原版同一排（挤的是歌名/歌词的宽，不往下面多长一排）；再点收回。
+   宽度过渡让展开/收起和窗口宽窄切换都走同一条缓动。歌词最多两行。 */
 @media (max-width: 480px) {
   .music-bar { gap: 8px; padding: 7px 8px 8px; }
   .music-bar-cover { width: 34px; height: 34px; border-radius: 8px; }
@@ -3699,8 +3704,23 @@ button.music-src-tag:hover { background: #d7ebe1; color: var(--primary-ink, #2f6
   .music-bar-ctrl .music-ctrl { width: 24px; height: 24px; border-radius: 7px; }
   #music-bar-more { display: inline-flex; }
   #music-bar-more[aria-expanded="true"] { color: var(--primary-deep, var(--primary)); background: var(--accent-soft); }
-  .music-bar-extra { display: none; }
-  .music-bar.more-open .music-bar-extra { display: contents; }
+  .music-bar-extra {
+    max-width: 0;
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transition: max-width .28s cubic-bezier(.22, 1, .36, 1), opacity .14s ease, visibility 0s linear .28s;
+  }
+  .music-bar-extra:has(#music-vol-bar.open) { max-width: 0; }
+  .music-bar.more-open .music-bar-extra {
+    max-width: 100px;
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+    transition: max-width .28s cubic-bezier(.22, 1, .36, 1), opacity .18s ease .04s, visibility 0s linear 0s;
+  }
+  .music-bar.more-open .music-bar-extra-right { max-width: 50px; }
+  .music-bar.more-open .music-bar-extra:has(#music-vol-bar.open) { max-width: 172px; }
   #music-vol-bar.open { width: 64px; }
 }
 

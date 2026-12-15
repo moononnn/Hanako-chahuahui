@@ -3467,32 +3467,38 @@ test("通话记录：折叠真能收起来，按钮的 aria-expanded 跟着状�
 test("窄面板播放条：控制键先精简，点「更多」再展开，把宽度让给歌名和歌词（2026-12-15）", () => {
   const bar = panel.match(/<div class="music-bar" id="music-bar" hidden>([\s\S]*?)<div class="status-line"/);
   assert.ok(bar, "播放条那块得在");
-  const extra = bar[1].match(/<div class="music-bar-extra" id="music-bar-extra">([\s\S]*?)<\/div>\s*<button[^>]*id="music-bar-more"/);
-  assert.ok(extra, "次要控制得收进 music-bar-extra，后面紧跟「更多」按钮");
-  for (const id of ["music-bar-add", "music-bar-mode", "music-bar-vol", "music-vol-bar", "music-prev", "music-next", "music-hide"]) {
-    assert.ok(extra[1].includes(`id="${id}"`), `${id} 应该收进可展开的那排`);
+  const left = bar[1].match(/<div class="music-bar-extra music-bar-extra-left" id="music-bar-extra-left">([\s\S]*?)<\/div>\s*<button[^>]*id="music-toggle"/);
+  assert.ok(left, "播放键左边的控制块得在（加歌单/模式/音量/上一首）");
+  for (const id of ["music-bar-add", "music-bar-mode", "music-bar-vol", "music-vol-bar", "music-prev"]) {
+    assert.ok(left[1].includes(`id="${id}"`), `${id} 应该在看左组里`);
   }
-  assert.ok(bar[1].includes('id="music-toggle"'), "播放/暂停留在外面常驻");
-  assert.match(bar[1], /id="music-bar-more"[^>]*aria-expanded="false"[^>]*aria-controls="music-bar-extra"/, "更多按钮得带上展开态与对应区域");
+  assert.ok(bar[1].includes('id="music-toggle"'), "播放/暂停常驻");
+  const right = bar[1].match(/<div class="music-bar-extra music-bar-extra-right" id="music-bar-extra-right">([\s\S]*?)<\/div>\s*<button[^>]*id="music-bar-more"/);
+  assert.ok(right, "播放键右边那组（下一首/关掉）紧跟在「更多」前");
+  for (const id of ["music-next", "music-hide"]) assert.ok(right[1].includes(`id="${id}"`), `${id} 应该在看右组里`);
+  assert.match(bar[1], /id="music-bar-more"[^>]*aria-expanded="false"[^>]*aria-controls="music-bar-extra-left music-bar-extra-right"/, "更多按钮得带上展开态与对应区域");
+  assert.match(bar[1], /id="music-bar-more"[^>]*>\s*<svg[^>]*>.*?<\/svg>\s*<\/button>/s, "「更多」只有三点图标，不换成向上箭头");
+  assert.doesNotMatch(bar[1], /music-more-collapse/, "收起不再用向上箭头");
 
-  // 宽面板照旧一行：extra 用 display:contents，靠 order 还原原顺序。
-  assert.match(panelCss, /\.music-bar-extra \{ display: contents; \}/);
-  for (const [id, order] of [["music-bar-add", 1], ["music-bar-mode", 2], ["music-bar-vol", 3], ["music-vol-bar", 4], ["music-prev", 5], ["music-toggle", 6], ["music-next", 7], ["music-hide", 8]]) {
-    assert.match(panelCss, new RegExp(`#${id} \\{ order: ${order}; \\}`), `${id} 的顺序别乱`);
-  }
-  assert.match(panelCss, /#music-bar-more \{ display: none; order: 9; \}/, "宽面板不摆更多按钮（用 id 压过 .music-ctrl.is-icon）");
-  assert.match(panelCss, /\.music-bar-more \.music-more-collapse \{ display: none; \}/, "收起图标默认不露");
-  assert.match(panelCss, /\.music-bar-more\[aria-expanded="true"\] \.music-more-dots \{ display: none; \}/, "展开后三点换成收起图标");
+  // 宽面板照旧一行：两组控制块自然摊开；更多按钮用 id 压过 .music-ctrl.is-icon 的 inline-flex。
+  assert.match(panelCss, /\.music-bar-extra \{\s*display: flex;[\s\S]*?max-width: 100px;[\s\S]*?overflow: hidden;[\s\S]*?transition: max-width \.28s/);
+  assert.match(panelCss, /\.music-bar-extra-right \{ max-width: 50px; \}/);
+  assert.match(panelCss, /\.music-bar-extra:has\(#music-vol-bar\.open\) \{ max-width: 184px; \}/, "音量条展开时左组封顶要能放宽");
+  assert.match(panelCss, /#music-bar-more \{ display: none; \}/, "宽面板不摆更多按钮（用 id 压过 .music-ctrl.is-icon）");
+  assert.doesNotMatch(panelCss, /\.music-bar-extra \{ display: contents; \}/, "不再用 display 硬切，宽度要能过渡");
 
-  // 窄面板：只留播放/暂停和更多；点更多变成原版那种一排，不往下多长一排。
+  // 窄面板：宽度过渡收起/展开（不 display:none），点更多并回原版同一排，不往下多长一排。
   const narrow = panelCss.match(/@media \(max-width: 480px\) \{[\s\S]*?\n\}/)?.[0] ?? "";
   assert.ok(narrow, "480px 以下要有窄面板规则");
   assert.match(narrow, /\.music-bar \{ gap: 8px; padding: 7px 8px 8px; \}/);
   assert.doesNotMatch(narrow, /flex-wrap: wrap/, "不许再另起一行");
   assert.match(narrow, /\.music-bar-ctrl \.music-ctrl \{ width: 24px; height: 24px;/, "控制键跟着缩一档");
   assert.match(narrow, /#music-bar-more \{ display: inline-flex; \}/);
-  assert.match(narrow, /\.music-bar-extra \{ display: none; \}/, "精简单排时次控制收起");
-  assert.match(narrow, /\.music-bar\.more-open \.music-bar-extra \{ display: contents; \}/, "展开后并回同一排");
+  assert.match(narrow, /\.music-bar-extra \{\s*max-width: 0;[\s\S]*?opacity: 0;[\s\S]*?visibility: hidden;[\s\S]*?transition: max-width \.28s/, "精简时靠宽度过渡收起，不硬切");
+  assert.match(narrow, /\.music-bar\.more-open \.music-bar-extra \{\s*max-width: 100px;[\s\S]*?opacity: 1;[\s\S]*?visibility: visible;[\s\S]*?transition: max-width \.28s/, "展开也走同一条宽度过渡");
+  assert.match(narrow, /\.music-bar\.more-open \.music-bar-extra-right \{ max-width: 50px; \}/);
+  assert.doesNotMatch(narrow, /display: none/, "窄面板控制块不能用 display:none 硬切");
+  assert.doesNotMatch(narrow, /display: contents/, "展开后仍在一排，靠宽度张开");
   assert.doesNotMatch(narrow, /flex: 1 0 100%/, "展开后不占整行");
   assert.match(narrow, /-webkit-line-clamp: 2;[\s\S]*?white-space: normal;/, "窄条歌词最多两行，不再一截就没了");
   assert.match(narrow, /\.music-bar-cover \{[^}]*width: 34px; height: 34px;/, "封面略缩一点让位");
