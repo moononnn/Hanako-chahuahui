@@ -211,7 +211,7 @@ test("ta 邀她：邀的是此刻在放的那首，并发出一条消息", async
   assert.equal(together.inviteId, sent[0].inviteId, "state 与消息用同一个身份");
 });
 
-test("invite 不挑歌：给了 trackId 也仍邀此刻在放的那首", async () => {
+test("invite 可以指定曲目：给了 trackId 就邀那首，哪怕此刻在放别的", async () => {
   const playback = createMusicPlayback(tempDir());
   const tool = makeTool(playback, {
     musicLists: fakeLists("hana", taTracks),
@@ -222,7 +222,45 @@ test("invite 不挑歌：给了 trackId 也仍邀此刻在放的那首", async (
   const result = await tool.call({ action: "invite", trackId: "900" }, { agentId: "hana" });
 
   assert.equal(result.ok, true);
-  assert.equal(playback.get().together.trackId, "901");
+  assert.equal(playback.get().together.trackId, "900");
+});
+
+test("invite 可以按歌名指定：只在自己的歌单里找，找不到就报错不拿别的顶", async () => {
+  const playback = createMusicPlayback(tempDir());
+  const musicLists = {
+    of: (who) => (who === "hana" ? [{
+      id: "lst_ta", agentId: "hana", name: "夜里开车的",
+      tracks: [
+        { id: "900", title: "【Official MV】晚风 - 某人", artists: "某人" },
+        { id: "901", title: "夜曲", artists: "周杰伦" },
+      ],
+    }] : []),
+  };
+  const tool = makeTool(playback, {
+    musicLists,
+    currentPlaying: currentPlaying({ id: "901", title: "夜曲" }),
+    sendInvite: async () => true,
+  });
+  const hit = await tool.call({ action: "invite", title: "晚风" }, { agentId: "hana" });
+  assert.equal(hit.ok, true, JSON.stringify(hit));
+  assert.equal(playback.get().together.trackId, "900", "她想邀的那首就是邀出去的那首");
+  assert.equal(playback.get().together.listId, "lst_ta");
+
+  const other = createMusicPlayback(tempDir());
+  const tool2 = makeTool(other, {
+    musicLists,
+    currentPlaying: currentPlaying({ id: "901", title: "夜曲" }),
+    sendInvite: async () => true,
+  });
+  const miss = await tool2.call({ action: "invite", title: "不在歌单里的歌" }, { agentId: "hana" });
+  assert.equal(miss.ok, false);
+  assert.match(miss.error, /没能唯一确定/u);
+  assert.equal(other.get().together, null, "找不到就不发，也不拿正在放的顶替");
+
+  const wrongId = await tool2.call({ action: "invite", trackId: "999" }, { agentId: "hana" });
+  assert.equal(wrongId.ok, false);
+  assert.match(wrongId.error, /不在自己的歌单/u);
+  assert.equal(other.get().together, null);
 });
 
 test("已经和别人在一起听时，不悄悄顶掉别人那一局", async () => {
@@ -482,10 +520,12 @@ test("聊天内这件的描述把允许的动作列全，也分得清真邀你�
   // 主动邀你 vs 聊歌词：前者该用，后者别掏工具。
   assert.match(description, /你邀我/u);
   assert.match(description, /只聊歌词时不用/u);
-  // invite 邀的是此刻在放的那首；trackId 只给 pick。
+  // invite 没指定就邀此刻在放的那首；trackId/title 可以指定自己歌单里的那首。
   assert.match(description, /此刻正在放的那首/u);
-  assert.match(TOGETHER_TOOL.parameters.properties.trackId.description, /只给 pick/u);
-  assert.doesNotMatch(TOGETHER_TOOL.parameters.properties.trackId.description, /invite 时用/u);
+  assert.match(TOGETHER_TOOL.parameters.properties.trackId.description, /pick/u);
+  assert.match(TOGETHER_TOOL.parameters.properties.trackId.description, /invite/u);
+  assert.match(TOGETHER_TOOL.parameters.properties.title.description, /只给 invite/u);
+  assert.match(TOGETHER_TOOL.parameters.properties.title.description, /自己的歌单/u);
 });
 
 /* ── 它自己切歌（2026-12-03）──────────────────────────────

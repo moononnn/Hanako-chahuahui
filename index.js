@@ -1669,10 +1669,13 @@ export function apply(ctx) {
       ? togetherInviteId(together) : '';
   }
 
-  async function issueMusicInvite(agentId, title = '', reply = '', replaceInviteId = '') {
+  async function issueMusicInvite(agentId, title = '', reply = '', replaceInviteId = '', pick = {}) {
     const deps = { ...togetherToolDeps(agentId), replaceInviteId };
+    const pickedId = String(pick?.trackId ?? '').trim();
+    const pickedTitle = String(pick?.title ?? '').trim();
     let chosen = null;
-    if (replaceInviteId && !title) {
+    // 她点名要的歌优先；其次才是伙伴在 invite 里自己指定的曲目（想邀哪首就真邀哪首）。
+    if (replaceInviteId && !title && !pickedId && !pickedTitle) {
       const prior = musicPlayback.get()?.together;
       const lists = musicLists.of(agentId);
       const list = lists.find(row => row.tracks?.some(track => String(track.id) === String(prior?.trackId)));
@@ -1688,7 +1691,12 @@ export function apply(ctx) {
     // 没指定曲目就用此刻在放的；没在放歌时，核心会从这位伙伴自己的歌单里拿一首，
     // 不用把 ta 的听歌状态硬拉成「正在听」。
     if (chosen) deps.currentPlaying = () => chosen;
-    return createTogetherChatTool(deps)({ name: TOGETHER_TOOL_NAME, arguments: { action: 'invite', reply } });
+    const args = { action: 'invite', reply };
+    if (!chosen) {
+      if (pickedId) args.trackId = pickedId;
+      else if (pickedTitle) args.title = pickedTitle;
+    }
+    return createTogetherChatTool(deps)({ name: TOGETHER_TOOL_NAME, arguments: args });
   }
 
   function togetherToolDeps(agentId) {
@@ -12145,7 +12153,9 @@ export function apply(ctx) {
             }
           }
           const result = payload?.arguments?.action === 'invite'
-            ? await issueMusicInvite(agentId, requestedTitle, payload.arguments.reply, replaceInviteId)
+            ? await issueMusicInvite(agentId, requestedTitle, payload.arguments.reply, replaceInviteId, {
+              trackId: payload.arguments.trackId, title: payload.arguments.title,
+            })
             : await createTogetherChatTool(togetherToolDeps(agentId))(payload);
           if (payload?.arguments?.action === 'invite') {
             inviteAttempted = true;
@@ -12222,7 +12232,7 @@ export function apply(ctx) {
         const seesImages = !candidate || !modelCatalog || catalogRowSupportsImage(modelCatalog, candidate);
         if (!seesImages) await describeImagesForDegradedModel(agentId, messages, signal);
         try {
-          const inviteHint = musicRequest && !togetherWaiting() ? '她在请你发一起听邀请卡。她明确点名的《歌名》会从你自己的歌单精确匹配，其他情况邀正在播的歌。愿意就直接用 chahuahui_listen_together 的 invite，以送达结果为准；不想邀可以明说。' : '';
+          const inviteHint = musicRequest && !togetherWaiting() ? '她在请你发一起听邀请卡。她明确点名的《歌名》会从你自己的歌单精确匹配；你也可以在 invite 里用 title 或 trackId 指定自己歌单里想邀的那首，不指定就邀正在放的（没在放时从你歌单里拿一首）。愿意就直接用 chahuahui_listen_together 的 invite，以送达结果为准；不想邀可以明说。' : '';
           const finalSystem = [system, inviteHint, lifePlacesPrompt({ ...store.getGlobalSettings(), lifeCity: effectiveCityFor(agentId).city }), imagePromptText, imageFirstText, stickerLimitText, errandOwedText,
                imageEnabled && stickerSourceNow ? '【自制表情的设计交接】如果你要做她刚提的表情包，并说了具体造型，在末尾用唯一一个隐藏标记 [生图:{"prompt":"只写定好的视觉改动，例如帽檐向一侧压、双眼半睁","self":true}]。它是这张表情的画面要求，不会另拍一张照片；没定新细节就不写。' : "",
                stickerCommissionText,

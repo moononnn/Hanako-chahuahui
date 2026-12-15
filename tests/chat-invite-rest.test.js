@@ -105,3 +105,51 @@ test("伙伴正在放歌时照旧邀目前放的那首，不换歌", async () =>
   assert.equal(invites[0].musicInvite.track.title, "阳台");
   app.models.release(second, "邀出去了。");
 });
+
+test("伙伴想邀哪首就真的邀哪首：正在放《雨水一盒》，用 title 指定《阳台》", async () => {
+  const app = await bootChahuahui({
+    seed(store, ctx) {
+      const list = createMusicLists(ctx.dataDir).createWithTracks({
+        agentId: "nova", name: "弹唱录的那些", tracks: [
+          { id: "27965451", title: "雨水一盒", artists: "陈绮贞" },
+          { id: "196134919", title: "【Official MV】阳台 - 郑兴  Feat.HUSH", artists: "郑兴" },
+        ],
+      });
+      const current = list.tracks.find((track) => track.id === "27965451");
+      const dir = path.join(ctx.dataDir, "v2");
+      fs.mkdirSync(dir, { recursive: true });
+      const future = new Date(Date.now() + 60 * 60_000).toISOString();
+      fs.writeFileSync(path.join(dir, "partner-playing.json"), JSON.stringify({
+        agents: {
+          nova: {
+            mode: "listening", track: current, since: new Date().toISOString(),
+            endsAt: future, sessionEndsAt: future, loop: false, loopPlays: 0,
+          },
+        },
+      }));
+    },
+  });
+  const name = "chahuahui_listen_together";
+  const text = "你邀请我嘛";
+  await app.request("POST", "/turns", { json: { agentId: "nova", text, watching: true } });
+  const first = await app.models.waitForCallWhere((req) => String(req.messages?.at(-1)?.content ?? '').endsWith(text), "本轮回复");
+  assert.ok((first.request.tools ?? []).some((tool) => tool.name === name));
+  first.resolve({
+    ndjson: ndjson(
+      { type: "tool-call", requestId: first.request.requestId, id: "invite_pick", name, arguments: { action: "invite", title: "阳台" } },
+      { type: "done", requestId: first.request.requestId, stopReason: "toolUse", assistant: { role: "assistant", content: [{ type: "toolCall", id: "invite_pick", name, arguments: { action: "invite", title: "阳台" } }] } },
+    ),
+    asEvent: true,
+  });
+  const second = await app.models.waitForCallWhere(
+    (req) => req.requestId !== first.request.requestId && req.messages?.some((row) => row.role === "toolResult" && row.toolCallId === "invite_pick"),
+    "邀请回执",
+  );
+  const receipt = second.request.messages.find((row) => row.role === "toolResult" && row.toolCallId === "invite_pick");
+  assert.equal(receipt.isError, false, receipt.content[0].text);
+  const invites = reopenThread(app.dataDir, "nova").filter((row) => row.kind === "music-invite");
+  assert.equal(invites.length, 1);
+  assert.equal(invites[0].musicInvite.track.title, "【Official MV】阳台 - 郑兴  Feat.HUSH", "邀出去的就是指定的那首");
+  assert.equal(invites[0].musicInvite.track.id, "196134919");
+  app.models.release(second, "邀出去了。");
+});
