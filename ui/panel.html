@@ -312,18 +312,25 @@
             <div class="music-bar-track" id="music-bar-track"><i id="music-bar-fill"></i></div>
           </div>
           <div class="music-bar-ctrl">
-            <button class="music-ctrl is-icon" id="music-bar-add" type="button" title="加入我的歌单" aria-label="加入我的歌单" hidden>
-              <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4.5v11M4.5 10h11"/></svg>
-            </button>
-            <button class="music-ctrl is-icon" id="music-bar-mode" type="button" title="列表循环" aria-label="播放模式"></button>
-            <button class="music-ctrl is-icon" id="music-bar-vol" type="button" title="音量" aria-label="音量"></button>
-            <div class="music-vol-inline" id="music-vol-bar" aria-hidden="true">
-              <div class="music-vol-rail" id="music-vol-bar-rail"><i></i><b></b></div>
-            </div>
-            <button class="music-ctrl" id="music-prev" type="button" aria-label="上一首">‹</button>
             <button class="music-ctrl is-main" id="music-toggle" type="button" aria-label="播放">▶</button>
-            <button class="music-ctrl" id="music-next" type="button" aria-label="下一首">›</button>
-            <button class="music-ctrl" id="music-hide" type="button" aria-label="关掉播放条">×</button>
+            <!-- 窄面板（2026-12-15）：播放条只留播放/暂停和「更多」，其余控制收进这排里，
+                 点「更多」再展开；宽面板照样摊成一行，顺序不变。 -->
+            <div class="music-bar-extra" id="music-bar-extra">
+              <button class="music-ctrl is-icon" id="music-bar-add" type="button" title="加入我的歌单" aria-label="加入我的歌单" hidden>
+                <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4.5v11M4.5 10h11"/></svg>
+              </button>
+              <button class="music-ctrl is-icon" id="music-bar-mode" type="button" title="列表循环" aria-label="播放模式"></button>
+              <button class="music-ctrl is-icon" id="music-bar-vol" type="button" title="音量" aria-label="音量"></button>
+              <div class="music-vol-inline" id="music-vol-bar" aria-hidden="true">
+                <div class="music-vol-rail" id="music-vol-bar-rail"><i></i><b></b></div>
+              </div>
+              <button class="music-ctrl" id="music-prev" type="button" aria-label="上一首">‹</button>
+              <button class="music-ctrl" id="music-next" type="button" aria-label="下一首">›</button>
+              <button class="music-ctrl" id="music-hide" type="button" aria-label="关掉播放条">×</button>
+            </div>
+            <button class="music-ctrl is-icon music-bar-more" id="music-bar-more" type="button" title="更多控制" aria-label="更多播放控制" aria-expanded="false" aria-controls="music-bar-extra">
+              <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="4.5" cy="10" r="1.15"></circle><circle cx="10" cy="10" r="1.15"></circle><circle cx="15.5" cy="10" r="1.15"></circle></svg>
+            </button>
           </div>
         </div>
         <div class="status-line" id="status" role="status" aria-live="polite"></div>
@@ -573,6 +580,7 @@
       musicBarTime: document.getElementById("music-bar-time"),
       musicBarLyric: document.getElementById("music-bar-lyric"),
       musicBarFill: document.getElementById("music-bar-fill"),
+      musicBarMore: document.getElementById("music-bar-more"),
       musicPrev: document.getElementById("music-prev"),
       musicToggle: document.getElementById("music-toggle"),
       musicNext: document.getElementById("music-next"),
@@ -1438,15 +1446,29 @@
      * 所以有窄条时把它往上顶一截，没窄条时回原位（2026-12-01）。
      */
     let musicChromeShown = null;
-    function syncMusicChrome() {
+    function syncMusicChrome(force = false) {
       const bar = el.musicBar;
       const shown = Boolean(bar) && !bar.hidden;
-      if (shown === musicChromeShown) return;
+      if (!force && shown === musicChromeShown) return;
       musicChromeShown = shown;
       const root = document.documentElement;
       const height = shown ? `${bar.offsetHeight + 8}px` : "0px";
       root.style.setProperty("--music-bar-h", height);
       el.chat?.classList.toggle("has-music-bar", shown);
+    }
+
+    /**
+     * 窄面板播放条的「更多」（2026-12-15）。
+     * 默认只留播放/暂停；点一下再展开上一首、下一首、模式、音量、加入歌单、关掉。
+     */
+    function setMusicBarMoreOpen(open) {
+      if (!el.musicBar) return;
+      const next = Boolean(open);
+      const was = el.musicBar.classList.contains("more-open");
+      el.musicBar.classList.toggle("more-open", next);
+      el.musicBarMore?.setAttribute("aria-expanded", next ? "true" : "false");
+      el.musicBarMore?.setAttribute("aria-label", next ? "收起播放控制" : "更多播放控制");
+      if (was !== next) syncMusicChrome(true);
     }
 
     function paintMusicBarOnly() {
@@ -3822,13 +3844,28 @@
     el.musicNext.addEventListener("click", () => musicStep(1));
     el.musicHide.addEventListener("click", () => {
       // 关掉窄条：歌照放，只是把这条收起来。想再看见点 ♪ 开面板，收起就回来了。
+      setMusicBarMoreOpen(false);
       musicBarStowed = true;
       paintMusicBar();
+    });
+    el.musicBarMore?.addEventListener("click", () => {
+      setMusicBarMoreOpen(!el.musicBar.classList.contains("more-open"));
+    });
+    document.addEventListener("click", (event) => {
+      if (!el.musicBar.classList.contains("more-open")) return;
+      if (event.target?.closest?.(".music-bar")) return;
+      setMusicBarMoreOpen(false);
+    });
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && el.musicBar.classList.contains("more-open")) setMusicBarMoreOpen(false);
     });
     // 只让封面和歌名那块可点：控制键那一排不该被卷进来。
     // 早先是整条委托，点音量时冒泡到窄条就变成展开面板了（2026-12-01 实机）。
     const musicBarBody = el.musicBar.querySelector(".music-bar-body");
-    const expandFromBar = () => { if (el.musicStage.hidden) expandBarToStage(); };
+    const expandFromBar = () => {
+      setMusicBarMoreOpen(false);
+      if (el.musicStage.hidden) expandBarToStage();
+    };
     el.musicCoverBtn.addEventListener("click", expandFromBar);
     if (musicBarBody) musicBarBody.addEventListener("click", expandFromBar);
     // 音量与播放模式：开窗就把上次那套接回来。

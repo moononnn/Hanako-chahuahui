@@ -3463,3 +3463,45 @@ test("通话记录：折叠真能收起来，按钮的 aria-expanded 跟着状�
   );
   assert.match(block, /toggle\.textContent = body\.hidden \? "查看" : "收起"/, "字还是原来的查看/收起");
 });
+
+test("窄面板播放条：控制键先精简，点「更多」再展开，把宽度让给歌名和歌词（2026-12-15）", () => {
+  const bar = panel.match(/<div class="music-bar" id="music-bar" hidden>([\s\S]*?)<div class="status-line"/);
+  assert.ok(bar, "播放条那块得在");
+  const extra = bar[1].match(/<div class="music-bar-extra" id="music-bar-extra">([\s\S]*?)<\/div>\s*<button[^>]*id="music-bar-more"/);
+  assert.ok(extra, "次要控制得收进 music-bar-extra，后面紧跟「更多」按钮");
+  for (const id of ["music-bar-add", "music-bar-mode", "music-bar-vol", "music-vol-bar", "music-prev", "music-next", "music-hide"]) {
+    assert.ok(extra[1].includes(`id="${id}"`), `${id} 应该收进可展开的那排`);
+  }
+  assert.ok(bar[1].includes('id="music-toggle"'), "播放/暂停留在外面常驻");
+  assert.match(bar[1], /id="music-bar-more"[^>]*aria-expanded="false"[^>]*aria-controls="music-bar-extra"/, "更多按钮得带上展开态与对应区域");
+
+  // 宽面板照旧一行：extra 用 display:contents，靠 order 还原原顺序。
+  assert.match(panelCss, /\.music-bar-extra \{ display: contents; \}/);
+  for (const [id, order] of [["music-bar-add", 1], ["music-bar-mode", 2], ["music-bar-vol", 3], ["music-vol-bar", 4], ["music-prev", 5], ["music-toggle", 6], ["music-next", 7], ["music-hide", 8]]) {
+    assert.match(panelCss, new RegExp(`#${id} \\{ order: ${order}; \\}`), `${id} 的顺序别乱`);
+  }
+  assert.match(panelCss, /\.music-bar-more \{ display: none; order: 9; \}/, "宽面板不摆更多按钮");
+
+  // 窄面板：只留播放/暂停和更多，第二排平时收起；歌词给两行，标题宽一点。
+  const narrow = panelCss.match(/@media \(max-width: 480px\) \{[\s\S]*?\n\}/)?.[0] ?? "";
+  assert.ok(narrow, "480px 以下要有窄面板规则");
+  assert.match(narrow, /\.music-bar \{ flex-wrap: wrap;/);
+  assert.match(narrow, /\.music-bar-ctrl \{ display: contents; \}/);
+  assert.match(narrow, /\.music-bar-ctrl \.music-ctrl \{ width: 24px; height: 24px;/, "控制键跟着缩一档");
+  assert.match(narrow, /\.music-bar-more \{ display: inline-flex; order: 4; \}/);
+  assert.match(narrow, /\.music-bar-extra \{[\s\S]*?display: none;[\s\S]*?flex: 1 0 100%;/, "第二排平时收起，展开时独占一行");
+  assert.match(narrow, /\.music-bar\.more-open \.music-bar-extra \{ display: flex; \}/);
+  assert.match(narrow, /-webkit-line-clamp: 2;[\s\S]*?white-space: normal;/, "窄条歌词最多两行，不再一截就没了");
+  assert.match(narrow, /\.music-bar-cover \{[^}]*width: 34px; height: 34px;/, "封面略缩一点让位");
+
+  // 点一下展开 / 再点收起；点别处、按 Esc、关掉或展开大面板都收起。
+  assert.match(panel, /function setMusicBarMoreOpen\(open\)/);
+  const fn = panel.slice(panel.indexOf("function setMusicBarMoreOpen(open)"), panel.indexOf("function paintMusicBarOnly()"));
+  assert.match(fn, /classList\.toggle\("more-open", next\)/);
+  assert.match(fn, /setAttribute\("aria-expanded", next \? "true" : "false"\)/);
+  assert.match(fn, /syncMusicChrome\(true\)/, "展开多出一行，高度要让位重算");
+  assert.match(panel, /el\.musicBarMore\?\.addEventListener\("click", \(\) => \{[\s\S]{0,120}setMusicBarMoreOpen\(!el\.musicBar\.classList\.contains\("more-open"\)\)/);
+  assert.match(panel, /document\.addEventListener\("click", \(event\) => \{[\s\S]{0,160}closest\?\.\("\.music-bar"\)[\s\S]{0,80}setMusicBarMoreOpen\(false\)/);
+  assert.match(panel, /event\.key === "Escape" && el\.musicBar\.classList\.contains\("more-open"\)\) setMusicBarMoreOpen\(false\)/);
+  assert.match(panel, /el\.musicHide\.addEventListener\("click", \(\) => \{[\s\S]{0,160}setMusicBarMoreOpen\(false\)/);
+});

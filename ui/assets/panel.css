@@ -2777,8 +2777,19 @@ body.ob-open { overflow: hidden; }
 
 .music-bar-ctrl { flex: none; display: flex; align-items: center; gap: 1px; }
 .music-bar-ctrl .music-ctrl { width: 24px; }
+/* 宽面板照旧摊成一行；顺序靠 order 兜住，DOM 里把播放键提到外面给窄面板用。 */
+.music-bar-extra { display: contents; }
+#music-bar-add { order: 1; }
+#music-bar-mode { order: 2; }
+#music-bar-vol { order: 3; }
+#music-vol-bar { order: 4; }
+#music-prev { order: 5; }
+#music-toggle { order: 6; }
+#music-next { order: 7; }
+#music-hide { order: 8; }
+.music-bar-more { display: none; order: 9; }
 /* is-icon 会设 display:inline-flex，把 [hidden] 顶掉；这一颗要能藏起来。 */
-.music-bar-add[hidden] { display: none; }
+.music-bar-add[hidden], #music-bar-add[hidden] { display: none; }
 /* 窄条整条都能点：封面、歌名、空白处都是展开。不另设一个「展开按钮」。 */
 .music-bar-body, .music-bar-cover { cursor: pointer; }
 .music-ctrl {
@@ -3662,6 +3673,42 @@ button.music-src-tag:hover { background: #d7ebe1; color: var(--primary-ink, #2f6
 @media (max-width: 600px) {
   .music-bar { margin: 0 6px 6px; }
   .music-drawer { left: 6px; right: 6px; }
+}
+
+/* 窄面板（2026-12-15）：播放条窄到歌名只剩几个字时，控制键先精简。
+   平时只留播放/暂停和「更多」，点「更多」在窄条下面展开第二排（上一首、下一首、
+   模式、音量、加入歌单、关掉）；歌词最多两行，把宽度先让给歌名和歌词。 */
+@media (max-width: 480px) {
+  .music-bar { flex-wrap: wrap; row-gap: 4px; column-gap: 8px; padding: 7px 8px 8px; }
+  .music-bar-cover { order: 0; width: 34px; height: 34px; border-radius: 8px; }
+  .music-bar-body { order: 0; flex: 1 1 0%; }
+  .music-bar-line { gap: 6px; }
+  .music-bar-lyric {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    line-height: 1.35;
+  }
+  .music-bar-ctrl { display: contents; }
+  .music-bar-ctrl .music-ctrl { width: 24px; height: 24px; border-radius: 7px; }
+  #music-toggle { order: 3; }
+  .music-bar-more { display: inline-flex; order: 4; }
+  .music-bar-more[aria-expanded="true"] { color: var(--primary-deep, var(--primary)); background: var(--accent-soft); }
+  .music-bar-extra {
+    display: none;
+    order: 5;
+    flex: 1 0 100%;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    padding-top: 4px;
+    border-top: 1px solid var(--line-soft);
+  }
+  .music-bar-extra .music-ctrl { width: 24px; height: 24px; border-radius: 7px; }
+  .music-bar.more-open .music-bar-extra { display: flex; }
+  #music-vol-bar.open { width: 72px; }
 }
 
 /* ── 打电话（2026-12-07；2026-12-14 晚重排了版面）────────────────── */
