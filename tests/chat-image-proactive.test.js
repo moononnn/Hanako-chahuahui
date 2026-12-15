@@ -45,6 +45,13 @@ async function boot(t, { enabled = true, answer = PHOTO } = {}) {
   };
   return { ...app, mediaCalls, prompts, tick, photos: () => reopenThread(app.dataDir, AGENT).filter(row => row.proactive && row.attachment) };
 }
+test('普通主动跟进没有邀请回执时不虚报已发卡', OPTIONS, async t => {
+  const answer = '我也点起《晚风》了 邀请发出去了 你那边有了没';
+  const app = await boot(t, { answer, enabled: false });
+  assert.equal((await app.tick()).status, 200);
+  assert.ok(fs.readFileSync(`${app.dataDir}/v2/diagnostics.jsonl`, 'utf8').includes('music.together.proactive.unconfirmed'));
+  assert.ok(!reopenThread(app.dataDir, AGENT).some(row => row.text.includes('邀请发出去')));
+});
 async function waitUntil(testFn) {
   for (let i = 0; i < 800; i++) { if (testFn()) return; await new Promise(resolve => setTimeout(resolve, 5)); }
   throw new Error("等待测试工作启动超时");

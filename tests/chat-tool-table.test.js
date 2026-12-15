@@ -87,7 +87,7 @@ test("链接白名单只限最近十分钟：更早的那条不再能开", async
   app.models.release(second, "那条太旧了，我不开。");
 });
 
-for (const repair of [false, true]) test((repair ? "先口头邀请后纠偏：" : "") + "她说「你邀请我嘛」能送达一条邀请，下一回合收起工具", async () => {
+for (const repair of [false, true, "resend"]) test((repair ? "先口头邀请后纠偏：" : "") + "她说「你邀请我嘛」能送达一条邀请，下一回合收起工具", async () => {
   const app = await bootChahuahui({
     seed(store, ctx) {
       store.appendMessage("nova", { role: "assistant", text: "要不找一首一起听？" });
@@ -97,14 +97,15 @@ for (const repair of [false, true]) test((repair ? "先口头邀请后纠偏："
     },
   });
   const name = "chahuahui_listen_together";
-  const text = "你邀请我嘛";
+  const text = repair === "resend" ? "你再邀请我一次？" : "你邀请我嘛";
   const sent = await app.request("POST", "/turns", { json: { agentId: "nova", text, watching: true } });
   assert.equal(sent.status, 200);
   const first = await app.models.waitForCallWhere((req) => req.messages?.at(-1)?.content === text, "本轮回复");
   assert.ok(toolNames(first.request).includes(name));
   let turn = first;
   if (repair) {
-    app.models.release(first, "我正式请你一起听这首《晚风》");
+    if (repair === "resend") assert.ok(!toolNames(first.request).includes("chahuahui_music_lookup"));
+    app.models.release(first, repair === "resend" ? "要得 我再点一次\n怪了 我这边点了没反应 卡起的 你那边有没有冒出来嘛" : "我正式请你一起听这首《晚风》");
     turn = await app.models.waitForCallWhere(req => req.requestId !== first.request.requestId && req.messages?.at(-1)?.content === text, "补邀");
     assert.deepEqual(toolNames(turn.request), [name]);
   }

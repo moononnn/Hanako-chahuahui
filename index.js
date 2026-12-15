@@ -80,7 +80,7 @@ import { collectUsage } from "./lib/usage-stats.js";
 import { recordUsageCall } from "./lib/usage-book.js";
 import { registerPersonalityTool } from "./lib/personality-tool.js";
 import { registerListenTogetherTool } from "./lib/listen-together-tool.js";
-import { TOGETHER_TOOL, TOGETHER_TOOL_NAME, createTogetherChatTool, unconfirmedInvite } from "./lib/listen-together-chat.js";
+import { TOGETHER_TOOL, TOGETHER_TOOL_NAME, createTogetherChatTool, asksMusicInvite, unconfirmedInvite } from "./lib/listen-together-chat.js";
 import { makeTogetherInviteId, togetherInviteId } from "./lib/listen-together-core.js";
 import { MUSIC_LOOKUP_TOOL, createMusicLookupTool } from "./lib/music-lookup-tool.js";
 import {
@@ -1604,7 +1604,7 @@ export function apply(ctx) {
    */
   async function sendTogetherInvite({ agentId, listId = "", listName = "", track, inviteId = "" }) {
     const ok = Boolean(appendMusicInvite(agentId, { by: "partner", track, listId, listName, inviteId }));
-    diagnostics({ event: "music.together.invite.sent", agentId, trackId: String(track?.id ?? ""), inviteId: String(inviteId ?? "") });
+    diagnostics({ event: ok ? "music.together.invite.sent" : "music.together.invite.failed", agentId, trackId: String(track?.id ?? ""), inviteId: String(inviteId ?? "") });
     return ok;
   }
 
@@ -7225,6 +7225,11 @@ export function apply(ctx) {
       ? [marker.before, marker.after].filter(Boolean).join("\n")
       : skinMarker.text;
     const text = cleanVoice(markerlessRaw, "voice");
+    // 普通主动跟进没有执行邀请的权限，不能拿一条文字冒充卡片。
+    if (unconfirmedInvite('', text) || /邀请卡?(?:已经|都)?(?:发|送)(?:出去|过去|给你)?[了啦咯]/u.test(text)) {
+      diagnostics({ event: 'music.together.proactive.unconfirmed', agentId });
+      return { ok: false, reason: 'unconfirmed-invite' };
+    }
     if (videoLoginNotice && isNoReply(text)) {
       const currentLogin = await videoLoginManager.status();
       if (currentLogin.episodeId !== videoLoginNotice.episodeId || !videoNoticeDue(currentLogin) || !videoPartnerEnabled(agentId)) {
@@ -12051,6 +12056,7 @@ export function apply(ctx) {
      * 唯一不摆出来的时机，是 ta 已经邀过、她还端着没点：这时候再给只会重复发。
      * 什么时候该用、什么时候别乱邀，交给工具描述里的纪律去管。
      */
+    const musicRequest = asksMusicInvite(latestUser?.text) && !/电话|打给我|查歌|歌单/u.test(latestUser.text);
     let inviteAttempted = false;
     let inviteDelivered = false;
     const togetherWaiting = () => {
@@ -12135,7 +12141,7 @@ export function apply(ctx) {
       },
       {
         schema: MUSIC_LOOKUP_TOOL,
-        available: () => musicLookup.available(),
+        available: () => !musicRequest && musicLookup.available(),
         execute: (payload) => musicLookup.execute(payload),
       },
       /**
@@ -12148,7 +12154,7 @@ export function apply(ctx) {
        */
       {
         schema: CALL_TOOL,
-        available: () => true,
+        available: () => !musicRequest,
         execute: async (payload) => {
           const result = await createCallChatTool({
             place: ({ note }) => placeCallInvite({ agentId, note }),
@@ -12194,7 +12200,8 @@ export function apply(ctx) {
         const seesImages = !candidate || !modelCatalog || catalogRowSupportsImage(modelCatalog, candidate);
         if (!seesImages) await describeImagesForDegradedModel(agentId, messages, signal);
         try {
-          const finalSystem = [system, lifePlacesPrompt({ ...store.getGlobalSettings(), lifeCity: effectiveCityFor(agentId).city }), imagePromptText, imageFirstText, stickerLimitText, errandOwedText,
+          const inviteHint = musicRequest && !togetherWaiting() ? '她在请你发一起听邀请卡。愿意就直接用 chahuahui_listen_together 的 invite，以送达结果为准；不想邀可以明说。' : '';
+          const finalSystem = [system, inviteHint, lifePlacesPrompt({ ...store.getGlobalSettings(), lifeCity: effectiveCityFor(agentId).city }), imagePromptText, imageFirstText, stickerLimitText, errandOwedText,
                imageEnabled && stickerSourceNow ? '【自制表情的设计交接】如果你要做她刚提的表情包，并说了具体造型，在末尾用唯一一个隐藏标记 [生图:{"prompt":"只写定好的视觉改动，例如帽檐向一侧压、双眼半睁","self":true}]。它是这张表情的画面要求，不会另拍一张照片；没定新细节就不写。' : "",
                stickerCommissionText,
                focusText, feedbackPrompt].filter(Boolean).join('\n\n');
@@ -12257,7 +12264,9 @@ export function apply(ctx) {
       return unconfirmedInvite(latestUser?.text, text, inviteDelivered || togetherWaiting() ||
         (live?.agentId === agentId && live.state === 'joined'));
     };
-    if (!generated.unavailable && !inviteAttempted && needsInviteCorrection(generated.text) && !supersededResult('invite')) {
+    const missingAction = musicRequest && !togetherWaiting() && !isListeningTogetherWith(agentId) &&
+      !/不想|不方便|不了|先不|不行|等会|稍后|晚点|改天|拒绝|没在放|没歌|下次|再说/u.test(generated.text);
+    if (!generated.unavailable && !inviteAttempted && (missingAction || needsInviteCorrection(generated.text)) && !supersededResult('invite')) {
       diagnostics({ event: 'music.together.invite.repair', agentId });
       const retry = await callModel(systemPrompt + '\n\n刚才没有发出一起听邀请卡。重新回答：想邀请就用 chahuahui_listen_together 的 invite，只能邀当前正在播的歌。曲目不符或不想邀就照实说，别用口头邀请代替卡片。', true);
       if (!retry.unavailable) generated = retry;
