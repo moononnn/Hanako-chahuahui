@@ -80,7 +80,7 @@ import { collectUsage } from "./lib/usage-stats.js";
 import { recordUsageCall } from "./lib/usage-book.js";
 import { registerPersonalityTool } from "./lib/personality-tool.js";
 import { registerListenTogetherTool } from "./lib/listen-together-tool.js";
-import { TOGETHER_TOOL, TOGETHER_TOOL_NAME, createTogetherChatTool } from "./lib/listen-together-chat.js";
+import { TOGETHER_TOOL, TOGETHER_TOOL_NAME, createTogetherChatTool, unconfirmedInvite } from "./lib/listen-together-chat.js";
 import { makeTogetherInviteId, togetherInviteId } from "./lib/listen-together-core.js";
 import { MUSIC_LOOKUP_TOOL, createMusicLookupTool } from "./lib/music-lookup-tool.js";
 import {
@@ -12051,6 +12051,8 @@ export function apply(ctx) {
      * 唯一不摆出来的时机，是 ta 已经邀过、她还端着没点：这时候再给只会重复发。
      * 什么时候该用、什么时候别乱邀，交给工具描述里的纪律去管。
      */
+    let inviteAttempted = false;
+    let inviteDelivered = false;
     const togetherWaiting = () => {
       const together = musicPlayback.get()?.together;
       return together?.agentId === agentId && together.by === "partner" && together.state === "invited";
@@ -12117,6 +12119,10 @@ export function apply(ctx) {
             day: dayKey(new Date()),
             agentId,
           })(payload);
+          if (payload?.arguments?.action === 'invite') {
+            inviteAttempted = true;
+            inviteDelivered ||= !result.isError;
+          }
           // 日志留痕：她那边到底有没有真调到、调的是哪个动作（以前只能靠聊天记录猜）。
           diagnostics({
             event: "music.together.tool.call",
@@ -12167,7 +12173,7 @@ export function apply(ctx) {
     // 现在顺着降级链往下换：第一档调不动就试下一档，链走完才算这一轮真没模型可用。
     // 已经降过一次就记在 chainStart 上，后面重写、重试那几次接着用降下来的那个模型。
     let chainStart = 0;
-    const callModel = async (system = systemPrompt) => {
+    const callModel = async (system = systemPrompt, repairInvite = false) => {
       // 延迟回复也按真正发请求时的状态取背景；暂停、休息、结束后不带旧专注状态。
       const focusActive = focusCompanion.active();
       const focusText = focusChatText({ active: focusActive, agentId, userName: USER_NAME });
@@ -12211,6 +12217,12 @@ export function apply(ctx) {
             getToolsForRound: chatToolsForRound,
             maxToolCalls: 3,
             maxToolRounds: 2,
+            ...(repairInvite ? {
+              tools: [TOGETHER_TOOL], getToolsForRound: () => togetherWaiting() || inviteAttempted ? [] : [TOGETHER_TOOL],
+              maxToolCalls: 1, maxToolRounds: 1,
+              executeTool: payload => payload?.name === TOGETHER_TOOL_NAME && payload.arguments?.action === 'invite' && !inviteAttempted
+                ? runChatTool(payload) : { isError: true, text: '这次只能补发一起听邀请。' },
+            } : {}),
             signal,
           });
           chainStart = index;
@@ -12240,6 +12252,16 @@ export function apply(ctx) {
     const staleBefore = supersededResult("before-model");
     if (staleBefore) return staleBefore;
     generated = await callModel();
+    const needsInviteCorrection = text => {
+      const live = musicPlayback.get()?.together;
+      return unconfirmedInvite(latestUser?.text, text, inviteDelivered || togetherWaiting() ||
+        (live?.agentId === agentId && live.state === 'joined'));
+    };
+    if (!generated.unavailable && !inviteAttempted && needsInviteCorrection(generated.text) && !supersededResult('invite')) {
+      diagnostics({ event: 'music.together.invite.repair', agentId });
+      const retry = await callModel(systemPrompt + '\n\n刚才没有发出一起听邀请卡。重新回答：想邀请就用 chahuahui_listen_together 的 invite，只能邀当前正在播的歌。曲目不符或不想邀就照实说，别用口头邀请代替卡片。', true);
+      if (!retry.unavailable) generated = retry;
+    }
     // 模型回来了就要先查，不能等 unavailable / 空正文那些早退走完。
     // 拿一份明知过期的稿子去报「接不上话」或「没生成出内容」，等于把新话晾在未读上没人管。
     const staleAfterModel = supersededResult("after-model");
@@ -12346,6 +12368,10 @@ export function apply(ctx) {
       ? [marker.before, marker.after].filter(Boolean).join("\n")
       : feedMarker.text;
     let cleanedText = cleanVoice(markerlessRaw, "voice");
+    if (needsInviteCorrection(cleanedText)) {
+      diagnostics({ event: 'music.together.invite.unconfirmed', agentId });
+      cleanedText = '这次没发出一起听的邀请卡。';
+    }
     if (isNoReply(cleanedText)) {
       const staleSilent = supersededResult("silent");
       if (staleSilent) return staleSilent;

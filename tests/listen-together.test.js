@@ -249,7 +249,7 @@ test("同一场邀请不能反复发", async () => {
   assert.equal(count, 1, "只该发出去一条消息");
 });
 
-test("发消息失败也要留下状态：ta 知道自己邀过，不会当成没发生", async () => {
+test("发消息失败：如实回没发出去、可重试，且回滚本次还在等的状态", async () => {
   const playback = createMusicPlayback(tempDir());
   const tool = makeTool(playback, {
     musicLists: fakeLists("hana", taTracks),
@@ -259,8 +259,79 @@ test("发消息失败也要留下状态：ta 知道自己邀过，不会当成�
 
   const result = await tool.call({ action: "invite" }, { agentId: "hana" });
 
-  assert.equal(result.ok, true);
+  assert.equal(result.ok, false);
   assert.equal(result.delivered, false);
+  assert.match(result.error, /没发出去/u);
+  assert.match(result.error, /再试/u);
+  assert.equal(playback.get().together, null, "没发出去就不能留下等回话的状态");
+});
+
+test("投递失败后可重试：下一场用新 inviteId 正常发出去", async () => {
+  const playback = createMusicPlayback(tempDir());
+  let fail = true;
+  const sent = [];
+  const tool = makeTool(playback, {
+    musicLists: fakeLists("hana", taTracks),
+    currentPlaying: currentPlaying(),
+    sendInvite: async (payload) => {
+      if (fail) { fail = false; return false; }
+      sent.push(payload);
+      return true;
+    },
+  });
+
+  const failed = await tool.call({ action: "invite" }, { agentId: "hana" });
+  assert.equal(failed.ok, false);
+  assert.equal(failed.delivered, false);
+  assert.equal(playback.get().together, null);
+
+  const retry = await tool.call({ action: "invite" }, { agentId: "hana" });
+  assert.equal(retry.ok, true, retry.error);
+  assert.equal(retry.delivered, true);
+  assert.equal(sent.length, 1);
+  assert.equal(retry.together.inviteId, sent[0].inviteId);
+  assert.equal(playback.get().together.state, "invited");
+});
+
+test("投递失败不覆盖期间已经改掉的同一场状态", async () => {
+  const playback = createMusicPlayback(tempDir());
+  let mine = null;
+  const tool = makeTool(playback, {
+    musicLists: fakeLists("hana", taTracks),
+    currentPlaying: currentPlaying(),
+    sendInvite: async () => {
+      mine = playback.get().together;
+      playback.set({ together: { ...mine, state: "joined" } });
+      return false;
+    },
+  });
+
+  const result = await tool.call({ action: "invite" }, { agentId: "hana" });
+
+  assert.equal(result.ok, false);
+  assert.equal(result.delivered, false);
+  assert.equal(playback.get().together.state, "joined", "并发变化不能被回滚");
+  assert.equal(playback.get().together.inviteId, mine.inviteId);
+});
+
+test("投递失败不覆盖期间换上的另一场邀请", async () => {
+  const playback = createMusicPlayback(tempDir());
+  const tool = makeTool(playback, {
+    musicLists: fakeLists("hana", taTracks),
+    currentPlaying: currentPlaying(),
+    sendInvite: async () => {
+      const mine = playback.get().together;
+      playback.set({ together: { ...mine, agentId: "xuenai", inviteId: "inv-replaced" } });
+      return false;
+    },
+  });
+
+  const result = await tool.call({ action: "invite" }, { agentId: "hana" });
+
+  assert.equal(result.ok, false);
+  assert.equal(result.delivered, false);
+  assert.equal(playback.get().together.agentId, "xuenai", "只回滚同一个 inviteId 的本次状态");
+  assert.equal(playback.get().together.inviteId, "inv-replaced");
   assert.equal(playback.get().together.state, "invited");
 });
 
@@ -328,7 +399,7 @@ test("没有邀请时胡说也不会改状态，只如实说没有", async () =>
   assert.equal(playback.get().together, null);
 });
 
-test("聊天里邀她：邀此刻在放的那首，发进聊天，没发进去也要如实说", async () => {
+test("聊天里邀她：邀此刻在放的那首，发进聊天；没发进去就回失败、可重试", async () => {
   const playback = createMusicPlayback(tempDir());
   const lists = fakeLists("hana", taTracks);
 
@@ -345,9 +416,10 @@ test("聊天里邀她：邀此刻在放的那首，发进聊天，没发进去�
     playback: next, agentId: "hana", musicLists: lists, currentPlaying: currentPlaying(), sendInvite: async () => false,
   })({ arguments: { action: "invite" } });
 
-  assert.equal(failed.isError, false);
-  assert.match(failed.text, /没发进聊天/u, "没送到就不能让它当成已经邀到了");
-  assert.equal(next.get().together.state, "invited");
+  assert.equal(failed.isError, true);
+  assert.match(failed.text, /没发出去/u, "没送到就不能让它当成已经邀到了");
+  assert.match(failed.text, /没发进聊天/u);
+  assert.equal(next.get().together, null, "没发出去不留下等回话的状态");
 });
 
 test("过期邀请不接受，也不许复活", async () => {

@@ -87,7 +87,7 @@ test("链接白名单只限最近十分钟：更早的那条不再能开", async
   app.models.release(second, "那条太旧了，我不开。");
 });
 
-test("她说「你邀请我嘛」能送达一条邀请，下一回合收起工具", async () => {
+for (const repair of [false, true]) test((repair ? "先口头邀请后纠偏：" : "") + "她说「你邀请我嘛」能送达一条邀请，下一回合收起工具", async () => {
   const app = await bootChahuahui({
     seed(store, ctx) {
       store.appendMessage("nova", { role: "assistant", text: "要不找一首一起听？" });
@@ -102,15 +102,21 @@ test("她说「你邀请我嘛」能送达一条邀请，下一回合收起工�
   assert.equal(sent.status, 200);
   const first = await app.models.waitForCallWhere((req) => req.messages?.at(-1)?.content === text, "本轮回复");
   assert.ok(toolNames(first.request).includes(name));
-  first.resolve({
+  let turn = first;
+  if (repair) {
+    app.models.release(first, "我正式请你一起听这首《晚风》");
+    turn = await app.models.waitForCallWhere(req => req.requestId !== first.request.requestId && req.messages?.at(-1)?.content === text, "补邀");
+    assert.deepEqual(toolNames(turn.request), [name]);
+  }
+  turn.resolve({
     ndjson: ndjson(
-      { type: "tool-call", requestId: first.request.requestId, id: "invite_once", name, arguments: { action: "invite" } },
-      { type: "done", requestId: first.request.requestId, stopReason: "toolUse", assistant: { role: "assistant", content: [{ type: "toolCall", id: "invite_once", name, arguments: { action: "invite" } }] } },
+      { type: "tool-call", requestId: turn.request.requestId, id: "invite_once", name, arguments: { action: "invite" } },
+      { type: "done", requestId: turn.request.requestId, stopReason: "toolUse", assistant: { role: "assistant", content: [{ type: "toolCall", id: "invite_once", name, arguments: { action: "invite" } }] } },
     ),
     asEvent: true,
   });
   const second = await app.models.waitForCallWhere(
-    (req) => req.requestId !== first.request.requestId && req.messages?.some((row) => row.role === "toolResult" && row.toolCallId === "invite_once"),
+    (req) => req.requestId !== turn.request.requestId && req.messages?.some((row) => row.role === "toolResult" && row.toolCallId === "invite_once"),
     "邀请回执",
   );
   const receipt = second.request.messages.find((row) => row.role === "toolResult" && row.toolCallId === "invite_once");
