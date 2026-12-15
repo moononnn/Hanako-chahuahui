@@ -21,6 +21,16 @@ const SKIP_DEV = /const DEV_TOOLS = true;/.test(
   fs.readFileSync(new URL("../index.js", import.meta.url), "utf8"),
 ) ? false : "公开发布版不含内测巡检路由";
 
+import { musicDropbySpec } from "../lib/compose.js";
+
+test("合听原曲没有额外候选时只说来源，不推断换歌或缺收藏", () => {
+  const { systemPrompt, userText } = musicDropbySpec({ partnerName: "星", userName: "听众", mode: "together",
+    track: { title: "甲", artists: "歌手乙", invitation: "你邀请了她", source: "你的歌单《雨》" }, candidates: [] });
+  assert.match(userText, /你邀请了她/);
+  assert.match(userText, /来自你的歌单《雨》/);
+  assert.doesNotMatch(systemPrompt + userText, /没有跟它|不是邀请时|已经排除|还有几首/);
+});
+
 const AGENT = "nova";
 const HOUR = 3600_000;
 const pad = (n) => String(n).padStart(2, "0");
@@ -102,7 +112,7 @@ function joinTogether(app, { trackId = "11", progress = 120, frozenTrackId = "99
       progress,
       together: {
         agentId: AGENT, state: "joined", by: "user", since: new Date().toISOString(),
-        reply: "", listId: "", trackId: frozenTrackId, inviteId,
+        reply: "", listId: createMusicQueue(app.dataDir).get().source.listId, trackId: frozenTrackId, inviteId,
       },
     },
   });
@@ -186,6 +196,7 @@ test("合听：就着此刻真在放的那首说一句，候选是 ta 自己歌�
   assert.equal(sent.proactiveKind, "music");
   const prompt = promptOf(calls, "你们现在在一起听歌");
   assert.match(prompt, /此刻/, "给的是此刻真在放的那首");
+  assert.match(prompt, /来自她的歌单《我喜欢的》/);
   assert.match(prompt, /夜曲/, "候选是 ta 自己歌单里同歌手的");
   assert.match(prompt, /任何一张歌单/, "挑选范围写明白了");
   assert.doesNotMatch(prompt, /她的晴天/, "邀请里冻结的那首不该拿来当此刻这首");

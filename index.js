@@ -31,7 +31,7 @@ import {
 import { hasPalette, isPaletteDone, normalizePalette, paletteToText } from "./lib/palette.js";
 import { createAvatarReader, looksLikeImage, toBytes } from "./lib/avatar.js";
 import { registerTavernImportService, renderImportedPersona } from "./lib/character-import.js";
-import { buildSystemPrompt, buildTeaseText, identityBlock, PAGE_TOOL_TEXT, SUBMIT_TEST_TOOL_TEXT, pickVoiceSamples, replyChoiceBlock, searchToolText, shouldQuietClose, threadToMessages, voiceSamplesBlock, RELATION_RESET_TEXT, VOICE_REQUEST_TEXT } from "./lib/prompt.js";
+import { buildSystemPrompt, replyScene, buildTeaseText, identityBlock, PAGE_TOOL_TEXT, SUBMIT_TEST_TOOL_TEXT, pickVoiceSamples, replyChoiceBlock, searchToolText, shouldQuietClose, threadToMessages, voiceSamplesBlock, RELATION_RESET_TEXT, VOICE_REQUEST_TEXT } from "./lib/prompt.js";
 import { selectMemesForAgent, markMemeUsed, formatMemePrompt } from "./lib/meme-pool.js";
 // 口吻漂移守卫（2026-11-30）：每轮生成前算一次，只读本地文本，不调模型。
 import { detectRelationDefense, detectVoiceDrift } from "./lib/voice-drift.js";
@@ -82,6 +82,7 @@ import { registerPersonalityTool } from "./lib/personality-tool.js";
 import { registerListenTogetherTool } from "./lib/listen-together-tool.js";
 import { TOGETHER_TOOL, TOGETHER_TOOL_NAME, createTogetherChatTool } from "./lib/listen-together-chat.js";
 import { makeTogetherInviteId, togetherInviteId } from "./lib/listen-together-core.js";
+import { MUSIC_LOOKUP_TOOL, createMusicLookupTool } from "./lib/music-lookup-tool.js";
 import {
   createTogetherInviteBook,
   togetherInviteSpec,
@@ -976,6 +977,15 @@ export function apply(ctx) {
    * 她还没答应的时候队列里没这首歌（队列还是她之前放的东西），
    * 所以得从歌单里直接把那一首捞出来，不然 ta 在注入里看不到自己邀的是哪首。
    */
+  function togetherSource(together, trackId) {
+    const queue = musicQueue.get();
+    if (!queueIsSessionQueue(queue, together)) return "";
+    const list = musicLists.get(queue.source.listId);
+    const owner = together.fromAsk || together.by === "user" ? "" : together.agentId;
+    if (!list || list.agentId !== owner || !list.tracks.some(t => String(t.id) === String(trackId))) return "";
+    return (owner ? "你的歌单" : "她的歌单") + (list.name ? "《" + list.name + "》" : "");
+  }
+
   function togetherTrack(together) {
     if (!together || together.by !== "partner" || !together.listId || !together.trackId) return null;
     const list = musicLists.get(together.listId);
@@ -1051,7 +1061,7 @@ export function apply(ctx) {
 
   function musicContextText(agentId, partnerName = "", playback = musicPlayback.get()) {
     const together = playback.together && playback.together.agentId === agentId ? playback.together : null;
-    const invited = togetherTrack(together);
+    const invited = together?.state === "invited" ? togetherTrack(together) : null;
     const queue = musicQueue.get();
     const reported = nowPlayingTrack(queue, playback);
     const track = invited ?? reported;
@@ -1103,6 +1113,7 @@ export function apply(ctx) {
       dirtHint(track),
     ].join("");
 
+    if (state === "asked") return `${USER_NAME}${line}。你问过能否一起听，正在等她回应。`;
     if (state === "invited" && together.by === "partner") {
       /*
        * 这一支讲的是 ta 自己邀的那首，不是她播放器里的状态。
@@ -1125,7 +1136,8 @@ export function apply(ctx) {
       ].join("");
     }
     if (state === "joined") {
-      const whose = together.by === "partner" ? "这一场放的是你的歌单" : "这一场放的是她的歌单";
+      const source = togetherSource(together, track.id);
+      const whose = source ? `这一场放的是${source}` : "按当前队列播放";
       const cuts = Math.max(0, Number(together.cuts) || 0);
       return [
         `${USER_NAME}${line}。`,
@@ -1765,6 +1777,120 @@ export function apply(ctx) {
     return result;
   }
 
+  /**
+   * 等她回话期间的自然跟进（2026-12-15）。
+   *
+   * 按时间或换歌事件选一次：可以发一句，也可以选择沉默；每场绑定 inviteId 落盘，
+   * 选过就不再问。门禁与当场状态在花模型调用前、发出前各核一次。
+   */
+  async function maybeFollowUpTogetherInvite(together) {
+    if (!together || together.state !== "invited" || together.by !== "partner" || !together.agentId) {
+      return { ok: true, sent: false, reason: "none" };
+    }
+    const agentId = String(together.agentId);
+    const inviteId = togetherInviteId(together);
+    if (!inviteId) return { ok: true, sent: false, reason: "no-invite-id" };
+    if (togetherInviteBook.followUpSeen(agentId, inviteId)) {
+      return { ok: true, sent: false, reason: "already" };
+    }
+    if (store.getPartnerSettings(agentId).proactiveEnabled === false) {
+      return { ok: true, sent: false, reason: "turned-off" };
+    }
+    const gate = autonomousGateNow(agentId, "proactive", { ignoreSleep: false });
+    if (!gate.ok) {
+      diagnostics({ event: "music.together.followup.gated", agentId, inviteId, reason: gate.reason });
+      return { ok: true, sent: false, reason: gate.reason };
+    }
+    if (workBusyLevel(workBusy, { at: Date.now() }) === "heavy") {
+      diagnostics({ event: "music.together.followup.gated", agentId, inviteId, reason: "busy" });
+      return { ok: true, sent: false, reason: "busy" };
+    }
+
+    const now = new Date();
+    let threadMessages = [];
+    try { threadMessages = store.getThread(agentId).messages ?? []; } catch { threadMessages = []; }
+    const sinceMs = Date.parse(together.since ?? "") || 0;
+    const userReplied = sinceMs > 0 && threadMessages.some((m) =>
+      m?.role === "user" && !m?.recalled && (Date.parse(m?.at ?? "") || 0) >= sinceMs);
+    const playingNow = currentPartnerTrack(agentId);
+    const currentTrackId = String(playingNow?.track?.id ?? "");
+    const decision = togetherInviteBook.decideFollowUp({
+      together,
+      agentId,
+      inviteId,
+      now,
+      userReplied,
+      currentTrackId,
+    });
+    if (!decision.ok) {
+      if (decision.reason === "expired") expireStaleTogether();
+      return { ok: true, sent: false, reason: decision.reason };
+    }
+
+    const knowing = store.getKnowing(agentId);
+    const invitedTrack = togetherTrack(together);
+    const spec = togetherInviteBook.followUpSpec({
+      previousNote: together.reply,
+      now,
+      invitedTrack: invitedTrack ? { ...invitedTrack, id: String(together.trackId ?? "") } : { id: String(together.trackId ?? ""), title: "", artists: "" },
+      currentTrack: playingNow?.track ?? null,
+      minutesSinceInvite: decision.ageMs / 60000,
+      trackChanged: decision.trackChanged,
+      personalityText: togetherInviteBook.personaBrief(knowing.personality, knowing.palette),
+    });
+    const stamp = threadStamp(agentId);
+    let wanted = { follow: false, note: "" };
+    try {
+      wanted = togetherInviteBook.parseFollowUpReply(await askCheap(spec.systemPrompt, spec.userText, 260));
+    } catch (error) {
+      diagnostics({ event: "music.together.followup.plan.failed", agentId, inviteId, error: describeError(error) });
+      return { ok: true, sent: false, reason: "plan" };
+    }
+    if (!wanted.follow || !wanted.note) {
+      togetherInviteBook.markFollowUp(agentId, inviteId, { outcome: "silent" });
+      diagnostics({ event: "music.together.followup.silent", agentId, inviteId });
+      return { ok: true, sent: false, reason: "silent" };
+    }
+
+    const sent = await withAutonomousLane(agentId, () => withGlobalAutonomousLane(async () => {
+      if (focusCompanion.active()) return { ok: false, reason: "focus" };
+      if (workBusyLevel(workBusy) === "heavy") return { ok: false, reason: "busy" };
+      const finalGate = autonomousGateNow(agentId, "proactive", { ignoreSleep: false });
+      if (!finalGate.ok) return { ok: false, reason: finalGate.reason };
+      if (hasReplyInFlight(agentId) || threadStamp(agentId) !== stamp) {
+        return { ok: false, reason: "reply-in-flight" };
+      }
+      const live = expireStaleTogether().together ?? null;
+      if (!live || live.state !== "invited" || live.by !== "partner"
+        || String(live.agentId ?? "") !== agentId || togetherInviteId(live) !== inviteId) {
+        return { ok: false, reason: "changed" };
+      }
+      const liveSince = Date.parse(live.since ?? "") || 0;
+      const answered = liveSince > 0 && (store.getThread(agentId).messages ?? []).some((m) =>
+        m?.role === "user" && !m?.recalled && (Date.parse(m?.at ?? "") || 0) >= liveSince);
+      if (answered) return { ok: false, reason: "answered" };
+      const liveTrackId = String(currentPartnerTrack(agentId)?.track?.id ?? "");
+      if (liveTrackId !== currentTrackId) return { ok: false, reason: "track-changed" };
+      try {
+        const row = store.appendMessage(agentId, {
+          role: "assistant",
+          text: wanted.note,
+          proactive: true,
+        });
+        return row ? { ok: true, messageId: String(row.id ?? "") } : { ok: false, reason: "append-failed" };
+      } catch {
+        return { ok: false, reason: "append-failed" };
+      }
+    }));
+    if (sent.ok) {
+      togetherInviteBook.markFollowUp(agentId, inviteId, { outcome: "sent" });
+      diagnostics({ event: "music.together.followup.sent", agentId, inviteId });
+      return { ok: true, sent: true, agentId, inviteId };
+    }
+    diagnostics({ event: "music.together.followup.failed", agentId, inviteId, reason: String(sent.reason ?? "") });
+    return { ok: true, sent: false, reason: String(sent.reason ?? "") };
+  }
+
   let togetherInviteTickPromise = null;
   async function runTogetherInviteTick() {
     if (togetherInviteTickPromise) return togetherInviteTickPromise;
@@ -1780,6 +1906,12 @@ export function apply(ctx) {
     const together = current.together ?? null;
     // 她真在放才叫「在听」；队列里留着旧歌不算（2026-12-04）。
     const herPlaying = herListeningNow().playing;
+
+    // 还挂着等回话的那场：按时间/换歌事件选一次可沉默的跟进，不要每次巡检都催。
+    const followed = await maybeFollowUpTogetherInvite(together);
+    if (followed.sent) {
+      return { ok: true, agentId: followed.agentId, inviteId: followed.inviteId, followed: true };
+    }
 
     let partners = [];
     try {
@@ -1829,16 +1961,19 @@ export function apply(ctx) {
       // planner 只决定「邀不邀」：邀的是 ta 此刻在放的那首，不挑。
       const currentTrack = currentPartnerTrack(agentId);
       const currentTrackId = String(currentTrack?.track?.id ?? "");
+      if (!currentTrackId) continue;
       // 最近邀过的那首先不重复（账本里的 recentTracks 之前一直没人用）。
-      if (currentTrackId && togetherInviteBook.recentTracks(agentId).includes(currentTrackId)) continue;
+      if (togetherInviteBook.recentTracks(agentId).includes(currentTrackId)) continue;
       const spec = togetherInviteSpec({
         partnerName: partner.name ?? agentId,
         // 以前把 { track, listId, listName } 整个递进去，提示词读不到歌名，总写「你这会儿没在放歌」（2026-12-14 晚修）。
         currentTrack: currentTrack?.track ?? null,
         lastTalkMinutes: Number.isFinite(gapMinutes) ? gapMinutes : null,
         lastUserLine: lastUser?.text ?? "",
+        personalityText: togetherInviteBook.personaBrief(inviteKnowing.personality, inviteKnowing.palette),
       });
 
+      const stamp = threadStamp(agentId);
       let wanted = { invite: false, note: "" };
       try {
         const raw = await askCheap(spec.systemPrompt, spec.userText, 400);
@@ -1847,34 +1982,53 @@ export function apply(ctx) {
         diagnostics({ event: "music.together.invite.plan.failed", agentId, error: describeError(error) });
         continue;
       }
-      if (!wanted.invite) {
+      if (!wanted.invite || !String(wanted.note ?? "").trim()) {
         diagnostics({ event: "music.together.invite.declined", agentId });
         continue;
       }
 
       const sent = await withAutonomousLane(agentId, () => withGlobalAutonomousLane(async () => {
-        // 真发的这一下再核一次：模型那几秒里她可能自己开了口或开了歌。
-        const stamp = threadStamp(agentId);
+        // 真发的这一下再核一次：模型那几秒里她可能自己开了口或换了歌。
         if (hasReplyInFlight(agentId) || threadStamp(agentId) !== stamp) return { ok: false, reason: "reply-in-flight" };
         const finalGate = autonomousGateNow(agentId, "proactive", { ignoreSleep: false });
         if (!finalGate.ok) return { ok: false, reason: finalGate.reason, gateBlocked: true };
-        // 邀的是此刻在放的那首：这里再取一次，避免拿模型那几秒前的旧歌去邀。
+        // 邀的是此刻在放的那首：这里再取一次，模型那几秒里换了歌就这一轮先不邀。
         const playingNow = currentPartnerTrack(agentId);
         if (!playingNow?.track?.id) return { ok: false, reason: "not-playing" };
+        if (String(playingNow.track.id) !== currentTrackId) return { ok: false, reason: "track-changed" };
 
         const result = await createTogetherChatTool(togetherToolDeps(agentId))({
           name: TOGETHER_TOOL_NAME,
           arguments: { action: "invite", reply: wanted.note },
         });
         if (result.isError) return { ok: false, reason: String(result.text ?? "").slice(0, 80) };
+        const live = musicPlayback.get()?.together ?? null;
+        const liveId = togetherInviteId(live);
+        const cardDelivered = Boolean(live && live.state === "invited" && live.by === "partner"
+          && String(live.agentId ?? "") === agentId && liveId
+          && store.getThread(agentId).messages.some((m) => m?.kind === "music-invite"
+            && m.musicInvite?.by === "partner" && String(m.musicInvite?.inviteId ?? "") === liveId));
+        if (!cardDelivered) return { ok: false, reason: "not-delivered" };
         togetherInviteBook.markSent(agentId, playingNow.track.id);
-        return { ok: true, trackId: playingNow.track.id };
+        // 邀请真的发进聊天之后，才把 ta 自己写的那句话补成一条消息。
+        let speechId = "";
+        try {
+          const row = store.appendMessage(agentId, {
+            role: "assistant",
+            text: wanted.note,
+            proactive: true,
+          });
+          speechId = String(row?.id ?? "");
+        } catch { speechId = ""; }
+        if (!speechId) return { ok: false, reason: "speech-append-failed" };
+        return { ok: true, trackId: playingNow.track.id, inviteId: liveId, speechId };
       }));
 
       diagnostics({
         event: sent.ok ? "music.together.invite.auto.sent" : "music.together.invite.auto.failed",
         agentId,
         trackId: sent.ok ? String(sent.trackId ?? "") : "",
+        inviteId: sent.ok ? String(sent.inviteId ?? "") : "",
         reason: sent.ok ? "" : String(sent.reason ?? ""),
       });
       if (sent.ok) return { ok: true, agentId, trackId: sent.trackId };
@@ -6551,9 +6705,9 @@ export function apply(ctx) {
     const photoStamp = threadStamp(agentId);
     const videoStamp = video || videoLoginNotice ? photoStamp : null;
     await loadUserName();
-    const memoryQuery = [reason?.kind === "interest" ? topic : "", reason?.text, hobby?.name, discovery?.text, seed?.title, video?.video?.title, news?.title, followup?.text, sceneEcho?.text]
+    const memoryQuery = [reason?.kind === "interest" ? topic : "", reason?.text, hobby?.name, discovery?.text, seed?.title, video?.video?.title, news?.title, followup?.text, sceneEcho?.text, musicDropby?.track?.title, musicDropby?.track?.artists]
       .filter((value) => typeof value === "string").join(" ");
-    const memoryText = buildMemoryBlock(store.readMemory(agentId), { query: memoryQuery });
+    const memoryText = buildMemoryBlock(store.readMemory(agentId), { query: memoryQuery, sceneAware: true });
     // 主动开口也得是「ta 本人」在说话：跟面对面回复用同一份人格来源。
     // 以前这条路只有名字加通用口语规矩，谁开口都是同一个路人腔（实机：不同人设的
     // 伙伴发出同一句「你人嘞，溜哪儿去了嘛」）。nameFallback 与聊天那头一致：
@@ -6752,7 +6906,7 @@ export function apply(ctx) {
       changeBook: skinChangeBook,
       now,
     });
-    const bubbleText = bubbleContextText({
+    const bubbleText = !skinPlan.allowed && !herSkinState.changed ? "" : bubbleContextText({
       mine: mySkinBook.skin ?? null,
       hers: herSkin,
       // 她换了没：变化后三天内都算「刚换」，给 ta 几轮机会，不赌在某一轮的心情上。
@@ -6847,7 +7001,7 @@ export function apply(ctx) {
     // 今日穿搭（2026-11-26）：当天定过的那套，任何自拍都要穿它，不能同一个白天换两次衣服。
     const todayLook = todayLookOf(agentId)?.look ?? "";
     const optionalPhoto = photoShare?.source === "scene" || photoShare?.source === "moment";
-    const imagePromptText = chatImagePrompt({ enabled: imageEnabled, hasReference: Boolean(photoReferenceId), tier: store.getPartnerSettings(agentId).imageTier, shareOnly: Boolean(photoShare), optionalShare: optionalPhoto, todayLook });
+    const imagePromptText = musicDropby ? "" : chatImagePrompt({ enabled: imageEnabled, hasReference: Boolean(photoReferenceId), tier: store.getPartnerSettings(agentId).imageTier, shareOnly: Boolean(photoShare), optionalShare: optionalPhoto, todayLook });
     // 旧图候选：主动开口时也能翻自己以前发过的图与收藏，不只生图那一条路。
     const proactiveKeyword = keywordTokens(String([...store.getThread(agentId).messages].reverse().find((row) => row.role === "user")?.text ?? ""));
     const playContext = oldImageContext(agentId, { keyword: proactiveKeyword, learn: false });
@@ -7007,7 +7161,8 @@ export function apply(ctx) {
             generate, messages: [...proactiveMessages, { role: "user", content: spec.userText }],
           });
       } else {
-        raw = await askVoice(withNamePlate([spec.systemPrompt, places, badgeHint, imagePromptText].filter(Boolean).join("\n\n"), partnerName), spec.userText, 300, agentId, "proactive",
+        const background = musicDropby ? [spec.systemPrompt, badgeHint] : [spec.systemPrompt, places, badgeHint, imagePromptText];
+        raw = await askVoice(withNamePlate(background.filter(Boolean).join("\n\n"), partnerName), spec.userText, 300, agentId, "proactive",
           { messages: [...proactiveMessages, { role: "user", content: spec.userText }] });
       }
     } catch (error) {
@@ -7685,6 +7840,8 @@ export function apply(ctx) {
         title: snapshot.track.title,
         artists: snapshot.track.artists,
         album: snapshot.track.album ?? "",
+        source: togetherSource(snapshot.together, snapshot.trackId),
+        invitation: snapshot.together.fromAsk ? "你请求加入她的播放" : snapshot.together.by === "partner" ? "你邀请了她" : "她邀请了你",
       },
       mode: "together",
       candidates: snapshot.candidates,
@@ -11302,7 +11459,7 @@ export function apply(ctx) {
       recentMessageIds: windowed.slice(-4).filter((row) => row.role === "assistant" && !row.recalled).map((row) => row.id),
     });
     const feedbackEntries = [...recalledEntries, ...videoCognitions(recalledVideos)];
-    const memoryText = [buildMemoryBlock(memory, { query: memoryQuery }), videoRecallText(recalledVideos)].filter(Boolean).join("\n\n");
+    const memoryText = [buildMemoryBlock(memory, { query: memoryQuery, sceneAware: true }), videoRecallText(recalledVideos)].filter(Boolean).join("\n\n");
     const feedbackStart = windowed.findLastIndex((row) => row.role === "assistant");
     const feedbackMessages = windowed.slice(feedbackStart + 1).filter((row) => row.role === "user" && !row.recalled).slice(-3);
     const feedbackPrompt = memoryFeedbackPrompt(feedbackEntries, feedbackMessages);
@@ -11719,12 +11876,17 @@ export function apply(ctx) {
     const shownTogether = shownPlayback?.together;
     const shownIncomingInviteId = shownTogether?.agentId === agentId && shownTogether.by === "user"
       && shownTogether.state === "invited" ? togetherInviteId(shownTogether) : "";
+    const scene = replyScene(memoryQuery, {
+      visual: photoWindowOpen || Boolean(stickerSourceNow) || currentRows.some(row => row.attachment?.mimeType?.startsWith("image/")),
+      skinChanged: chatHerSkin.changed,
+    });
     const systemPromptBase = buildSystemPrompt({
+      scene,
       ruleProfile: agentId === compactReplyPilotId ? "compact-v1" : "legacy",
       partnerId: agentId,
       partnerName: partner?.name ?? agentId,
       // 你自己长什么样：她给你做的图，认得出那是你。
-      selfAppearanceText: selfAppearancePrompt(await selfAppearanceOf(agentId)),
+      ...(scene.look ? { selfAppearanceText: selfAppearancePrompt(await selfAppearanceOf(agentId)) } : {}),
       // 聊天这一头开名字兜底：分享版里“没写过人设”的伙伴很常见，
       // 宁可提示词里只有名字，也不能让 ta 光着上场、顺手捡上下文里别人的名字。
       personaText: renderPersona(persona, { partnerName: partner?.name ?? agentId, userName: USER_NAME, nameFallback: true }),
@@ -11749,7 +11911,7 @@ export function apply(ctx) {
       musicSelfText: selfMusicContextText(agentId),
       // 气泡：她知道两边现在各穿什么就够了；聊天这一侧不给换装的口子，
       // 换套装是主动那边的事（见 deliverProactive）。
-      skinText: bubbleContextText({
+      skinText: scene.skin && bubbleContextText({
         mine: store.getPartnerSkinBook(agentId).skin ?? null,
         hers: chatHerSkin.herSkin,
         hersChanged: chatHerSkin.changed,
@@ -11757,7 +11919,7 @@ export function apply(ctx) {
         herName: USER_NAME,
       }),
       // 今日穿搭（2026-11-26）：让她知道自己今天穿着什么，被人评价时接得住。
-      apparelText: apparelContextText(todayLookOf(agentId)?.look, USER_NAME),
+      apparelText: scene.look && apparelContextText(todayLookOf(agentId)?.look, USER_NAME),
       // 你自己这边的生活（2026-12-11）：当天说过、拍过的都算账；旧事只在被问到时给。
       lifeText: lifeTextFor(agentId, latestUser?.text),
       // 口吻样本（2026-11-30）：从 ta 自己更早的发言里抽几句当口气参照。
@@ -11893,6 +12055,9 @@ export function apply(ctx) {
       const together = musicPlayback.get()?.together;
       return together?.agentId === agentId && together.by === "partner" && together.state === "invited";
     };
+    // 按需查歌（2026-12-15）：不把整张歌单常驻进提示词，模型要报歌名、挑歌时自己翻。
+    // 只读这位伙伴自己的歌单与当前这场合听队列，权限在 lib 里按调用方绑定复核。
+    const musicLookup = createMusicLookupTool({ agentId, musicLists, musicPlayback, musicQueue });
     const chatToolTable = [
       {
         schema: historyLookup?.tool ?? null,
@@ -11962,6 +12127,11 @@ export function apply(ctx) {
           return result;
         },
       },
+      {
+        schema: MUSIC_LOOKUP_TOOL,
+        available: () => musicLookup.available(),
+        execute: (payload) => musicLookup.execute(payload),
+      },
       /**
        * 打电话（2026-12-14）。
        *
@@ -12018,11 +12188,14 @@ export function apply(ctx) {
         const seesImages = !candidate || !modelCatalog || catalogRowSupportsImage(modelCatalog, candidate);
         if (!seesImages) await describeImagesForDegradedModel(agentId, messages, signal);
         try {
-          const out = await generateReply(ctx, {
-            systemPrompt: [system, lifePlacesPrompt({ ...store.getGlobalSettings(), lifeCity: effectiveCityFor(agentId).city }), imagePromptText, imageFirstText, stickerLimitText, errandOwedText,
+          const finalSystem = [system, lifePlacesPrompt({ ...store.getGlobalSettings(), lifeCity: effectiveCityFor(agentId).city }), imagePromptText, imageFirstText, stickerLimitText, errandOwedText,
                imageEnabled && stickerSourceNow ? '【自制表情的设计交接】如果你要做她刚提的表情包，并说了具体造型，在末尾用唯一一个隐藏标记 [生图:{"prompt":"只写定好的视觉改动，例如帽檐向一侧压、双眼半睁","self":true}]。它是这张表情的画面要求，不会另拍一张照片；没定新细节就不写。' : "",
                stickerCommissionText,
-               focusText, feedbackPrompt].filter(Boolean).join('\n\n'),
+               focusText, feedbackPrompt].filter(Boolean).join('\n\n');
+          diagnostics({ event: "reply.prompt.assembled", agentId, systemChars: finalSystem.length,
+            memoryChars: memoryText.length, imageChars: imagePromptText?.length ?? 0 });
+          const out = await generateReply(ctx, {
+            systemPrompt: finalSystem,
             messages: seesImages ? messagesWithBody : attachNativeImage(messages, agentId, { withBody: false }),
             diagnostics,
             // 图组/已有玩法留足标记空间；普通文字沿用原预算，不另开学习请求。
@@ -15038,7 +15211,7 @@ export function apply(ctx) {
            * 她这边点的是哪首由前端报上来，但权威是服务器这份账。
            */
           const live = current.together;
-          if (live && (live.state === "invited" || live.state === "joined")) {
+          if (live && ["invited", "joined", "asked"].includes(live.state)) {
             return c.json({ ok: false, error: { message: "现在正有一个一起听在进行或等回话，先结束它再邀" } }, 409);
           }
           const listening = herListeningNow();
@@ -16057,7 +16230,7 @@ export function apply(ctx) {
           systemPrompt: [
             renderPersona(persona, { userName: USER_NAME, nameFallback: true }),
             relationshipNote(effectiveRelationship(knowing), knowing.relationSeed),
-            `【电话里】你是${partnerName}，正跟${USER_NAME}打电话，她刚说完一句，你用一句话接上。`,
+            `【电话里】你是${partnerName}，正跟${USER_NAME}打电话，她刚说完，直接接话。`,
             "像真的在讲电话：口语、短句，一到两句，最多六十个字；不分条、不写旁白或动作、不描述画面、不发链接、不念表情。",
             "听不清或不知道该说什么，就照实问一句，别硬接。",
           ].filter(Boolean).join("\n\n"),
