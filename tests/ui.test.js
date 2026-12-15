@@ -3480,17 +3480,20 @@ test("窄面板播放条：控制键先精简，点「更多」再展开，把�
   for (const [id, order] of [["music-bar-add", 1], ["music-bar-mode", 2], ["music-bar-vol", 3], ["music-vol-bar", 4], ["music-prev", 5], ["music-toggle", 6], ["music-next", 7], ["music-hide", 8]]) {
     assert.match(panelCss, new RegExp(`#${id} \\{ order: ${order}; \\}`), `${id} 的顺序别乱`);
   }
-  assert.match(panelCss, /\.music-bar-more \{ display: none; order: 9; \}/, "宽面板不摆更多按钮");
+  assert.match(panelCss, /#music-bar-more \{ display: none; order: 9; \}/, "宽面板不摆更多按钮（用 id 压过 .music-ctrl.is-icon）");
+  assert.match(panelCss, /\.music-bar-more \.music-more-collapse \{ display: none; \}/, "收起图标默认不露");
+  assert.match(panelCss, /\.music-bar-more\[aria-expanded="true"\] \.music-more-dots \{ display: none; \}/, "展开后三点换成收起图标");
 
-  // 窄面板：只留播放/暂停和更多，第二排平时收起；歌词给两行，标题宽一点。
+  // 窄面板：只留播放/暂停和更多；点更多变成原版那种一排，不往下多长一排。
   const narrow = panelCss.match(/@media \(max-width: 480px\) \{[\s\S]*?\n\}/)?.[0] ?? "";
   assert.ok(narrow, "480px 以下要有窄面板规则");
-  assert.match(narrow, /\.music-bar \{ flex-wrap: wrap;/);
-  assert.match(narrow, /\.music-bar-ctrl \{ display: contents; \}/);
+  assert.match(narrow, /\.music-bar \{ gap: 8px; padding: 7px 8px 8px; \}/);
+  assert.doesNotMatch(narrow, /flex-wrap: wrap/, "不许再另起一行");
   assert.match(narrow, /\.music-bar-ctrl \.music-ctrl \{ width: 24px; height: 24px;/, "控制键跟着缩一档");
-  assert.match(narrow, /\.music-bar-more \{ display: inline-flex; order: 4; \}/);
-  assert.match(narrow, /\.music-bar-extra \{[\s\S]*?display: none;[\s\S]*?flex: 1 0 100%;/, "第二排平时收起，展开时独占一行");
-  assert.match(narrow, /\.music-bar\.more-open \.music-bar-extra \{ display: flex; \}/);
+  assert.match(narrow, /#music-bar-more \{ display: inline-flex; \}/);
+  assert.match(narrow, /\.music-bar-extra \{ display: none; \}/, "精简单排时次控制收起");
+  assert.match(narrow, /\.music-bar\.more-open \.music-bar-extra \{ display: contents; \}/, "展开后并回同一排");
+  assert.doesNotMatch(narrow, /flex: 1 0 100%/, "展开后不占整行");
   assert.match(narrow, /-webkit-line-clamp: 2;[\s\S]*?white-space: normal;/, "窄条歌词最多两行，不再一截就没了");
   assert.match(narrow, /\.music-bar-cover \{[^}]*width: 34px; height: 34px;/, "封面略缩一点让位");
 
@@ -3499,7 +3502,7 @@ test("窄面板播放条：控制键先精简，点「更多」再展开，把�
   const fn = panel.slice(panel.indexOf("function setMusicBarMoreOpen(open)"), panel.indexOf("function paintMusicBarOnly()"));
   assert.match(fn, /classList\.toggle\("more-open", next\)/);
   assert.match(fn, /setAttribute\("aria-expanded", next \? "true" : "false"\)/);
-  assert.match(fn, /syncMusicChrome\(true\)/, "展开多出一行，高度要让位重算");
+  assert.match(fn, /syncMusicChrome\(true\)/, "切完布局后让位高度要重算");
   assert.match(panel, /el\.musicBarMore\?\.addEventListener\("click", \(\) => \{[\s\S]{0,120}setMusicBarMoreOpen\(!el\.musicBar\.classList\.contains\("more-open"\)\)/);
   assert.match(panel, /document\.addEventListener\("click", \(event\) => \{[\s\S]{0,160}closest\?\.\("\.music-bar"\)[\s\S]{0,80}setMusicBarMoreOpen\(false\)/);
   assert.match(panel, /event\.key === "Escape" && el\.musicBar\.classList\.contains\("more-open"\)\) setMusicBarMoreOpen\(false\)/);

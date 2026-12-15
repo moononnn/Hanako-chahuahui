@@ -2787,7 +2787,11 @@ body.ob-open { overflow: hidden; }
 #music-toggle { order: 6; }
 #music-next { order: 7; }
 #music-hide { order: 8; }
-.music-bar-more { display: none; order: 9; }
+/* id 选择器压过 .music-ctrl.is-icon 的 inline-flex，宽面板才能真把「更多」藏住。 */
+#music-bar-more { display: none; order: 9; }
+.music-bar-more .music-more-collapse { display: none; }
+.music-bar-more[aria-expanded="true"] .music-more-dots { display: none; }
+.music-bar-more[aria-expanded="true"] .music-more-collapse { display: block; }
 /* is-icon 会设 display:inline-flex，把 [hidden] 顶掉；这一颗要能藏起来。 */
 .music-bar-add[hidden], #music-bar-add[hidden] { display: none; }
 /* 窄条整条都能点：封面、歌名、空白处都是展开。不另设一个「展开按钮」。 */
@@ -3676,12 +3680,13 @@ button.music-src-tag:hover { background: #d7ebe1; color: var(--primary-ink, #2f6
 }
 
 /* 窄面板（2026-12-15）：播放条窄到歌名只剩几个字时，控制键先精简。
-   平时只留播放/暂停和「更多」，点「更多」在窄条下面展开第二排（上一首、下一首、
-   模式、音量、加入歌单、关掉）；歌词最多两行，把宽度先让给歌名和歌词。 */
+   平时只留播放/暂停和「更多」把宽度让给歌名与歌词；点「更多」变成原版那种
+   一堆按钮排成一行（挤的是歌名/歌词的宽，不往下面多长一排）；再点一下收回。
+   歌词最多两行，放下更多内容。 */
 @media (max-width: 480px) {
-  .music-bar { flex-wrap: wrap; row-gap: 4px; column-gap: 8px; padding: 7px 8px 8px; }
-  .music-bar-cover { order: 0; width: 34px; height: 34px; border-radius: 8px; }
-  .music-bar-body { order: 0; flex: 1 1 0%; }
+  .music-bar { gap: 8px; padding: 7px 8px 8px; }
+  .music-bar-cover { width: 34px; height: 34px; border-radius: 8px; }
+  .music-bar-body { flex: 1 1 0%; }
   .music-bar-line { gap: 6px; }
   .music-bar-lyric {
     display: -webkit-box;
@@ -3691,24 +3696,12 @@ button.music-src-tag:hover { background: #d7ebe1; color: var(--primary-ink, #2f6
     overflow-wrap: anywhere;
     line-height: 1.35;
   }
-  .music-bar-ctrl { display: contents; }
   .music-bar-ctrl .music-ctrl { width: 24px; height: 24px; border-radius: 7px; }
-  #music-toggle { order: 3; }
-  .music-bar-more { display: inline-flex; order: 4; }
-  .music-bar-more[aria-expanded="true"] { color: var(--primary-deep, var(--primary)); background: var(--accent-soft); }
-  .music-bar-extra {
-    display: none;
-    order: 5;
-    flex: 1 0 100%;
-    align-items: center;
-    justify-content: center;
-    gap: 4px;
-    padding-top: 4px;
-    border-top: 1px solid var(--line-soft);
-  }
-  .music-bar-extra .music-ctrl { width: 24px; height: 24px; border-radius: 7px; }
-  .music-bar.more-open .music-bar-extra { display: flex; }
-  #music-vol-bar.open { width: 72px; }
+  #music-bar-more { display: inline-flex; }
+  #music-bar-more[aria-expanded="true"] { color: var(--primary-deep, var(--primary)); background: var(--accent-soft); }
+  .music-bar-extra { display: none; }
+  .music-bar.more-open .music-bar-extra { display: contents; }
+  #music-vol-bar.open { width: 64px; }
 }
 
 /* ── 打电话（2026-12-07；2026-12-14 晚重排了版面）────────────────── */

@@ -313,8 +313,8 @@
           </div>
           <div class="music-bar-ctrl">
             <button class="music-ctrl is-main" id="music-toggle" type="button" aria-label="播放">▶</button>
-            <!-- 窄面板（2026-12-15）：播放条只留播放/暂停和「更多」，其余控制收进这排里，
-                 点「更多」再展开；宽面板照样摊成一行，顺序不变。 -->
+            <!-- 窄面板（2026-12-15）：播放条只留播放/暂停和「更多」把宽度让给歌名歌词；
+                 点「更多」切回原版那种一排按钮（挤压歌名歌词），再点收回；宽面板始终一排。 -->
             <div class="music-bar-extra" id="music-bar-extra">
               <button class="music-ctrl is-icon" id="music-bar-add" type="button" title="加入我的歌单" aria-label="加入我的歌单" hidden>
                 <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4.5v11M4.5 10h11"/></svg>
@@ -329,7 +329,8 @@
               <button class="music-ctrl" id="music-hide" type="button" aria-label="关掉播放条">×</button>
             </div>
             <button class="music-ctrl is-icon music-bar-more" id="music-bar-more" type="button" title="更多控制" aria-label="更多播放控制" aria-expanded="false" aria-controls="music-bar-extra">
-              <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="4.5" cy="10" r="1.15"></circle><circle cx="10" cy="10" r="1.15"></circle><circle cx="15.5" cy="10" r="1.15"></circle></svg>
+              <svg class="music-more-dots" viewBox="0 0 20 20" aria-hidden="true"><circle cx="4.5" cy="10" r="1.35" fill="currentColor" stroke="none"></circle><circle cx="10" cy="10" r="1.35" fill="currentColor" stroke="none"></circle><circle cx="15.5" cy="10" r="1.35" fill="currentColor" stroke="none"></circle></svg>
+              <svg class="music-more-collapse" viewBox="0 0 20 20" aria-hidden="true"><path d="m5 12.5 5-5 5 5"></path></svg>
             </button>
           </div>
         </div>
