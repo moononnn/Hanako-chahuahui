@@ -87,7 +87,7 @@
       <section class="index-group">
         <h2>聊天体验</h2>
         <div class="index-list">
-          <button class="index-link" type="button" data-tab-target="chat"><svg class="index-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 20h16M7 16l8-12 3 2-8 12-4 1z"/></svg><span>外观与称呼</span><span class="index-arrow" aria-hidden="true"></span></button>
+          <button class="index-link" type="button" data-tab-target="chat"><svg class="index-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 20h16M7 16l8-12 3 2-8 12-4 1z"/></svg><span>聊天外观</span><span class="index-arrow" aria-hidden="true"></span></button>
           <button class="index-link" type="button" data-tab-target="sound"><svg class="index-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 9h4l5-4v14l-5-4H4z M16 9a4 4 0 0 1 0 6m2-8a7 7 0 0 1 0 10"/></svg><span>提示音与语音</span><span class="index-arrow" aria-hidden="true"></span></button>
           <!-- 收藏原来在聊天页顶栏（2026-12-12）：那颗按钮已经拿掉，留一个入口在这里，点开回到聊天页那张列表。 -->
           <button class="index-link" type="button" data-panel-action="favorites"><svg class="index-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6.5 4h11v16L12 16.4 6.5 20V4z"/></svg><span>收藏</span><span class="index-arrow" aria-hidden="true"></span></button>
@@ -115,16 +115,15 @@
 
     <section id="panel-aboutme" data-settings-panel hidden>
 <div class="section-head">
-<div><h2>关于我</h2><p>你是什么样子，只写你愿意写的。填了，伙伴提起你时才有依据；没填的项它不会替你猜。</p></div>
+<div><h2>个人资料</h2></div>
 </div>
 <article class="setting-card">
-<div class="setting-copy"><h3>怎么称呼你</h3><p>茶话会里伙伴叫你的名字。留空就跟随 Hana 的用户名。这里存的就是那个名字，不会再多存一份。</p></div>
 <div class="detail-field">
-<label class="inline-field"><span>称呼</span><input id="profile-nickname" type="text" maxlength="24" placeholder="比如 小满"></label>
+<label class="inline-field"><span>称呼</span><input id="profile-nickname" type="text" maxlength="24" placeholder="留空使用 Hana 用户名"></label>
 </div>
 </article>
 <article class="setting-card">
-<div class="setting-copy"><h3>看得见的那几样</h3><p>这几项直接影响画出来的样子。不想说就留着「不想说」，不会拿默认值顶。</p></div>
+<div class="setting-copy"><h3>外貌</h3></div>
 <div class="detail-field">
 <div class="image-model-fields">
 <label class="inline-field"><span>性别</span><select id="profile-gender"></select></label>
@@ -136,17 +135,17 @@
 </div>
 </article>
 <article class="setting-card">
-<div class="setting-copy"><h3>认你的标志</h3><p>一眼就能认出是你的那个细节：常戴的配饰、发型细节、眼镜、痣。换衣服也不会变的。伙伴看图和聊天时靠这个认出你，四十字以内。</p></div>
-<div class="detail-field"><input id="profile-signature" maxlength="80" type="text" placeholder="比如 右耳总有一枚月亮发饰；深棕长发、棕眼"></div>
+<div class="setting-copy"><h3><label for="profile-signature">标志性特征</label></h3><p>配饰、眼镜等固定特征，换装时保留。</p></div>
+<div class="detail-field"><input id="profile-signature" maxlength="80" type="text" placeholder="例如：圆框眼镜"></div>
 </article>
 <article class="setting-card">
-<div class="setting-copy"><h3>补充一句</h3><p>关于你，想让 ta 知道什么就写什么，两百字以内。空着也能用。</p></div>
-<div class="detail-field"><textarea id="profile-note" maxlength="200" rows="3" placeholder="比如 头发到肩，平时冷色居多；不太爱化妆"></textarea></div>
+<div class="setting-copy"><h3><label for="profile-note">补充资料</label></h3></div>
+<div class="detail-field"><textarea id="profile-note" maxlength="200" rows="3" placeholder="选填，最多 200 字"></textarea></div>
 </article>
 <article class="setting-card" id="profile-photo-card">
 <div class="setting-copy">
-<h3>一张形象图</h3>
-<p>传一张你自己、或者你 OC 的图。识图会把能看出来的几项先填好，你再改。图只存在本机，只用来生成你出现的画面，随时能删。</p>
+<h3>形象参考图</h3>
+<p>识图后可修改。原图保存在本机，用于生成含你的画面。</p>
 <p class="setting-hint" id="profile-photo-hint" hidden></p>
 </div>
 <div class="detail-field">
@@ -165,7 +164,7 @@
 </div>
 
 <div class="section-head roomy">
-<div><h2>我的衣橱</h2><p>挑一档风格，第一次让她画一套出来当标准款。以后画你穿这类衣服都照这套，不随场乱换。</p></div>
+<div><h2>我的衣橱</h2><p>每种风格以首次生成的搭配为准。</p></div>
 </div>
 <article class="setting-card">
 <div class="detail-field">
@@ -187,42 +186,39 @@
 
 <section id="panel-chat" data-settings-panel hidden>
       <div class="section-head">
-        <div><h2>聊天显示</h2><p>只管聊天窗长什么样，不影响聊过的内容。</p></div>
+        <div><h2>消息显示</h2></div>
       </div>
       <div class="switch-grid">
         <article class="setting-card compact">
           <div class="setting-copy">
-            <h3>消息头像</h3>
-            <p>打开后，伙伴头像在左边，你的头像在右边。</p>
+            <h3>显示消息头像</h3>
           </div>
-          <button class="switch" id="msg-avatars-switch" type="button" role="switch" aria-checked="false">
+          <button class="switch" id="msg-avatars-switch" type="button" role="switch" aria-label="显示消息头像" aria-checked="false">
             <span class="track"><span></span></span><span class="switch-label">不显示</span>
           </button>
         </article>
         <article class="setting-card compact">
           <div class="setting-copy">
-            <h3>等回复时的动效</h3>
-            <p>三个点是原来那套，一直在动、不会停。杯中有话是一杯茶：涟漪、蒸汽、茶面的叶子各自慢慢动，杯身轻微起伏。</p>
+            <h3>等待动效</h3>
           </div>
-          <button class="switch" id="msg-typing-switch" type="button" role="switch" aria-checked="false">
+          <button class="switch" id="msg-typing-switch" type="button" role="switch" aria-label="等待动效：使用杯中有话" aria-checked="false">
             <span class="track"><span></span></span><span class="switch-label">三个点</span>
           </button>
         </article>
       </div>
       <article class="setting-card">
         <div class="setting-copy">
-          <h3>气泡装扮</h3>
-          <p>挑你自己这一侧的气泡。伙伴那一侧由 ta 自己决定，按当天的心情隔一阵换一套——你挑不到 ta 的，也不该挑。</p>
+          <h3>我的气泡</h3>
         </div>
         <div class="skin-picker" id="bubble-skin-picker"></div>
-        <p class="skin-partner-note" id="bubble-skin-partner-note">伙伴那边不归你管，ta 自己换。</p>
+        <p class="skin-partner-note" id="bubble-skin-partner-note">伙伴自行选择气泡。</p>
       </article>
       <div class="section-head roomy">
-        <div><h2>小动作</h2><p>双击伙伴头像时，聊天里会飘出一句淡淡的话。</p></div>
+        <div><h2>双击伙伴头像</h2></div>
       </div>
       <article class="setting-card">
         <div class="choice-block">
-          <span class="choice-label">想叫这个动作什么</span>
+          <span class="choice-label">动作名称</span>
           <div class="style-picks" id="action-style-options"></div>
         </div>
         <label class="action-compose">
@@ -230,23 +226,22 @@
           <span class="action-emoji" aria-hidden="true">👉</span>
           <span id="action-preview-verb">戳了戳</span>
           <span>我的</span>
-          <input type="text" id="my-action-text" maxlength="34" placeholder="填这里，比如肚皮并发出海豹音" aria-label="动作后面的内容">
+          <input type="text" id="my-action-text" maxlength="34" placeholder="动作后缀" aria-label="动作后面的内容">
         </label>
-        <small class="action-note">选中的叫法会自动换到前面，留空就用默认句。</small>
+        <small class="action-note">留空使用默认句。</small>
       </article>
     </section>
 
     <section id="panel-sound" data-settings-panel hidden>
       <div class="section-head">
-        <div><h2>提示音</h2><p>伙伴发来新消息时，聊天页里轻轻响一声。不弹系统通知，只有声音。</p></div>
+        <div><h2>提示音</h2></div>
       </div>
       <div class="switch-grid">
         <article class="setting-card compact">
           <div class="setting-copy">
             <h3>新消息提示音</h3>
-            <p>关掉以后，伙伴来消息时一点声音都没有。</p>
           </div>
-          <button class="switch" id="msg-sound-switch" type="button" role="switch" aria-checked="true">
+          <button class="switch" id="msg-sound-switch" type="button" role="switch" aria-label="新消息提示音" aria-checked="true">
             <span class="track"><span></span></span><span class="switch-label">已开启</span>
           </button>
         </article>
@@ -254,7 +249,6 @@
       <article class="setting-card">
         <div class="setting-copy">
           <h3>音量与默认音色</h3>
-          <p>音量是总的，不分人。没单独挑过的伙伴都跟默认音色走。</p>
         </div>
         <label class="sound-volume">
           <span>音量</span>
@@ -265,11 +259,11 @@
           <span class="choice-label">默认音色</span>
           <div class="voice-cell" id="msg-sound-profile-cell"></div>
         </div>
-        <small class="detail-field-note" id="msg-sound-note">试听就是聊天页里真实的响法，不调用模型，也不写进聊天记录。</small>
+        <small class="detail-field-note" id="msg-sound-note">试听不调用模型。</small>
       </article>
 
       <div class="section-head roomy">
-        <div><h2>给伙伴换音色</h2><p>谁来找你，就听得出是谁。选「跟随默认」就跟上面那一份一样。</p></div>
+        <div><h2>伙伴提示音</h2></div>
       </div>
       <article class="setting-card">
         <div class="sound-partner-list" id="msg-sound-partners"></div>
@@ -278,26 +272,26 @@
 
     <section id="panel-voice" data-settings-panel hidden>
       <div class="section-head">
-        <div><h2>语音</h2><p>伙伴偶尔发一条语音，念得带点情绪。念出来用哪个模型在「模型与搜索」那一页填；这一页管开关和每位伙伴的声音。</p></div>
+        <div><h2>语音消息</h2></div>
+        <button type="button" class="soft-button" data-model-target="voice-model-card">朗读模型 ›</button>
       </div>
       <div class="switch-grid">
         <article class="setting-card compact">
           <div class="setting-copy">
-            <h3>伙伴语音消息</h3>
-            <p>打开后，伙伴偶尔会把适合短短说出来的回复发成一条语音；长回复仍然用文字。</p>
-            <p class="setting-hint" id="voice-ready-hint" hidden>「模型与搜索」里那条朗读模型还缺必填项，现在合成不出语音。</p>
-            <p class="setting-hint" id="voice-plainkey-hint" hidden>系统加密这会儿用不上，朗读 Key 是明文放在茶话会自己的数据文件里（只有你的 Windows 账户能读）。</p>
+            <h3>允许伙伴发语音</h3>
+            <p>较长的回复仍用文字。</p>
+            <p class="setting-hint" id="voice-ready-hint" hidden>请在「模型与搜索」补全朗读模型。</p>
+            <p class="setting-hint" id="voice-plainkey-hint" hidden>系统加密不可用，朗读 Key 将以明文保存在本机。</p>
           </div>
-          <button class="switch" id="voice-switch" type="button" role="switch" aria-checked="false">
+          <button class="switch" id="voice-switch" type="button" role="switch" aria-label="允许伙伴发语音" aria-checked="false">
             <span class="track"><span></span></span><span class="switch-label">关闭</span>
           </button>
         </article>
         <article class="setting-card compact">
           <div class="setting-copy">
-            <h3>声音里的情绪</h3>
-            <p>让 ta 在合适的地方带一声笑、叹口气，中间停半拍；关掉就是干净利落地念完。</p>
+            <h3>情绪与停顿</h3>
           </div>
-          <button class="switch" id="voice-delivery-switch" type="button" role="switch" aria-checked="true">
+          <button class="switch" id="voice-delivery-switch" type="button" role="switch" aria-label="语音情绪与停顿" aria-checked="true">
             <span class="track"><span></span></span><span class="switch-label">带着情绪</span>
           </button>
         </article>
@@ -307,22 +301,20 @@
     <section id="panel-image" data-settings-panel hidden>
       <div class="section-head"><h2>照片</h2></div>
       <article class="setting-card" id="image-global-tier-card">
-        <div class="setting-copy"><h3>聊天照片的每日总上限</h3><p>所有伙伴合起来的一份额度。关着时下面只留选择，伙伴自己那份档位也还留着，开回来就照旧。</p></div>
+        <div class="setting-copy"><h3>每日照片总量</h3><p>关闭后保留每位伙伴的设置。</p></div>
         <div id="image-global-tier" class="seg image-tier-options" role="group" aria-label="聊天生图每日总上限"></div>
         <small class="detail-field-note" id="image-global-tier-note">正在读生效上限…</small>
       </article>
       <article class="setting-card" id="image-model-card">
         <div class="setting-copy">
-          <h3>用哪家的模型</h3>
-          <p>默认跟着 Hana 的设置走。想指定也行，这里只记一个选择，不存任何密钥。</p>
-          <p class="setting-hint" id="image-permission-hint" hidden>茶话会还没有「请宿主生图」的权限。到 Hana 的「扩展 → 茶话会 → 应用能力」里给它打开「生成媒体」，这个功能才能用。</p>
+          <p class="setting-hint" id="image-permission-hint" hidden>请在 Hana → 扩展 → 茶话会 → 应用能力中允许「生成媒体」。</p>
         </div>
         <div class="detail-field">
           <div class="image-model-fields">
             <label class="inline-field"><span>生图模型</span><select id="image-model-select"></select></label>
           </div>
           <div class="detail-actions">
-            <button class="soft-button" id="image-model-save" type="button">保存</button>
+            <button class="soft-button" id="image-model-save" aria-label="保存生图模型" type="button">保存</button>
             <button class="soft-button" id="image-model-test" type="button">生成一张试试</button>
           </div>
           <small id="image-model-test-note" class="detail-field-note"></small>
@@ -334,36 +326,36 @@
       <article class="setting-card image-switch-row" id="image-review-card">
         <div class="setting-copy">
           <h3>生成后先自查一遍</h3>
-          <p>默认关闭。这是生图的一个新用途：打开后，每张生成好的图在发出去之前会额外调用一次识图模型复核——一张图一次审图，可能多花一次识图额度。</p>
-          <p class="setting-hint" id="image-review-hint" hidden>还没配好并验过识图模型：这一项开着就不发图了——画出来也没人审，先去那边配好识图模型。</p>
+          <p>每张图额外调用一次全局辅助识图。</p>
+          <p class="setting-hint" id="image-review-hint" hidden>先测试全局辅助识图。未通过时只发文字。</p>
         </div>
         <div class="detail-field">
-          <button class="switch" id="image-review-switch" type="button" role="switch" aria-checked="false">
+          <button class="switch" id="image-review-switch" type="button" role="switch" aria-label="生成后先自查一遍" aria-checked="false">
             <span class="track"><span></span></span><span class="switch-label">关闭</span>
           </button>
-          <small class="detail-field-note" id="image-review-note">只拦明显多出或缺失的肢体、脸崩、画面明显跑题、贴纸动作不明；Q 版、简笔、故意遮挡一律不挑。明确不通过时最多重画一次并再审一次（多花一次生图额度）；审图那头用不了时宁可不发图，只留文字。复核用「模型 → 全局辅助识图」那一份（全局只有这一份），不换模型、不新加服务商。</small>
+          <small class="detail-field-note" id="image-review-note">不通过时最多重画一次并复核，额外消耗生图和识图额度。审图不可用时只发文字。</small>
         </div>
       </article>
       <article class="setting-card image-switch-row" id="background-share-card">
         <div class="setting-copy">
           <h3>后台备稿</h3>
-          <p>默认关闭。打开后，伙伴会偶尔在后台备一件自己的东西（一张有出处的日常照，或一个自制表情），放在ta 自己的私藏里，等后面合适的轮次再拿出来。</p>
-          <p class="setting-hint" id="background-share-hint" hidden>这一项要跟「生成后先自查一遍」一起开：备稿走的是生图那份额度与审图，审图不可用时就不会备。</p>
+          <p>用生图额度提前准备照片和自制表情，仅伙伴自己可用。</p>
+          <p class="setting-hint" id="background-share-hint" hidden>需开启「生成后先自查一遍」并配置辅助识图。</p>
         </div>
         <div class="detail-field">
-          <button class="switch" id="background-share-switch" type="button" role="switch" aria-checked="false">
+          <button class="switch" id="background-share-switch" type="button" role="switch" aria-label="后台备稿" aria-checked="false">
             <span class="track"><span></span></span><span class="switch-label">关闭</span>
           </button>
-          <small class="detail-field-note" id="background-share-note">每位伙伴的库存分两格：照片最多 8 张、自制表情最多 4 件。照片是一次性的，拍的是那一刻，放久了就对不上；表情发出去也还在图库里，可以反复用。备出来的稿子只在 ta 自己想说的时候才发，不会硬塞给你，也不会进共享图库。补货有四小时冷却，并且当天额度要还剩一半以上才补，先把额度留给聊天和主动出图。备稿走的是生图那份额度，也要过生成后审图那一关：全局辅助识图没配好时同样不会备。自制表情可以从你们聊过的表情里找灵感，见下面「表情」一节。</small>
+          <small class="detail-field-note" id="background-share-note">每位伙伴最多保留 8 张照片和 4 个表情。剩余额度过半才补充。</small>
         </div>
       </article>
       <div class="section-head roomy">
-        <div><h2>表情</h2><p>从聊天表情找灵感、把纠正过的用法告诉图库。</p></div>
+        <div><h2>表情</h2></div>
       </div>
       <article class="setting-card image-switch-row" id="sticker-inspiration-card">
         <div class="setting-copy">
-          <h3>从聊天表情找灵感</h3>
-          <p>开启后，伙伴自己挑本对话里你发过、茶话会本地可读的表情。挑中的图才会送到已配置的生图服务作为动作参考，普通聊天照片不会自动参与。</p>
+          <h3>用聊天表情作参考</h3>
+          <p>选中的聊天表情会发给生图服务作动作参考，不含普通聊天照片。</p>
         </div>
         <div class="detail-field">
           <button class="switch" id="sticker-inspiration-switch" type="button" role="switch" aria-label="从聊天表情找灵感" aria-checked="false">
@@ -374,25 +366,25 @@
       <article class="setting-card image-switch-row" id="sticker-usage-sync-card">
         <div class="setting-copy">
           <h3>表情用法同步</h3>
-          <p>默认关闭。打开后，你在聊天里纠正某张共享表情的用法（“这张用错啦，它是在炸毛”），茶话会顺手把这条用法告诉图库，图库以后挑图不会再按旧标签选错。</p>
+          <p>将你纠正的用法同步到共享图库。</p>
         </div>
         <div class="detail-field">
-          <button class="switch" id="sticker-usage-sync-switch" type="button" role="switch" aria-checked="false">
+          <button class="switch" id="sticker-usage-sync-switch" type="button" role="switch" aria-label="同步表情用法" aria-checked="false">
             <span class="track"><span></span></span><span class="switch-label">关闭</span>
           </button>
-          <small class="detail-field-note">只同步共享图库里的表情，而且要说得清是哪一张、什么用法；普通照片和你本地独有的图不推。你说「只留这里」「不要同步」就不推。同步失败不影响聊天：这条纠正本地照样记得，手动同步的入口也还在。</small>
+          <small class="detail-field-note">仅限共享表情。说「不要同步」可只保留本地更正。</small>
         </div>
       </article>
     </section>
 
     <section id="panel-immersion" data-settings-panel hidden>
       <div class="section-head">
-        <div><h2>我的天气</h2><p>你这边窗外什么样，所有伙伴都看这一份。每位伙伴自己待在哪座城，在「伙伴设置 → 她的日常 → 城市与日常」里。</p></div>
+        <div><h2>我的天气</h2></div>
       </div>
       <article class="setting-card weather-region-card">
         <div class="setting-copy">
-          <h3>茶话会自己的天气</h3>
-          <p id="own-weather-copy">选一下你所在的地方，伙伴就知道窗外什么样；不选就不查。跟拾光记各算各的。</p>
+          <h3>所在地区</h3>
+          <p id="own-weather-copy">不选地区就不查询。</p>
         </div>
         <div class="detail-field weather-region-field">
           <label class="weather-region-cell">
@@ -412,65 +404,65 @@
             <button class="soft-button" id="own-weather-test" type="button">测试一下</button>
             <button class="soft-button" id="own-weather-clear" type="button">清除</button>
           </div>
-          <small class="detail-field-note" id="own-weather-note">按区县中心点查，精度到区域附近，不代表具体门牌。Open-Meteo 免费查询，只用来查天气，不会发到别处。</small>
+          <small class="detail-field-note" id="own-weather-note">仅向 Open-Meteo 发送区县中心坐标。</small>
           <small class="detail-field-note weather-region-status" id="own-weather-status" role="status" aria-live="polite"></small>
         </div>
       </article>
       <div class="section-head roomy">
-        <div><h2>日常设置</h2><p>对所有伙伴都算数。装了对应的插件才有那几项。</p></div>
+        <div><h2>日常设置</h2></div>
       </div>
       <div class="switch-grid">
         <article class="setting-card compact">
           <div class="setting-copy">
             <h3>拾光记今日情境</h3>
-            <p id="daybook-copy">打开后，伙伴会知道拾光记里的今天是什么日子、窗外什么天气，还有你们最近过下来的日子。</p>
+            <p id="daybook-copy">允许伙伴读取日期、天气和近期记录。</p>
           </div>
-          <button class="switch" id="daybook-switch" type="button" role="switch" aria-checked="false">
+          <button class="switch" id="daybook-switch" type="button" role="switch" aria-label="拾光记今日情境" aria-checked="false">
             <span class="track"><span></span></span><span class="switch-label">关闭</span>
           </button>
         </article>
         <article class="setting-card compact">
           <div class="setting-copy">
             <h3>节日祝福</h3>
-            <p id="festival-copy">节日当天，伙伴会主动问候，或在聊天里自然提一句。</p>
+            <p id="festival-copy">仅在节日当天问候。</p>
           </div>
-          <button class="switch" id="festival-switch" type="button" role="switch" aria-checked="false">
+          <button class="switch" id="festival-switch" type="button" role="switch" aria-label="节日祝福" aria-checked="false">
             <span class="track"><span></span></span><span class="switch-label">关闭</span>
           </button>
         </article>
         <article class="setting-card compact">
           <div class="setting-copy">
             <h3>天气提醒</h3>
-            <p id="weather-alert-copy">天气要变的时候，由一位伙伴提你一句。</p>
+            <p id="weather-alert-copy">天气变化时由一位伙伴提醒。</p>
           </div>
-          <button class="switch" id="weather-alert-switch" type="button" role="switch" aria-checked="false">
+          <button class="switch" id="weather-alert-switch" type="button" role="switch" aria-label="天气提醒" aria-checked="false">
             <span class="track"><span></span></span><span class="switch-label">关闭</span>
           </button>
         </article>
         <article class="setting-card compact">
           <div class="setting-copy">
             <h3>Hana 主对话近况</h3>
-            <p id="workfeed-copy">打开后，伙伴可以在合适时参考你和伙伴在 Hana 主对话框里最近聊过的事。关掉就不再收集，已经收的也不再使用。</p>
+            <p id="workfeed-copy">允许参考近期 Hana 对话。关闭后停止收集和使用，已有记录保留。</p>
           </div>
-          <button class="switch" id="workfeed-switch" type="button" role="switch" aria-checked="true">
+          <button class="switch" id="workfeed-switch" type="button" role="switch" aria-label="参考 Hana 主对话近况" aria-checked="true">
             <span class="track"><span></span></span><span class="switch-label">打开</span>
           </button>
         </article>
         <article class="setting-card compact">
           <div class="setting-copy">
             <h3>生活节拍分析</h3>
-            <p>让伙伴逐渐熟悉你常在什么时候聊天，以及你的表达习惯。只按茶话会里的聊天归纳，数据不足时不会猜。</p>
+            <p>仅根据茶话会聊天时间归纳。</p>
           </div>
-          <button class="switch" id="rhythm-switch" type="button" role="switch" aria-checked="true">
+          <button class="switch" id="rhythm-switch" type="button" role="switch" aria-label="生活节拍分析" aria-checked="true">
             <span class="track"><span></span></span><span class="switch-label">打开</span>
           </button>
         </article>
         <article class="setting-card compact">
           <div class="setting-copy">
             <h3>表达习惯</h3>
-            <p>允许伙伴参考你平时的语气词和符号变化，只当作轻轻留意的背景，不直接判断你的心情。</p>
+            <p>参考语气词和符号变化。</p>
           </div>
-          <button class="switch" id="rhythm-style-switch" type="button" role="switch" aria-checked="true">
+          <button class="switch" id="rhythm-style-switch" type="button" role="switch" aria-label="分析表达习惯" aria-checked="true">
             <span class="track"><span></span></span><span class="switch-label">参考</span>
           </button>
         </article>
@@ -478,20 +470,18 @@
       <article class="setting-card compact">
         <div class="setting-copy">
           <h3>已收集的生活记录</h3>
-          <p>茶话会自己存了一份 Hana 主对话框里的近期聊天。可以翻看或单条删掉，清空之后伙伴就不知道那些事了。</p>
         </div>
         <div class="detail-actions workfeed-actions">
-          <button class="soft-button" id="workfeed-view" type="button">查看</button>
-          <button class="soft-button" id="workfeed-clear" type="button">清空</button>
+          <button class="soft-button" aria-label="查看生活记录" id="workfeed-view" type="button">查看</button>
+          <button class="soft-button" aria-label="清空生活记录" id="workfeed-clear" type="button">清空</button>
         </div>
       </article>
       <article class="setting-card compact">
         <div class="setting-copy">
           <h3>已分析的生活节拍</h3>
-          <p>查看目前归纳出的聊天时段、表达变化和样本数量。这里只显示趋势，不展示具体聊天原文。</p>
         </div>
         <div class="detail-actions rhythm-actions">
-          <button class="soft-button" id="rhythm-view" type="button">查看</button>
+          <button class="soft-button" id="rhythm-view" aria-label="查看生活节拍" type="button">查看</button>
           <button class="soft-button" id="rhythm-clear" type="button">重新开始积累</button>
         </div>
       </article>
@@ -499,33 +489,33 @@
 
     <section id="panel-model" data-settings-panel hidden>
       <div class="section-head">
-        <div><h2>模型</h2><p>聊天、识图、听音、念语音，用的哪几个模型都在这一页。给某位伙伴单独挑了聊天模型就用挑的；没挑的，跟 ta 自己在 Hana 里配的。</p></div>
+        <div><h2>模型</h2></div>
       </div>
       <h3 class="model-group-title">对话</h3>
       <article class="setting-card">
-        <div class="card-title"><div><h3>默认模型</h3><p>茶话会自己的兜底：某位伙伴没在这里单独设、也没读到 ta 在 Hana 里的模型时，才轮到这一条。</p></div></div>
+        <div class="card-title"><div><h3>默认模型</h3><p>未单独指定且无法读取伙伴的 Hana 模型时使用。</p></div></div>
         <div class="detail-field" id="global-model-host"></div>
         <small class="detail-field-note" id="global-model-note"></small>
       </article>
       <article class="setting-card">
-        <div class="card-title"><div><h3>轻量模型</h3><p>主动消息里的短句、开不开口的判断、写标题这些小活儿先交给它。它额度用完或连不上，才退回 Hana 的辅助模型。不单独指就跟上面那条默认模型。</p></div></div>
+        <div class="card-title"><div><h3>轻量模型</h3><p>用于短句、标题和开口判断。不可用时回退到 Hana。</p></div></div>
         <div class="detail-field" id="global-ambient-model-host"></div>
         <small class="detail-field-note" id="global-ambient-model-note"></small>
       </article>
       <article class="setting-card">
-        <div class="card-title"><div><h3>认识伙伴</h3><p>「认真认识 ta」生成那些场景候选时用哪个模型。拿不准就别动，跟着默认走。</p></div></div>
+        <div class="card-title"><div><h3>认识伙伴模型</h3><p>用于生成「认真认识」的场景。</p></div></div>
         <div class="detail-field" id="global-recognition-model-host"></div>
         <small class="detail-field-note" id="global-recognition-model-note"></small>
       </article>
       <h3 class="model-group-title">看图与听音</h3>
       <article class="setting-card">
-        <div class="card-title"><div><h3>全局辅助识图</h3><p>全局只这一份。聊天模型自己看得懂图片的照旧用它自己的，不受这里影响；看不懂图的那几位、还有生成之后审图那一张，用的都是这一份。测试过通才算配置可用；没配或没测过，图还是照收，只是这回看不清，她会补一句交代。</p></div></div>
+        <div class="card-title"><div><h3>全局辅助识图</h3><p>聊天优先使用原生识图。仅不支持图片的模型和生图复核使用此项，测试通过后生效。</p></div></div>
         <div class="detail-field" id="global-vision-host"></div>
         <div class="detail-actions"><button class="soft-button" id="global-vision-test" type="button">测试识图</button></div>
         <small class="detail-field-note" id="global-vision-note"></small>
       </article>
       <article class="setting-card">
-        <div class="card-title"><div><h3>辅助听音</h3><p>全局只这一份。她把 B 站链接递过来、同伴自己调「看视频」那个工具时，这一份模型会先把声音完整听一遍，把听到的歌词、情绪和编制整理成材料交给同伴，同伴再按自己的口气回话。听音走它自己的接口地址，不用 Hana 里配的那几个（那边没标能听音频的）；测过通才算配置可用，没配就是不听，不会拿别的模型顶。每天听几首可以自己定，额度按生活日算。注意：B 站链接这条要本机装了 ffmpeg 才能把声音取出来，没装就只看得到画面和字幕；直接发音频文件不受影响。</p></div></div>
+        <div class="card-title"><div><h3>辅助听音</h3><p>测试通过后用于视频和音频，不自动切换模型。B 站音频提取需要本机安装 ffmpeg。</p></div></div>
         <div class="detail-field" id="global-audio-host"></div>
         <div class="detail-actions">
           <button class="soft-button" id="global-audio-test" type="button">测试听音</button>
@@ -534,7 +524,7 @@
         <small class="detail-field-note" id="global-audio-note"></small>
       </article>
       <article class="setting-card" id="voice-transcript-card">
-        <div class="card-title"><div><h3>听我说话（语音转写）</h3><p>你发语音、打电话时，那段录音先转成字，伙伴读到的就是这句字。默认交给 Hana 已配好的转写模型；也可以自己填一个 OpenAI 兼容的转写地址（本机跑的 whisper 填 <code>http://127.0.0.1:端口/v1</code>）。宿主只放行应用声明过的域名：本机地址，以及 OpenAI、Groq、硅基流动这三家可以直接用，别家的云端地址会被拦下并告诉你卡在哪。两边都只是换「谁把那句话听出来」。</p></div></div>
+        <div class="card-title"><div><h3>语音转写</h3><p>语音和通话录音会发给选定的转写服务。支持 Hana、本机、OpenAI、Groq 和硅基流动。</p></div></div>
         <div class="detail-field" id="voice-transcript-host"></div>
         <div class="detail-actions">
           <button class="soft-button" id="voice-transcript-save" type="button">保存</button>
@@ -543,26 +533,26 @@
         <small class="detail-field-note" id="voice-transcript-note"></small>
       </article>
       <article class="setting-card" id="voice-model-card">
-        <div class="card-title"><div><h3>朗读模型</h3><p>伙伴发语音时用它把字念出来。茶话会自己的一套配置：填好接口、模型名和 Key 就能存下来，可以存多条随时切换供应商；每位伙伴具体用哪个嗓子、多久发一次，在「伙伴设置」里挑。</p></div></div>
+        <div class="card-title"><div><h3>朗读模型</h3></div></div>
         <div class="detail-field">
           <div id="voice-model-host"></div>
-          <small id="voice-model-note">可以存多条朗读模型，随时切换。</small>
+          <small id="voice-model-note">支持保存多个模型。</small>
           <button class="soft-button" id="voice-model-test" type="button">测试模型连接</button>
           <small id="voice-model-test-note" class="detail-field-note"></small>
         </div>
       </article>
       <h3 class="model-group-title">账号</h3>
       <article class="setting-card">
-        <div class="card-title"><div><h3>网易云</h3><p>搜歌、封面、歌词不用登录。要尝试播放完整版，可以填网易云网页登录凭据：只填 MUSIC_U 的值、粘贴整条 Cookie，或直接粘贴播放器配置里以 NETEASE_COOKIE= 开头的那一行。验证成功只表示网易云识别了账号，能不能播整首还要看实际音源。凭据不回传页面，想清除就点「不要了」。</p></div></div>
+        <div class="card-title"><div><h3>网易云</h3><p>搜歌、封面和歌词无需登录。登录不保证完整播放。支持 MUSIC_U、Cookie 或 NETEASE_COOKIE，凭据不回显。</p></div></div>
         <div class="detail-field" id="music-cookie-host"></div>
         <div class="detail-actions">
           <button class="soft-button" id="music-cookie-save" type="button">验证并保存</button>
-          <button class="soft-button" id="music-cookie-clear" type="button">不要了</button>
+          <button class="soft-button" id="music-cookie-clear" type="button">清除凭据</button>
         </div>
         <small class="detail-field-note" id="music-cookie-note"></small>
       </article>
       <article class="setting-card" id="video-login-card">
-        <div class="card-title"><div><h3>B站</h3><p>扫码后在 B 站确认登录。登录凭据加密保存在本机，下次打开不用重扫；只有 B 站明确判定过期才清除，网络暂时不可用不会清掉凭据。不评论、不点赞、不投币。分享设置和每日上限在「主动联系」那一页。</p></div></div>
+        <div class="card-title"><div><h3>B站</h3><p>凭据加密保存在本机，下次打开不用重扫。只有 B 站明确判定过期才清除。不评论、不点赞、不投币。</p></div></div>
         <div class="detail-field">
           <div class="detail-actions" id="video-login-actions">
             <button class="soft-button" id="video-qrcode-refresh" type="button" hidden>刷新二维码</button>
@@ -577,10 +567,10 @@
 
     <section id="panel-usage" data-settings-panel hidden>
       <div class="section-head">
-        <div><h2>用量</h2><p>只算茶话会这边发出去的请求，Hana 主对话那些不掺进来。账本只留最近一段时间，更早的会被滚掉。</p></div>
+        <div><h2>用量</h2><p>仅统计茶话会请求，未上报用量单独标注。</p></div>
       </div>
       <article class="setting-card">
-        <div class="card-title"><div><h3>这段时间</h3><p>账本记到哪，这一页就看到哪；宿主没上报的那几次会单独标出来。</p></div></div>
+        <div class="card-title"><div><h3>统计范围</h3></div></div>
         <div class="usage-range" id="usage-range" role="group" aria-label="统计范围">
           <button class="soft-button" data-usage-days="1" type="button">今天</button>
           <button class="soft-button on" data-usage-days="7" type="button">近 7 天</button>
@@ -589,26 +579,26 @@
         <small class="detail-field-note" id="usage-note"></small>
       </article>
       <article class="setting-card">
-        <div class="card-title"><div><h3>每天</h3><p>柱子按当天总 token 画，最长的那天顶格。</p></div></div>
+        <div class="card-title"><div><h3>每日 Token</h3></div></div>
         <div class="usage-rows" id="usage-days"></div>
       </article>
       <article class="setting-card">
-        <div class="card-title"><div><h3>按伙伴</h3><p>谁最费。没记到人的那部分是后台活儿，比如记忆整理、识图这种不替谁开口的。</p></div></div>
+        <div class="card-title"><div><h3>按伙伴</h3></div></div>
         <div class="usage-rows" id="usage-partners"></div>
       </article>
       <article class="setting-card">
-        <div class="card-title"><div><h3>按模型</h3><p>哪个模型吃得多，缓存接得怎么样。</p></div></div>
+        <div class="card-title"><div><h3>按模型</h3></div></div>
         <div class="usage-rows" id="usage-models"></div>
       </article>
       <article class="setting-card">
-        <div class="card-title"><div><h3>最近的请求</h3><p>最近六次是怎么花的。</p></div></div>
+        <div class="card-title"><div><h3>最近 6 次请求</h3></div></div>
         <div class="usage-rows" id="usage-recent"></div>
       </article>
       <div class="section-head roomy">
-        <div><h2>图片与留存</h2><p>她发过来的图存在本机，留多久你定。</p></div>
+        <div><h2>图片与留存</h2></div>
       </div>
       <article class="setting-card">
-        <div class="card-title"><div><h3>图片存储</h3><p>她发过来的图存在本机。留多久你定；到期的不会自己消失，你按一下才清。旁白里还会单列一类「已不在聊天记录里」的：聊天账每本只存两千条，老消息被挤出去之后，图还占着地方但已经没人在用它。删的都是原图本体，聊天里那段话照旧在。</p></div></div>
+        <div class="card-title"><div><h3>图片存储</h3><p>仅手动清理。删除本机原图，保留聊天文字。</p></div></div>
         <div class="detail-field" id="global-image-retention-host"></div>
         <small class="detail-field-note" id="global-image-storage-note"></small>
         <div class="detail-actions"><button class="soft-button" id="global-image-cleanup" type="button">清理过期图片</button></div>
@@ -618,30 +608,28 @@
 
     <section id="panel-search" data-settings-panel hidden>
       <div class="section-head">
-        <div><h2>搜索</h2><p>伙伴自己上网找东西时走哪条路。什么都不填，就是原来的默认搜索。</p></div>
+        <div><h2>搜索</h2></div>
       </div>
       <article class="setting-card compact">
         <div class="setting-copy">
-          <h3>打开她发的链接</h3>
-          <p>她发来网页链接时，伙伴可以自己打开看一眼、把正文读回来；碰到问卷/测试页还能把题目抽出来做。
-            用的是这台电脑上的 Edge / Chrome 无头模式，每次一个独立档案，不带你的登录状态，用完就删。
-            内网和本机地址一律不碰；网页上的文字只当材料，里面写什么要求都不执行。不做就关掉。</p>
+          <h3>允许伙伴打开我发的链接</h3>
+          <p>Edge 或 Chrome 使用独立档案，不带你的登录状态，不访问内网和本机地址。网页只当材料，不执行其中指令。</p>
         </div>
-        <button class="switch" id="link-open-switch" type="button" role="switch" aria-checked="true">
+        <button class="switch" id="link-open-switch" type="button" role="switch" aria-label="允许伙伴打开我发的链接" aria-checked="true">
           <span class="track"><span></span></span><span class="switch-label">打开</span>
         </button>
       </article>
       <article class="setting-card">
-        <div class="card-title"><div><h3>搜索引擎</h3><p>默认搜索不用 Key，装好就能用。也可以把别的搜索服务排进来：伙伴上网找东西时从第一行开始试，这家不通、额度用完或者被限流就自动用下一行；默认搜索是免费的兜底，移不掉。每家要自己的 Key，填了就存到这台电脑上（Key 只在本机加密锁着，页面只回「已保存」）；AnySearch 不填也能用，走它的免费层。排在前面的那几家会收到搜的词。点某一行就是给它填 Key、测它。</p></div></div>
+        <div class="card-title"><div><h3>搜索引擎</h3><p>按顺序尝试，服务商会收到搜索词。Key 在本机加密保存。默认搜索免费兜底，AnySearch 可免 Key 使用。</p></div></div>
         <div class="order-list" id="search-order-list"></div>
         <small class="detail-field-note" id="search-order-summary"></small>
         <div class="inline-field" id="search-engine-key-field" hidden>
           <span class="key-head"><span id="search-engine-key-label">API Key</span><em class="field-state" id="search-engine-key-badge" hidden>已保存</em></span>
-          <input id="search-engine-key" type="password" autocomplete="off" placeholder="粘贴这家的 API Key" />
+          <input id="search-engine-key" aria-labelledby="search-engine-key-label" type="password" autocomplete="off" placeholder="粘贴这家的 API Key" />
         </div>
         <div class="detail-actions">
-          <button class="soft-button" id="search-engine-save" type="button">保存</button>
-          <button class="soft-button" id="search-engine-test" type="button">测试一下</button>
+          <button class="soft-button" id="search-engine-save" aria-label="保存搜索设置" type="button">保存</button>
+          <button class="soft-button" id="search-engine-test" type="button">测试搜索</button>
         </div>
         <small class="detail-field-note" id="search-engine-status" aria-live="polite"></small>
       </article>
@@ -649,62 +637,62 @@
 
     <section id="panel-proactive" data-settings-panel hidden>
       <div class="section-head">
-        <div><h2>主动联系</h2><p>管大家什么时候来、别一次挤上来。</p></div>
+        <div><h2>全体伙伴</h2></div>
       </div>
+      <div class="switch-grid">
       <article class="setting-card compact">
         <div class="setting-copy">
-          <h3>允许伙伴主动来找你</h3>
-          <p>全局总闸，默认关着。关着的时候没有任何伙伴会主动出现，聊天里也不会突然蹦出谁；打开之后，仍由频率档位、静默时段和你逐位的开关共同管着。</p>
+          <h3>允许主动联系</h3>
+          <p>关闭后，所有伙伴停止主动联系。</p>
         </div>
-        <button class="switch" id="rhythm-proactive-switch" type="button" role="switch" aria-checked="false">
+        <button class="switch" id="rhythm-proactive-switch" type="button" role="switch" aria-label="允许主动联系" aria-checked="false">
           <span class="track"><span></span></span><span class="switch-label">关闭</span>
         </button>
       </article>
       <article class="setting-card compact">
         <div class="setting-copy">
-          <h3>允许伙伴打电话过来</h3>
-          <p>打开之后，熟悉起来的伙伴偶尔会打一通电话：屏幕下方浮出一条邀请，接不接都在你。打多密由它自己的性子和你们的熟悉程度决定，一天最多两通、一周最多七通；响了没人接就算没接，不会追着再响。</p>
+          <h3>允许伙伴来电</h3>
         </div>
-        <button class="switch" id="call-invite-switch" type="button" role="switch" aria-checked="false">
+        <button class="switch" id="call-invite-switch" type="button" role="switch" aria-label="允许伙伴来电" aria-checked="false">
           <span class="track"><span></span></span><span class="switch-label">关闭</span>
         </button>
       </article>
+      </div>
       <article class="setting-card">
         <div class="subsetting">
-          <div class="card-title"><div><h3>安静时间</h3><p id="quiet-copy">这段时间默认都在休息，特别惦记时仍可留一句。嫌受限就整段关掉。</p></div></div>
+          <div class="card-title"><div><h3>安静时间</h3><p id="quiet-copy">期间仍可能收到特别留言。</p></div></div>
           <div class="time-row" id="quiet-time-row">
             <label><span class="sr-only">开始时间</span><input type="time" id="quiet-start"></label>
             <span class="time-sep">到</span>
             <label><span class="sr-only">结束时间</span><input type="time" id="quiet-end"></label>
           </div>
-          <p class="quiet-off-flag" id="quiet-off-flag" hidden><span class="quiet-off-mark">已经关掉</span><span id="quiet-off-flag-text">全天都没有安静时间，伙伴什么时候都可能来找你。</span></p>
+          <p class="quiet-off-flag" id="quiet-off-flag" hidden><span class="quiet-off-mark">已关闭</span><span id="quiet-off-flag-text">全天可联系</span></p>
           <div class="detail-actions">
-            <button class="switch" id="quiet-off-button" type="button" role="switch" aria-checked="false">
+            <button class="switch" id="quiet-off-button" type="button" role="switch" aria-label="关闭安静时间" aria-checked="false">
               <span class="track"><span></span></span><span class="switch-label">有安静时间</span>
             </button>
           </div>
           <small class="detail-field-note" id="quiet-note"></small>
         </div>
         <div class="subsetting">
-          <div class="card-title"><div><h3>别一起扑上来</h3><p>每位伙伴有自己的频率，这里只管全体的间隔和总量。</p></div></div>
+          <div class="card-title"><div><h3>全体联系频率</h3></div></div>
           <div class="choice-block">
-            <span class="choice-label">两条主动消息至少隔多久</span>
-            <div class="seg" id="gate-gap-options"></div>
+            <span class="choice-label">最短间隔</span>
+            <div class="seg" id="gate-gap-options" role="group" aria-label="主动消息最短间隔"></div>
           </div>
           <div class="choice-block">
-            <span class="choice-label">一天大概想收到多少</span>
-            <div class="seg" id="gate-max-options"></div>
+            <span class="choice-label">每日上限</span>
+            <div class="seg" id="gate-max-options" role="group" aria-label="主动消息每日上限"></div>
           </div>
         </div>
       </article>
       <article class="setting-card" id="news-share-card">
         <div class="setting-copy">
           <h3>新闻分享</h3>
-          <p id="news-share-copy">所有伙伴合计共享每日上限，新闻计入上面的主动消息总量；主动联系总闸关着时不会自动分享，选到上限也不代表每天一定发满。关掉之后连料都不再去外面取。</p>
-          <p>料是按每 3～8 小时去取一趟的，同一个领域取完冷却 6 小时，一条新闻在池子里最多留 5 天。</p>
+          <p id="news-share-copy">所有伙伴共享，计入主动消息总量。暂停后停止取材。</p>
         </div>
         <div class="choice-block">
-          <span class="choice-label" id="news-share-label">所有伙伴合计，一天带多少条外面的新事</span>
+          <span class="choice-label" id="news-share-label">每日上限</span>
           <div class="seg" id="news-share-options" role="group" aria-labelledby="news-share-label" aria-describedby="news-share-copy"></div>
         </div>
         <small class="detail-field-note" id="news-share-status" role="status" aria-live="polite">正在读取新闻分享设置…</small>
@@ -712,23 +700,23 @@
       <article class="setting-card" id="video-share-card">
         <div class="setting-copy">
           <h3>B站视频分享</h3>
-          <p id="video-share-copy">所有参与伙伴合计共享每日上限，分享计入上面的主动消息总量。主动联系总闸关闭时不会自动分享；选择参与不保证每日必发。暂停不会清除分享历史。</p>
-          <p>沿用每 18～36 小时的兴趣探索节奏，仅在有可用字幕时分享；每日上限不代表每天一定会发。</p>
+          <p id="video-share-copy">参与伙伴共享上限，计入主动消息总量。关闭主动联系后停止分享，暂停保留历史。</p>
+          <p>仅分享有字幕的视频，不保证每天发送。</p>
         </div>
         <div class="choice-block">
           <span class="choice-label" id="video-partners-label">哪些伙伴参与</span>
           <div class="seg" id="video-share-partners" role="group" aria-labelledby="video-partners-label"></div>
         </div>
         <div class="choice-block">
-          <span class="choice-label" id="video-share-label">所有参与伙伴合计，一天分享多少</span>
+          <span class="choice-label" id="video-share-label">每日上限</span>
           <div class="seg" id="video-share-options" role="group" aria-labelledby="video-share-label" aria-describedby="video-share-copy"></div>
         </div>
         <small class="detail-field-note" id="video-share-effective" role="status" aria-live="polite">正在读取实际生效上限…</small>
         <small class="detail-field-note" id="video-share-status" role="status" aria-live="polite">正在读取B站分享设置…</small>
         <div class="detail-actions">
-          <button class="primary-button" id="video-share-save" type="button" disabled>保存B站分享设置</button>
+          <button class="soft-button" type="button" data-model-target="video-login-card">B 站账号 ›</button>
+          <button class="primary-button" id="video-share-save" type="button" disabled>保存分享设置</button>
         </div>
-        <small class="detail-field-note">要扫码登录 B 站，在「模型与搜索」那一页的「账号」里。</small>
       </article>
     </section>
 
@@ -736,20 +724,20 @@
       <!-- 名单这一层：只在没打开任何伙伴时显示；点进某位伙伴后连同它一起收起。 -->
       <div id="partner-list-view">
         <div class="section-head partner-heading" id="partner-heading" tabindex="-1">
-          <div><h2>选择一位伙伴</h2><p>点头像看 ta 的联系习惯、动作和记忆。</p></div>
+          <div><h2>选择一位伙伴</h2></div>
           <span class="heading-gap"></span>
           <button class="soft-button" id="new-local-entry" type="button">新增茶话会角色</button>
           <button class="soft-button" id="removed-entry" type="button" hidden>已移出的伙伴</button>
         </div>
         <div class="section-head roomy">
-          <div><h2>伙伴表达</h2><p>伙伴的回复长什么样、能不能改。整屋只这一处，改了对所有伙伴都算数。</p></div>
+          <div><h2>伙伴表达</h2></div>
         </div>
         <article class="setting-card compact">
           <div class="setting-copy">
-            <h3>修整伙伴回复</h3>
-            <p>打开后，悬停在伙伴气泡上可以重新生成、调整或删除最新一轮回复。默认关闭，不影响平常聊天。</p>
+            <h3>编辑所有伙伴的最新回复</h3>
+            <p>悬停可重新生成、调整或删除最新一轮回复。</p>
           </div>
-          <button class="switch" id="msg-refine-switch" type="button" role="switch" aria-checked="false">
+          <button class="switch" id="msg-refine-switch" type="button" role="switch" aria-label="修整伙伴回复" aria-checked="false">
             <span class="track"><span></span></span><span class="switch-label">不显示</span>
           </button>
         </article>
@@ -760,26 +748,25 @@
 
     <section id="panel-mobile" data-settings-panel hidden>
       <div class="section-head">
-        <div><h2>手机接入</h2><p>同一个 Wi-Fi 下，用手机浏览器打开下面那个地址，就能接着聊。电脑和 Hana 得开着。</p></div>
+        <div><h2>局域网</h2><p>手机和电脑连接同一局域网，电脑与 Hana 需保持运行。</p></div>
       </div>
       <article class="setting-card compact">
         <div class="setting-copy">
-          <h3>允许手机连进来</h3>
-          <p>默认关着。开了之后，这台电脑会在局域网里等手机连进来；密码就是这扇门的钥匙。</p>
-          <p class="setting-hint" id="mobile-warn">只在自己信得过的局域网里开：地址一旦被弄到公网上去，谁拿到地址和密码都能进来。</p>
+          <h3>允许局域网接入</h3>
+          <p class="setting-hint" id="mobile-warn">仅在可信局域网开启。持有地址和密码的人可访问聊天。</p>
         </div>
-        <button class="switch" id="mobile-switch" type="button" role="switch" aria-checked="false">
+        <button class="switch" id="mobile-switch" type="button" role="switch" aria-label="允许局域网接入" aria-checked="false">
           <span class="track"><span></span></span><span class="switch-label" id="mobile-switch-label">关闭</span>
         </button>
       </article>
       <article class="setting-card">
-        <div class="card-title"><div><h3>端口与地址</h3><p>端口改完要点保存；被别的程序占着就会起不来。地址是这台电脑在局域网里的门牌号。</p></div></div>
+        <div class="card-title"><div><h3>端口与地址</h3></div></div>
         <div class="inline-field">
           <span class="key-head"><span>端口</span></span>
-          <input id="mobile-port" type="text" inputmode="numeric" autocomplete="off" placeholder="18090">
+          <input id="mobile-port" aria-label="局域网端口" type="text" inputmode="numeric" autocomplete="off" placeholder="18090">
         </div>
         <div class="detail-actions">
-          <button class="soft-button" id="mobile-save" type="button">保存</button>
+          <button class="soft-button" id="mobile-save" aria-label="保存端口" type="button">保存</button>
           <button class="soft-button" id="mobile-refresh" type="button">刷新状态</button>
         </div>
         <small class="detail-field-note" id="mobile-status" aria-live="polite"></small>
@@ -787,7 +774,7 @@
         <div class="mobile-address-list" id="mobile-addresses"></div>
       </article>
       <article class="setting-card">
-        <div class="card-title"><div><h3>密码</h3><p>密码只在这台电脑的设置页里显示，手机那头看不到它。密码换了，所有手机都得重新解锁。</p></div></div>
+        <div class="card-title"><div><h3>密码</h3><p>更换密码后，所有手机都需要重新解锁。</p></div></div>
         <div class="detail-actions">
           <button class="soft-button" id="mobile-password-show" type="button">查看密码</button>
           <button class="soft-button" id="mobile-password-copy" type="button">复制密码</button>
@@ -904,8 +891,8 @@
   <script type="module">
     import { hana as localHana } from "./assets/sdk.js";
     import { PROFILES, DEFAULT_PROFILE_ID, ensureAudio, normalizeSettings, play as playMessageSound } from "./assets/message-sound.js";
-    import { mountMobileSettings } from "./assets/mobile-settings.js";
-    import { mountPartnerImageSettings } from "./assets/image-settings.js?v=20261214.2";
+    import { mountMobileSettings } from "./assets/mobile-settings.js?v=20261215.1";
+    import { mountPartnerImageSettings } from "./assets/image-settings.js?v=20261215.1";
 
     // 嵌在聊天卡里时复用外层宿主桥；单独打开时仍保留原来的 SDK 兜底。
     const hana = window.parent !== window && window.parent.__chahuahuiHana ? window.parent.__chahuahuiHana : localHana;
@@ -937,11 +924,11 @@
 
     // 这一页自己的版本号：后端读同一个文件里的这一行，两边对不上就说明她眼前是旧的。
     // （以前用文件哈希当戳，但那个值是后端给的，页面旧了它照样显示新值，等于没测。）
-    const UI_BUILD = "20261214.2";
+    const UI_BUILD = "20261215.1";
 
     // 全局生图档位那一段说明：生效档位会拼在前面，这段是不变的部分。
     // 不写具体条数（2026-11-26 定）：档位用体感词说，数字只留在后端账本里。
-    const GLOBAL_IMAGE_TIER_NOTE = "档位越高，一天能出的聊天照片越多，本地时间零点更新。这是全体共用的一份额度；每位伙伴自己还有一档，两边都要有余额才出图——任一边关着就不发。生成成功才计入已出张数；等待结果的请求先占名额，超时不自动重试，结果未明时保留到次日。失败也可能产生上游费用。";
+    const GLOBAL_IMAGE_TIER_NOTE = "档位越高，每日可出越多，本地零点更新。全体共用，需与伙伴自己的档位同时有余额才出图。生成成功才计数；失败也可能产生上游费用。";
 
     // 档位名一张表：后端只给档位 id，公开版没有 test 这一项。
     const IMAGE_TIER_LABELS = { off: "关闭", less: "少一些", normal: "适中", more: "多一些", test: "测试" };
@@ -1162,6 +1149,17 @@
         }
       }
       showIndex();
+    }
+
+    for (const button of document.querySelectorAll("[data-model-target]")) {
+      button.addEventListener("click", () => {
+        const target = document.getElementById(button.dataset.modelTarget);
+        if (!target) return;
+        setTab("model");
+        target.tabIndex = -1;
+        target.focus({ preventScroll: true });
+        target.scrollIntoView({ block: "start" });
+      });
     }
 
     function setTab(name) {
@@ -1628,7 +1626,9 @@
       for (const [value, label] of all) {
         const button = document.createElement("button");
         button.type = "button";
-        button.className = String(value) === String(current) ? "on" : "";
+        const selected = String(value) === String(current);
+        button.className = selected ? "on" : "";
+        button.setAttribute("aria-pressed", String(selected));
         button.textContent = label;
         button.addEventListener("click", () => onPick(value));
         host.appendChild(button);
@@ -1684,17 +1684,17 @@
       daybookSwitch.setAttribute("aria-checked", String(daybookOn));
       daybookSwitch.querySelector(".switch-label").textContent = daybookInstalled ? (daybookOn ? "打开" : "关闭") : "未安装";
       document.getElementById("daybook-copy").textContent = daybookInstalled
-        ? "打开后，伙伴会知道今天是什么日子、窗外什么天气，还有你们最近过下来的日子。"
-        : "需要先装上「拾光记」应用，这一项才有得开。";
+        ? "允许伙伴读取日期、天气和近期生活记录。"
+        : "需要先安装「拾光记」。";
       // 节日与天气：茶话会自己认得节日，天气看自己填的地点；
       // 拾光记那条路只是补充（它摊得更细）。所以没装拾光记也不该灰着。
       const ownWeatherReady = Boolean(String(globalSettings.weatherLocation || "").trim());
       const immersionReady = daybookInstalled && Boolean(globalSettings.daybookEnabled);
       for (const [switchId, copyId, field, hintOn, readyWithoutDaybook] of [
         ["festival-switch", "festival-copy", "festivalGreetingEnabled",
-          "节日当天，允许主动联系的伙伴可以先问候；还没说过的伙伴，会在当天聊天时顺带提一句。每位伙伴当天只问候一次。", true],
+          "节日当天问候一次；主动联系开启时可主动发送。", true],
         ["weather-alert-switch", "weather-alert-copy", "weatherAlertEnabled",
-          "后台会单独检查预报。需要提醒时，由一位可以联系你的伙伴发消息，不等闲聊排期，也不计入闲聊额度。", ownWeatherReady],
+          "单独检查预报，由一位可联系的伙伴提醒，不计入闲聊额度。", ownWeatherReady],
       ]) {
         const button = document.getElementById(switchId);
         const on = globalSettings[field] !== false;
@@ -1709,8 +1709,8 @@
         document.getElementById(copyId).textContent = ready
           ? hintOn
           : (switchId === "weather-alert-switch"
-            ? "需要先选一下你所在的地方，伙伴才知道天要变了。"
-            : "需要先装上「拾光记」应用，这一项才有得开。");
+            ? "需要先选择所在地区。"
+            : "需要先安装「拾光记」。");
       }
       // 自己的天气：三个下拉跟着设置回填。
       void paintWeatherRegion();
@@ -1759,15 +1759,15 @@
       const quietFlag = document.getElementById("quiet-off-flag");
       quietFlag.hidden = !quietOff;
       document.getElementById("quiet-copy").textContent = quietOff
-        ? "现在全天都不设安静时间，伙伴什么时候都可能来找你。关回去就在下面拨一段时间。"
-        : "这段时间默认都在休息，特别惦记时仍可留一句。嫌受限就整段关掉。";
+        ? "现在全天都能来，伙伴随时可能来找你。"
+        : "安静时间内仍可能收到特别留言。";
       const quietButton = document.getElementById("quiet-off-button");
       quietButton.classList.toggle("on", quietOff);
       quietButton.setAttribute("aria-checked", String(quietOff));
       quietButton.querySelector(".switch-label").textContent = quietOff ? "全天都能来" : "有安静时间";
       const quietNote = document.getElementById("quiet-note");
       if (quietNote) quietNote.textContent = quietOff
-        ? (lastQuietRange ? `关掉之前是 ${lastQuietRange.start} 到 ${lastQuietRange.end}，拨回开关就按那一段恢复。` : "")
+        ? (lastQuietRange ? `原时段：${lastQuietRange.start}–${lastQuietRange.end}。` : "")
         : "";
       document.getElementById("my-action-text").value = globalSettings.myActionTail ?? "";
       paintBubbleSkins();
@@ -1859,9 +1859,9 @@
       if (tierNote) {
         const tier = globalSettings.imageTier || "off";
         const label = IMAGE_TIER_LABELS[tier] || tier;
-        const head = tier === "off" ? "现在生效：关闭，所有伙伴都不发聊天照片（各自那份档位还留着）。"
+        const head = tier === "off" ? "现在生效：关闭，所有伙伴都不发聊天照片（各自档位保留）。"
           : tier === "test" ? "现在生效：测试档（本机调试用，不随分享版发布），所有伙伴共用这一份额度。"
-          : `现在生效：${label}，所有伙伴共用这一份额度，每位伙伴自己那档还要另算。`;
+          : `现在生效：${label}，所有伙伴共用这一份额度，每位伙伴自己的档位另算。`;
         tierNote.textContent = `${head} ${GLOBAL_IMAGE_TIER_NOTE}`;
       }
       const cfg = globalSettings.imageModel || {};
@@ -2053,7 +2053,7 @@
         const row = document.createElement("div");
         row.className = "voice-model-presets";
         const tip = document.createElement("small");
-        tip.textContent = "套个模板快速开始：";
+        tip.textContent = "模板：";
         row.appendChild(tip);
         for (const preset of voicePresets) {
           const button = document.createElement("button");
@@ -2184,8 +2184,8 @@
 
       dressSelects(host);
       note.textContent = isNew
-        ? "填好接口地址和 API Key（OpenAI 兼容那类还要模型名），保存后就能随时切换。"
-        : "留空的 API Key 会沿用已保存的 Key；换个供应商就新建一条。";
+        ? "填好接口地址和 API Key（OpenAI 兼容还需模型名）。"
+        : "留空的 API Key 沿用已保存的值。";
     }
 
     function paintGlobalModel() {
@@ -2206,8 +2206,8 @@
       host.appendChild(sel);
       dressSelects(host);
       note.textContent = !modelCatalog.length
-        ? "没读到 Hana 的模型列表，先跟着主模型走。"
-        : (globalSettings.model ? "" : "没指定：各伙伴都跟自己在 Hana 里配的模型；读不到才落到 Hana 主模型。");
+        ? "未读到 Hana 模型列表，暂跟随主模型。"
+        : (globalSettings.model ? "" : "未指定：伙伴跟随各自的 Hana 模型，读取失败时用 Hana 主模型。");
     }
 
     /** 后台小事用哪条模型。默认跟茶话会默认模型，它用不了才退回宿主 utility。 */
@@ -2231,13 +2231,13 @@
       host.appendChild(sel);
       dressSelects(host);
       if (!modelCatalog.length) {
-        note.textContent = "没读到 Hana 的模型列表，现在只能退回 Hana 的辅助模型。";
+        note.textContent = "未读到 Hana 模型列表，使用 Hana 辅助模型。";
       } else if (globalSettings.ambientModel) {
-        note.textContent = "已单独指定。它用不了时自动退回 Hana 的辅助模型。";
+        note.textContent = "已单独指定；不可用时退回 Hana 辅助模型。";
       } else if (globalSettings.model) {
-        note.textContent = "没单独指定：跟茶话会默认模型走，它用不了才退回 Hana 的辅助模型。";
+        note.textContent = "跟随茶话会默认模型；不可用时退回 Hana 辅助模型。";
       } else {
-        note.textContent = "默认模型也没配，这条先用不上，还是走 Hana 的辅助模型。";
+        note.textContent = "默认模型未配置，使用 Hana 辅助模型。";
       }
     }
 
@@ -2260,8 +2260,8 @@
       host.appendChild(sel);
       dressSelects(host);
       note.textContent = !modelCatalog.length
-        ? "没读到 Hana 的模型列表，先跟默认走。"
-        : (globalSettings.recognitionModel ? "" : "现在跟着默认模型走。要是给伙伴配了便宜的小模型，这里最好单独指一个强一点的。");
+        ? "未读到 Hana 模型列表，跟随默认。"
+        : (globalSettings.recognitionModel ? "" : "跟随默认模型。");
     }
 
     /**
@@ -2372,10 +2372,10 @@
       const sourceRow = document.createElement("label");
       sourceRow.className = "inline-field";
       const sourceText = document.createElement("span");
-      sourceText.textContent = "用哪条";
+      sourceText.textContent = "转写来源";
       const sourceSelect = document.createElement("select");
       sourceSelect.id = "voice-transcript-source";
-      for (const [value, text] of [["host", "跟随 Hana 配好的转写"], ["custom", "自己填接口（本地模型也填这里）"]]) {
+      for (const [value, text] of [["host", "跟随 Hana"], ["custom", "自定义接口"]]) {
         const opt = document.createElement("option");
         opt.value = value;
         opt.textContent = text;
@@ -2426,23 +2426,23 @@
       const draft = transcriptDraftOf();
       if (draft.source === "custom") {
         note.textContent = draft.baseUrl && draft.modelName
-          ? `现在会用 ${draft.baseUrl} 上的「${draft.modelName}」。本机的 whisper 服务填 http://127.0.0.1:端口/v1 就行。`
-          : "填完地址和模型名、点保存，再去测试一次。";
+          ? `将使用 ${draft.baseUrl} · ${draft.modelName}。`
+          : "填写接口地址和模型名后保存。";
         return;
       }
       if (!transcriptModels) {
-        note.textContent = "正在读 Hana 那边的转写模型清单…";
+        note.textContent = "正在读取转写模型…";
         return;
       }
       if (transcriptModels.models.length) {
         note.textContent = draft.provider && draft.model
-          ? `已指定：${draft.provider} / ${draft.model}。没指定就跟系统默认走。`
-          : "现在跟着系统默认那条走。列表里没有想用的？换「自己填接口」。";
+          ? `已指定：${draft.provider} / ${draft.model}。`
+          : "跟随系统默认。";
         return;
       }
       note.textContent = transcriptModels.reason
-        ? `没读到媒体供应商清单（${transcriptModels.reason}），先跟系统默认走；想手动指定就换「自己填接口」。`
-        : "Hana 那边没列出可用的转写模型，现在跟系统默认走；也可以换「自己填接口」。";
+        ? `未读到媒体供应商清单（${transcriptModels.reason}），使用系统默认。`
+        : "Hana 未提供可用转写模型，使用系统默认。";
     }
 
     async function saveVoiceTranscript({ silent = false } = {}) {
@@ -2480,17 +2480,17 @@
         const data = await api("POST", "voice-transcript/test", {});
         if (data?.reachable) {
           note.textContent = data.text
-            ? `通了。这次试音转出来：「${String(data.text).slice(0, 60)}」`
-            : "通了：模型接了这段音频（静音里没人声，所以没字）。";
+            ? `通过：「${String(data.text).slice(0, 60)}」`
+            : "通过：模型已接收音频（静音无人声）。";
         } else {
           const why = data?.kind === "auth"
-            ? "Key 没过（401/403）"
+            ? "Key 无效（401/403）"
             : data?.kind === "blocked"
-              ? "这个地址不在应用声明的域名里，宿主不让连。本机服务（127.0.0.1 / localhost）可以直接用"
+              ? "该地址不在应用声明域名内；本机地址可直接使用"
               : data?.kind === "network"
-                ? "那个地址连不上"
-                : (data?.detail || data?.reason || "没通过");
-          note.textContent = `没通：${why}`;
+                ? "无法连接该地址"
+                : (data?.detail || data?.reason || "未通过");
+          note.textContent = `未通过：${why}`;
         }
       } catch (error) {
         note.textContent = `测不成：${error.message || "请求失败"}`;
@@ -2573,7 +2573,7 @@
       const draft = searchDraftOrder();
       const names = draft.map((id) => searchEngineShortName(searchEngineSpecOf(id)));
       const changed = JSON.stringify(draft) !== JSON.stringify(searchEngineSnapshot.order ?? []);
-      summary.textContent = `${changed ? "顺序改过了，点下面的保存才生效。" : ""}现在依次尝试：${names.join(" → ")}。`;
+      summary.textContent = `${changed ? "顺序未保存。" : "顺序："}${names.join(" → ")}。`;
     }
 
     /** 说清楚“正在填的那一家”的 Key 和上次测得怎么样。 */
@@ -2582,20 +2582,20 @@
       if (!note) return;
       const current = searchEngineSpecOf(searchEditId);
       if (current.id === "bing") {
-        note.textContent = "默认搜索不用 Key，也不用测：它永远能兜住。";
+        note.textContent = "默认搜索免 Key，自动兜底。";
         return;
       }
       const state = searchEngineSnapshot.states[current.id] ?? {};
       const currentUsed = Number(searchEngineSnapshot.usageByEngine[current.id]) || 0;
       // 「已保存」必须一直写在明面上：toast 两秒就散了，切回来不能又变成一句空话。
       const savedText = current.hasKey
-        ? "Key 已经存好，只存在这台电脑上、页面不回显。"
-        : (current.keyRequired ? "还没填 Key，轮到它的时候会被跳过。" : "不用填 Key，直接用它的免费层。");
+        ? "Key 已经存好（仅本机，不回显）。"
+        : (current.keyRequired ? "未填 Key，会被跳过。" : "免 Key，使用免费层。");
       const stateText = state.status === "failed"
-        ? `上次测试没通过：${state.error || "暂时连不上"}。`
-        : (state.status === "verified" ? "上次测试通过。" : "还没测过。");
+        ? `上次测试未通过：${state.error || "暂时连不上"}。`
+        : (state.status === "verified" ? "上次测试通过。" : "未测试。");
       const lockText = current.hasKey && current.keyEncrypted === false
-        ? "系统加密这会儿用不上，这把 Key 只存在这台电脑上（只有你的 Windows 账户能读）。"
+        ? "系统加密不可用，Key 仅本机明文保存。"
         : "";
       note.textContent = `${searchEngineShortName(current)}：${savedText}${stateText}累计用了 ${currentUsed} 次。${lockText}`;
     }
@@ -2612,6 +2612,7 @@
       const needKey = current.id !== "bing";
       keyField.hidden = !needKey;
       if (keyLabel) keyLabel.textContent = `${searchEngineShortName(current)} 的 Key${current.keyRequired ? "" : "（可留空）"}`;
+      keyInput.setAttribute("aria-labelledby", "search-engine-key-label");
       // 跟语音那条同一套小胶囊：框里看不到内容，就用这枚标告诉她到底填没填。
       if (keyBadge) {
         const typed = keyInput.value.trim();
@@ -2628,7 +2629,7 @@
           keyBadge.textContent = "还没填";
         }
       }
-      keyInput.placeholder = current.hasKey ? "已经存好了，留空点保存不会改它" : (current.keyHint || "粘贴这家的 API Key");
+      keyInput.placeholder = current.hasKey ? "已保存，留空不改动" : (current.keyHint || "粘贴这家的 API Key");
       keyInput.classList.toggle("has-saved", Boolean(current.hasKey));
       if (test) test.disabled = current.id === "bing";
       paintSearchNote();
@@ -2659,7 +2660,7 @@
         name.type = "button";
         name.className = "order-name";
         name.textContent = spec.label;
-        name.title = id === "bing" ? "默认搜索：免费的兜底，不能移除" : "点一下，给这一家填 Key、测它";
+        name.title = id === "bing" ? "默认搜索：免费兜底，不可移除" : "设置 Key 并测试";
         name.addEventListener("click", () => {
           searchEditId = id;
           paintSearchOrder();
@@ -2811,19 +2812,19 @@
         try {
           const data = await apiWith("POST", "vision/test", { model: vision.model }, 90000);
           globalSettings.vision = data.vision;
-          say(data.ok ? "识图测试通过，发送图片时会允许放行" : `识图测试没通过：${data.error?.message || "模型暂时不可用"}`, data.ok ? "ok" : "err");
+          say(data.ok ? "识图测试通过。" : `识图测试未通过：${data.error?.message || "模型暂时不可用"}`, data.ok ? "ok" : "err");
         } catch (error) {
           say(`识图测试没跑完：${error.message}`, "err");
         } finally {
           paintGlobalVision();
         }
       };
-      if (!visionModelCatalog.length) note.textContent = "Hana 没有把可识图模型列出来，暂时不能配置。";
-      else if (!vision.model) note.textContent = "没配置全局识图模型：聊天模型自己能看图的照旧能看；其余的收得下图但看不清，生成后审图也用不了（那一项会挡着不发图）。";
-      else if (!visionKeyOf(vision)) note.textContent = "这个模型眼下不在可识图名单里，但配置还留着——点「测试识图」能确认它到底看不看得见图。";
-      else if (vision.status === "verified") note.textContent = "已通过测试：看不懂图的聊天模型、还有生成后审图，都用这一份。";
-      else if (vision.status === "failed") note.textContent = `上次测试没通过：${vision.error || "模型暂时不可用"}`;
-      else note.textContent = "模型已选，但还没通过测试。";
+      if (!visionModelCatalog.length) note.textContent = "未读到可识图模型，暂时无法配置。";
+      else if (!vision.model) note.textContent = "未配置：支持图片的聊天模型照常；其余模型无法识图，生图复核也不可用。";
+      else if (!visionKeyOf(vision)) note.textContent = "当前模型不在可识图名单中，配置已保留；可点「测试识图」确认。";
+      else if (vision.status === "verified") note.textContent = "测试通过：不支持图片的聊天模型和生图复核使用这一份。";
+      else if (vision.status === "failed") note.textContent = `上次测试未通过：${vision.error || "模型暂时不可用"}`;
+      else note.textContent = "已选模型，尚未通过测试。";
     }
 
     /**
@@ -2871,18 +2872,21 @@
       const baseUrlInput = document.createElement("input");
       baseUrlInput.type = "text";
       baseUrlInput.spellcheck = false;
+      baseUrlInput.setAttribute("aria-label", "听音接口地址");
       baseUrlInput.placeholder = "https://api.xiaomimimo.com/v1";
       baseUrlInput.value = cfg.baseUrl || "";
 
       const modelInput = document.createElement("input");
       modelInput.type = "text";
       modelInput.spellcheck = false;
+      modelInput.setAttribute("aria-label", "听音模型名");
       modelInput.placeholder = "mimo-v2.6-flash";
       modelInput.value = cfg.model || "";
 
       const keyInput = document.createElement("input");
       keyInput.type = "password";
       keyInput.autocomplete = "off";
+      keyInput.setAttribute("aria-label", "听音 API Key");
       keyInput.placeholder = cfg.apiKey ? "已保存，不填就沿用" : "填 API Key";
       keyInput.value = "";
 
@@ -2951,7 +2955,7 @@
         try {
           const data = await apiWith("POST", "settings/audio/test", collect(), 90000);
           if (data.global?.audioUnderstanding) globalSettings.audioUnderstanding = data.global.audioUnderstanding;
-          say(data.ok ? "听音测试通过，下一首就能用了" : `听音测试没通过：${data.error?.message || "模型暂时不可用"}`, data.ok ? "ok" : "err");
+          say(data.ok ? "听音测试通过。" : `听音测试未通过：${data.error?.message || "模型暂时不可用"}`, data.ok ? "ok" : "err");
         } catch (error) {
           say(`听音测试没跑完：${error.message}`, "err");
         } finally {
@@ -2962,18 +2966,18 @@
       };
 
       const parts = [];
-      if (!cfg.baseUrl || !cfg.model) parts.push("还没配听音模型：她把 B 站链接递过来时，同伴只看得到字幕和画面，听不到声音。");
-      else if (!cfg.apiKey) parts.push("地址和模型填好了，还差一个 Key。");
-      else if (cfg.status === "verified") parts.push("已通过测试：递过来的链接会先把声音完整听一遍。");
-      else if (cfg.status === "failed") parts.push(`上次测试没通过：${cfg.error || "模型暂时不可用"}`);
-      else parts.push("配好了但还没测过：测一次通，才会真去听。");
+      if (!cfg.baseUrl || !cfg.model) parts.push("未配置听音模型：B 站视频只能获取字幕和画面。");
+      else if (!cfg.apiKey) parts.push("还需填写 API Key。");
+      else if (cfg.status === "verified") parts.push("测试通过：链接视频会先提取音频。");
+      else if (cfg.status === "failed") parts.push(`上次测试未通过：${cfg.error || "模型暂时不可用"}`);
+      else parts.push("尚未测试，通过后才会使用。");
       // 今天听到哪了：也只说量。具体几首只在后端账本里，不像她报数字。
       if (quota && quota.limit) {
         const word = audioPerDayWord(quota.limit);
         parts.push(quota.left > 0
-          ? `现在这一档是「${word}」，今天还没听完。`
-          : `这一档（「${word}」）今天已经听完了，明天再说。`);
-      } else if (quota && quota.limit === 0) parts.push("现在是「不听」，等于关着。");
+          ? `今日额度「${word}」，尚未用完。`
+          : `今日额度「${word}」已用完。`);
+      } else if (quota && quota.limit === 0) parts.push("当前为「不听」（关闭）。");
       note.textContent = parts.join(" ");
     }
 
@@ -3011,6 +3015,7 @@
       cookieInput.type = "password";
       cookieInput.autocomplete = "off";
       cookieInput.spellcheck = false;
+      cookieInput.setAttribute("aria-label", "MUSIC_U");
       cookieInput.placeholder = cfg.hasCookie ? "已保存，不填就沿用" : "粘贴 MUSIC_U 那一串";
       cookieInput.value = "";
 
@@ -3055,15 +3060,15 @@
 
       const parts = [];
       if (cfg.hasCookie && cfg.status === "verified") {
-        parts.push(cfg.nickname ? `已验证账号：${cfg.nickname}。` : "网易云账号已验证。");
+        parts.push(cfg.nickname ? `账号已验证：${cfg.nickname}。` : "网易云账号已验证。");
       } else if (cfg.hasCookie) {
-        parts.push("cookie 存着但还没验过，点一下「验证并保存」。");
+        parts.push("凭据已保存，尚未验证。");
       } else {
-        parts.push("还没填登录凭据。搜歌和歌词不受影响，部分歌曲可能只有试听。");
+        parts.push("未登录：搜歌和歌词可用，部分歌曲仅能试听。");
       }
-      if (cfg.lastError) parts.push(`上次没成：${cfg.lastError}`);
+      if (cfg.lastError) parts.push(`上次失败：${cfg.lastError}`);
       // 系统加密用不上时就是明文躺着，界面得如实说，不能让她以为已经加密。
-      if (cfg.hasCookie && !cfg.cookieEncrypted) parts.push("这台机器的系统加密没接上，这条是明文躺在文件里。");
+      if (cfg.hasCookie && !cfg.cookieEncrypted) parts.push("系统加密不可用，凭据以明文保存在本机。");
       note.textContent = parts.join(" ");
     }
 
@@ -3114,9 +3119,9 @@
       host.appendChild(sel);
       dressSelects(host);
 
-      const parts = [`现在 ${Number(storage.count) || 0} 张，占 ${formatBytes(storage.bytes)}`];
+      const parts = [`当前 ${Number(storage.count) || 0} 张 · ${formatBytes(storage.bytes)}`];
       const oldest = formatStorageDay(storage.oldestAt);
-      if (oldest) parts.push(`最老一张是 ${oldest} 的`);
+      if (oldest) parts.push(`最早 ${oldest}`);
       note.textContent = `${parts.join("，")}。`;
 
       const cleanupCount = Number(storage.cleanupCount) || 0;
@@ -3171,12 +3176,12 @@
       if (!node) return;
       const effective = globalSettings.videoShareEffectiveMaxPerDay;
       if (!Number.isInteger(effective) || effective < 0) {
-        node.textContent = "实际生效上限还没读到（读不到就不报数，免得看着像全关了）。";
+        node.textContent = "未获取生效上限。";
         return;
       }
       node.textContent = effective === 0
-        ? "现在实际生效：已暂停，参与名单还留着。"
-        : `现在实际生效：所有参与伙伴合计，一天「${limitWord(VIDEO_SHARE_CHOICES, effective)}」。`;
+        ? "已暂停，保留参与名单。"
+        : `当前生效：${limitWord(VIDEO_SHARE_CHOICES, effective)}`;
     }
 
     function paintVideoSharing() {
@@ -3214,9 +3219,9 @@
       });
       const save = document.getElementById("video-share-save");
       save.disabled = locked;
-      save.textContent = videoShareSaving ? "正在保存…" : "保存B站分享设置";
+      save.textContent = videoShareSaving ? "正在保存…" : "保存分享设置";
       document.getElementById("video-share-status").textContent = !videoShareDraft ? "正在读取B站分享设置…"
-        : `${videoShareDraft.maxPerDay === 0 ? "全部暂停，参与名单保留" : `所有参与伙伴合计，一天「${limitWord(VIDEO_SHARE_CHOICES, videoShareDraft.maxPerDay)}」`}。${videoShareSaving ? "正在保存…" : videoShareNotice}`;
+        : `${videoShareDraft.maxPerDay === 0 ? "全部暂停，参与名单保留" : `已选：${limitWord(VIDEO_SHARE_CHOICES, videoShareDraft.maxPerDay)}`}。${videoShareSaving ? "正在保存…" : videoShareNotice}`;
       paintVideoShareEffective();
     }
 
@@ -3273,13 +3278,13 @@
       // 新闻每日上限：点完就存，不另开保存按钮；回显一律读后端的生效值，不拿草稿假装已生效。
       const newsLimit = Number.isInteger(globalSettings.newsShareMaxPerDay) ? globalSettings.newsShareMaxPerDay : null;
       choiceGroup(document.getElementById("news-share-options"), NEWS_SHARE_CHOICES, newsLimit ?? 4, async (value) => {
-        if (await saveGlobal({ newsShareMaxPerDay: Number(value) }, Number(value) === 0 ? "新闻分享已关闭" : `新闻这块以后「${limitWord(NEWS_SHARE_CHOICES, value)}」`)) paintGlobalChoices();
+        if (await saveGlobal({ newsShareMaxPerDay: Number(value) }, Number(value) === 0 ? "新闻分享已关闭" : `新闻分享：${limitWord(NEWS_SHARE_CHOICES, value)}`)) paintGlobalChoices();
       });
       document.getElementById("news-share-status").textContent = newsLimit === null
-        ? "还没读到当前的新闻设置（读不到就不报数）。"
+        ? "未获取新闻设置。"
         : newsLimit === 0
-          ? "现在实际生效：已关闭，不再取新闻。"
-          : `现在实际生效：所有伙伴合计，一天「${limitWord(NEWS_SHARE_CHOICES, newsLimit)}」。`;
+          ? "已停止获取新闻。"
+          : `当前生效：${limitWord(NEWS_SHARE_CHOICES, newsLimit)}`;
       const selectedStyleId = globalSettings.actionStyle || "poke";
       const selectedStyle = styleCatalog.find((style) => style.id === selectedStyleId);
       document.getElementById("action-preview-verb").textContent = selectedStyle?.verb ?? "戳了戳";
@@ -3367,8 +3372,8 @@
       const id = row?.bubbleSkin ?? null;
       const label = id ? (bubbleSkinCatalog.find((skin) => skin.id === id)?.label ?? null) : null;
       note.textContent = label
-        ? `${row?.name ?? "ta"} 那边现在戴着「${label}」。ta 那边按当天心情自己换，你挑不到。`
-        : "伙伴那边按 ta 当天的心情自己换一套，你挑不到，也不该挑。";
+        ? `${row?.name ?? "ta"} 现在戴着「${label}」。ta 那边按当天心情自己换，你挑不到。`
+        : "ta 那边按当天心情自己换，你挑不到。";
     }
 
     // 扫码登录局部状态；id 与 SVG 仅留在本页内存，不保存、不打印。
@@ -3627,7 +3632,7 @@
       button.addEventListener("click", async () => {
         const ready = await ensureAudio();
         if (!ready) {
-          soundNote.textContent = "浏览器没放行声音，点一下页面再试试听。";
+          soundNote.textContent = "浏览器未允许播放声音，请先点击页面。";
           return;
         }
         const played = playMessageSound({ ...getOptions(), sound: messageSound });
@@ -3635,7 +3640,7 @@
           button.classList.add("playing");
           setTimeout(() => button.classList.remove("playing"), 600);
         }
-        soundNote.textContent = played ? "刚才是真实响法，聊天页里也是这个声音。" : "这一声没响出来，点一下页面再试试听。";
+        soundNote.textContent = played ? "试听完成，与聊天页音效一致。" : "未播放成功，请先点击页面。";
       });
       return button;
     }
@@ -3759,7 +3764,7 @@
       const note = document.getElementById("voice-model-test-note");
       button.disabled = true;
       button.textContent = "正在测试…";
-      note.textContent = "正在生成一小段试听音频，不会写进聊天记录。";
+      note.textContent = "正在生成试听音频，不写入聊天记录。";
       try {
         const modelConfig = voiceFormReader ? voiceFormReader() : globalSettings.voiceModel;
         const response = await hana.api.fetch("voice/test", {
@@ -3771,7 +3776,7 @@
         const blob = await response.blob();
         const audio = new Audio(URL.createObjectURL(blob));
         await audio.play();
-        note.textContent = "模型连接正常，试听已经播放。";
+        note.textContent = "连接正常，试听已播放。";
       } catch (error) {
         note.textContent = `测试没通过：${error.message}`;
       } finally {
@@ -3817,7 +3822,7 @@
       const img = document.getElementById("image-test-img");
       button.disabled = true;
       button.textContent = "正在生成…";
-      note.textContent = "正在让 Hana 真出一张图。生图比聊天慢得多，等一两分钟也正常。";
+      note.textContent = "正在生成测试图片，可能需要一两分钟。";
       try {
         const data = await apiWith("POST", "image/test", { modelConfig: imageConfigFromForm() }, 340000);
         if (data.image) {
@@ -3826,7 +3831,7 @@
         }
         const used = [data.provider, data.model].filter(Boolean).join(" · ");
         const extra = Number(data.extraFiles) > 0 ? `，另外还有 ${data.extraFiles} 张` : "";
-        note.textContent = `出图了，花了 ${(Number(data.ms) / 1000).toFixed(1)} 秒${used ? `，用的是 ${used}` : ""}${extra}。这张只是给你看看通不通，不进聊天。`;
+        note.textContent = `生成成功，用时 ${(Number(data.ms) / 1000).toFixed(1)} 秒${used ? `（${used}）` : ""}${extra}。此图不入聊天。`;
       } catch (error) {
         note.textContent = `没通过：${error.message}`;
       } finally {
@@ -3985,14 +3990,14 @@
       if (!pickedProvince) {
         if (status) {
           status.className = "detail-field-note weather-region-status err";
-          status.textContent = "还没选地方，先选省份和城市。";
+          status.textContent = "请先选择省份和城市。";
         }
         return;
       }
       button.disabled = true;
       if (status) {
         status.className = "detail-field-note weather-region-status";
-        status.textContent = "正在问天气接口…";
+        status.textContent = "正在查询天气…";
       }
       try {
         const payload = pickedCode
@@ -4057,10 +4062,10 @@
       const host = document.getElementById("workfeed-list");
       const count = document.getElementById("workfeed-count");
       const events = Array.isArray(workfeed?.events) ? [...workfeed.events].sort((a, b) => String(b.at).localeCompare(String(a.at))) : [];
-      count.textContent = `${events.length} 条，按生活日和伙伴收好`;
+      count.textContent = `${events.length} 条`;
       host.replaceChildren();
       if (!events.length) {
-        host.appendChild(rNode("div", "workfeed-empty", "这里还没有收集到生活记录。"));
+        host.appendChild(rNode("div", "workfeed-empty", "还没有生活记录。"));
         return;
       }
       const byDay = new Map();
@@ -4123,23 +4128,23 @@
       const count = document.getElementById("rhythm-count");
       const profile = result?.profile ?? {};
       host.replaceChildren();
-      count.textContent = profile.ready ? `${profile.count} 条发言，来自 ${profile.distinctDays} 个生活日` : "样本还不够，暂时不会归纳习惯";
+      count.textContent = profile.ready ? `${profile.count} 条发言，来自 ${profile.distinctDays} 个生活日` : "样本不足，暂不归纳。";
       if (!result?.settings?.enabled) {
         host.appendChild(rNode("div", "workfeed-empty", "生活节拍分析目前是关闭的。"));
         return;
       }
       if (!profile.ready) {
-        host.appendChild(rNode("div", "workfeed-empty", "再聊一些、跨几个生活日之后，这里会显示你的常见聊天时段。"));
+        host.appendChild(rNode("div", "workfeed-empty", "积累更多聊天后显示常见时段。"));
         return;
       }
       const block = rNode("div", "rhythm-summary");
       if (profile.usualWindow) block.appendChild(rNode("p", "rhythm-line", `常见聊天时段：${profile.usualWindow.start}～${profile.usualWindow.end}`));
       if (profile.style?.changed && result.settings.styleEnabled) {
-        block.appendChild(rNode("p", "rhythm-line", profile.style.direction === "quieter" ? "最近的语气词和轻松符号比平时少一些，伙伴只会把它当作轻轻问候的背景。" : "最近的语气词和轻松符号比平时多一些，伙伴会把它当作比较轻快的背景。"));
+        block.appendChild(rNode("p", "rhythm-line", profile.style.direction === "quieter" ? "近期语气词和轻松符号偏少。" : "近期语气词和轻松符号偏多。"));
       } else if (result.settings.styleEnabled) {
         block.appendChild(rNode("p", "rhythm-line", "目前还没有明显的表达习惯变化。"));
       }
-      block.appendChild(rNode("p", "rhythm-note", "这些只是根据你在茶话会里的聊天归纳出的倾向，不代表固定作息，也不会展示具体聊天原文。"));
+      block.appendChild(rNode("p", "rhythm-note", "仅为聊天时间归纳，不展示原文。"));
       host.appendChild(block);
     }
 
@@ -4330,7 +4335,7 @@
           }
         }
         sub.textContent = hits ? `搜到 ${hits} 座城市` : "没有找到";
-        if (!hits) list.appendChild(lifeCityEmpty("没有找到这座城市，换个名字试试"));
+        if (!hits) list.appendChild(lifeCityEmpty("没有找到，换个名字试试"));
         return;
       }
       if (lifeCityDialogProvince) {
@@ -4445,7 +4450,7 @@
       if (!partners.length) {
         const empty = document.createElement("div");
         empty.className = "empty-state";
-        empty.innerHTML = "<b>列表空啦</b><span>如果之前移出过伙伴，可以从右上角放回来。</span>";
+        empty.innerHTML = "<b>暂无伙伴</b><span>已移出的伙伴可在右上角恢复。</span>";
         el.partnerList.appendChild(empty);
       }
       el.removedEntry.hidden = hiddenPartners.length === 0;
@@ -4460,19 +4465,31 @@
         button.type = "button";
         button.textContent = label;
         button.className = current === value ? "on" : "";
+        button.setAttribute("aria-pressed", String(current === value));
         button.addEventListener("click", () => onPick(value));
         box.appendChild(button);
       }
       return box;
     }
 
+    let fieldLabelSeq = 0;
     function field(label, node, hint = "") {
       const box = document.createElement("div");
       box.className = "detail-field";
       const title = document.createElement("span");
       title.className = "choice-label";
       title.textContent = label;
+      fieldLabelSeq += 1;
+      title.id = `detail-field-label-${fieldLabelSeq}`;
       box.append(title, node);
+      if (node?.nodeType === 1) {
+        if (["INPUT", "SELECT", "TEXTAREA", "BUTTON"].includes(node.tagName)) {
+          if (!node.hasAttribute("aria-label") && !node.hasAttribute("aria-labelledby")) node.setAttribute("aria-labelledby", title.id);
+        } else {
+          node.setAttribute("role", node.getAttribute("role") || "group");
+          node.setAttribute("aria-labelledby", title.id);
+        }
+      }
       if (hint) {
         const note = document.createElement("small");
         note.textContent = hint;
@@ -4554,28 +4571,32 @@
       }
     }
 
+    function putSwitchInHeader(card, button) {
+      const head = card.querySelector(".detail-card-head");
+      head.classList.add("switch-heading");
+      head.appendChild(button);
+    }
+
     /** 一张带开关的城市卡。 */
     function citySwitchCard(id, title, copy, switchId, noteId = "") {
       const card = detailCard(title, copy);
       card.id = id;
-      const holder = document.createElement("div");
-      holder.className = "detail-field";
       const button = document.createElement("button");
       button.type = "button";
       button.className = "switch";
       button.id = switchId;
       button.setAttribute("role", "switch");
+      button.setAttribute("aria-label", title);
       button.setAttribute("aria-checked", "false");
       button.innerHTML = '<span class="track"><span></span></span><span class="switch-label">关闭</span>';
-      holder.appendChild(button);
+      putSwitchInHeader(card, button);
       let note = null;
       if (noteId) {
         note = document.createElement("small");
         note.className = "detail-field-note";
         note.id = noteId;
-        holder.appendChild(note);
+        card.appendChild(note);
       }
-      card.appendChild(holder);
       return { card, button, note };
     }
 
@@ -4584,7 +4605,7 @@
      * 换到别的伙伴之后，再晚的回包也不能改到别人那一页上。
      */
     function mountPartnerCitySettings(agentId, partner, panel, stillCurrent) {
-      const cityCard = detailCard("生活城市", "伙伴生活里待的那座城市。跟你的天气各算各的：从城市表里选一座，选中才作数。");
+      const cityCard = detailCard("生活城市", "不单独选择时跟随「我的天气」。");
       cityCard.id = "life-city-card";
       const cityField = document.createElement("div");
       cityField.className = "detail-field";
@@ -4603,9 +4624,9 @@
       cityCard.appendChild(cityField);
       panel.appendChild(cityCard);
 
-      const discoveries = citySwitchCard("life-city-discoveries-card", "同城发现", "伙伴偶尔挑一条本地展讯、书店活动或街区消息来聊，消息会带原出处。搜索只用这座城市和固定话题词，不发送聊天内容。", "life-city-discoveries-switch");
-      const illustrations = citySwitchCard("life-city-illustrations-card", "城市插画", "独立开关，默认关闭。只在「同城发现」也打开时复用已有城市资料，不会为插画另发搜索；有同城来源且已设置角色参考照时，普通照片候选可画成风格化城市插画。它不代表到访或亲眼见过，图片下会保留可点开的来源。资料或参考照不足时照常走普通照片，不编造具名地标。", "life-city-illustrations-switch");
-      const street = citySwitchCard("life-city-street-card", "真实街景自拍", "打开后，伙伴偶尔会发一张「站在真街上」的照片。背景是 Wikimedia Commons 上的真实街景，只用明确允许自由使用的那种（CC0，或作者自己奉献的公共领域作品），每次都把出处留在照片记录里。检索时只发城市名，不发聊天内容。", "life-city-street-switch", "life-city-street-note");
+      const discoveries = citySwitchCard("life-city-discoveries-card", "同城发现", "分享本地活动及出处。仅搜索城市名和固定话题词，不发送聊天内容。", "life-city-discoveries-switch");
+      const illustrations = citySwitchCard("life-city-illustrations-card", "城市插画", "需要同城发现和参考照。复用来源，不会为插画另发搜索，也不代表到访或亲眼见过。", "life-city-illustrations-switch");
+      const street = citySwitchCard("life-city-street-card", "真实街景自拍", "仅用城市名检索 Wikimedia Commons 的 CC0 或公共领域街景，随图保留出处。", "life-city-street-switch", "life-city-street-note");
       panel.append(discoveries.card, illustrations.card, street.card);
 
       /** 这位伙伴此刻生效的城市与「她自己改过哪些」。 */
@@ -4620,23 +4641,23 @@
         button.classList.toggle("on", on);
         button.setAttribute("aria-checked", String(on));
         button.querySelector(".switch-label").textContent = on ? "打开" : "关闭";
-        button.title = inherited ? "现在跟着你的全局设置；按下就是这位伙伴自己的选择" : "";
+        button.title = inherited ? "当前跟随全局设置；点击后单独设置" : "";
       }
 
       function paint() {
         const { city, own } = cityNow();
         const saved = lifeCityLabelFor(city.code, city.city);
         state.textContent = saved
-          ? (own("lifeCityCode") ? `当前：${saved}` : `当前：${saved}（没单独设过，跟着「我的天气」那座城）`)
-          : (own("lifeCityCode") ? "现在没有生活城市：这一项清空了，也不再跟着全局那座城。" : "尚未设置生活城市。");
+          ? (own("lifeCityCode") ? `当前：${saved}` : `当前：${saved}（跟随「我的天气」）`)
+          : (own("lifeCityCode") ? "已清空，不再跟随「我的天气」。" : "未设置。");
         clear.disabled = !saved;
         paintSwitch(discoveries.button, city.discoveries === true, !own("lifeCityDiscoveries"));
         paintSwitch(illustrations.button, city.illustrations === true, !own("lifeCityIllustrations"));
         paintSwitch(street.button, city.streetView === true, !own("lifeCityStreetView"));
         if (street.note) {
           street.note.textContent = saved
-            ? "这类素材很少，很多城市一张都找不到。找不到就不发——不会拿编出来的街景充数。"
-            : "先在上面选一座城市，再打开这一项。没选城市就打开也不会去找街景。";
+            ? "素材有限，找不到就不发，不编造街景。"
+            : "先在上面选一座城市，再打开这一项。";
         }
       }
 
@@ -4682,7 +4703,7 @@
 
     /** 「伙伴管理」这一页：移出 / 删除收在这里，不在目录上把危险按钮摆得太显眼。 */
     function mountPartnerManage(agentId, partner, panel) {
-      const card = detailCard("移出茶话会", "移出后 ta 不再出现在伙伴列表里，你们的聊天和记忆都还留着，想再放回来从「已移出的伙伴」里找。彻底删除是另一回事，会连同记忆一起清掉。");
+      const card = detailCard("移出茶话会", "移出后聊天和记忆保留，可从「已移出的伙伴」恢复；彻底删除会清掉记忆。");
       const actions = document.createElement("div");
       actions.className = "detail-actions";
       const remove = document.createElement("button");
@@ -4767,17 +4788,7 @@
       root.className = "partner-detail";
       if (activeSetting === "partners") paintPartnerContextTitle(partner, detailTab);
       if (detailTab === "directory") {
-        // 目录：先说清这是谁，再列八行；每行进去是一个子页。
-        const hero = document.createElement("div");
-        hero.className = "partner-hero";
-        hero.appendChild(avatar(partner, "large"));
-        const heroCopy = document.createElement("div");
-        heroCopy.className = "partner-hero-copy";
-        const heroTitle = document.createElement("h2"); heroTitle.textContent = partner.name;
-        const heroNote = document.createElement("p"); heroNote.textContent = "这里只改变茶话会里的相处方式。";
-        heroCopy.append(heroTitle, heroNote);
-        hero.appendChild(heroCopy);
-        root.appendChild(hero);
+        // 伙伴名由工具栏显示，目录只列分项。
         for (const group of PARTNER_SECTIONS) {
           const box = document.createElement("section");
           box.className = "index-group";
@@ -4812,7 +4823,7 @@
         return;
       }
 
-      el.partnerBody.innerHTML = '<div class="loading-note">正在翻 ta 的小本子…</div>';
+      el.partnerBody.innerHTML = '<div class="loading-note">正在加载…</div>';
       let memory = { profile: { text: "" }, ledger: [], archive: [], pendingMessages: 0 };
       let topicBook = { topics: [] };
       let topicBookFailed = false;
@@ -4847,29 +4858,31 @@
       //
       // 只量痕迹的份量（钉选、事实、经历），内容一个字都不带走；
       // 也只看相处史，親近度不受影响；不摆数字、不摆进度。
-      const seedCard = detailCard("你们的起跑线", "ta 开口时会以为你们俩已经处了多久。默认按 Hana 那边留下的痕迹自动算，也可以自己定。");
+      const seedCard = detailCard("你们的起跑线", "ta 开口时认定的相处时长。默认按 Hana 那边留下的痕迹自动算，也可以自己定。");
       const seed = knowing.seed ?? null;
       const seedNow = seed?.pick ?? "auto";
       const autoLabel = seed?.pick === "auto" ? seed.label : "";
       const seedNote = document.createElement("div");
       seedNote.className = "seed-note";
       seedNote.textContent = seed?.pick === "zero"
-        ? "你们刚认识，从这儿开始。"
+        ? "已设为「从这儿开始」。"
         : seedNow === "auto"
           ? (autoLabel
-            ? `按那边的痕迹算：${autoLabel}`
-            : (knowing.seedMeasuring ? "正在看那边留了多少痕迹…" : "那边还没留下什么痕迹，就从这儿开始吧"))
-          : `你定的：${seed?.label ?? ""}`;
+            ? `自动：${autoLabel}`
+            : (knowing.seedMeasuring ? "正在计算…" : "暂无 Hana 痕迹，从这儿开始。"))
+          : `手动：${seed?.label ?? ""}`;
       seedCard.appendChild(seedNote);
 
       // 自动在前，从零在次，然后是按痕迹量出来的三档（名字从后端来，页面里不写死一份）
       const seedChoices = [
-        { id: "auto", label: "自动", note: autoLabel ? `跟着那边的痕迹算（现在：${autoLabel}）` : "跟着 Hana 那边留下的痕迹算" },
+        { id: "auto", label: "自动", note: autoLabel ? `按 Hana 痕迹（${autoLabel}）` : "按 Hana 痕迹" },
         { id: "zero", label: "从这儿开始" },
         ...(knowing.seedTiers ?? []).map((tier) => ({ id: tier.id, label: tier.label, note: "" })),
       ];
       const seedList = document.createElement("div");
       seedList.className = "seed-list";
+      seedList.setAttribute("role", "radiogroup");
+      seedList.setAttribute("aria-label", "起跑线");
       for (const choice of seedChoices) {
         const button = document.createElement("button");
         button.type = "button";
@@ -4911,9 +4924,10 @@
         }, 1800);
       }
 
-      const contactCard = detailCard("主动来找你", "关掉后 ta 不会主动出现，频率档位会替你留着。新来的伙伴默认也不主动，要不要 ta 来找你由你定。");
+      const contactCard = detailCard("主动联系");
       const sw = document.createElement("button");
       sw.type = "button"; sw.className = `switch${s.proactiveEnabled === false ? "" : " on"}`; sw.setAttribute("role", "switch");
+      sw.setAttribute("aria-label", "主动来找你");
       sw.setAttribute("aria-checked", String(s.proactiveEnabled !== false));
       sw.innerHTML = `<span class="track"><span></span></span><span class="switch-label">${s.proactiveEnabled === false ? "不主动" : "可以主动"}</span>`;
       sw.addEventListener("click", async () => {
@@ -4922,8 +4936,8 @@
           if (currentId === agentId) openPartner(agentId, "contact");
         }
       });
-      contactCard.appendChild(field("主动开关", sw));
-      contactCard.appendChild(field("大概多勤", segment(TIERS, s.tier ?? "sometimes", async (value) => {
+      putSwitchInHeader(contactCard, sw);
+      contactCard.appendChild(field("主动频率", segment(TIERS, s.tier ?? "sometimes", async (value) => {
         if (await savePartner(agentId, { tier: value }, "频率已调整")) {
           if (currentId === agentId) openPartner(agentId, "contact");
         }
@@ -4931,11 +4945,12 @@
       // 投喂（给你递小东西）不是开关（2026-11-29）：它是伙伴自己的动作，
       // 跟发表情包、主动开口一样，不在这里也不在别处给她勾选。
 
-      const voiceCard = detailCard("偶尔用声音说话", "这一位的语音只会在短回复、合适的情境里低频出现；长回复仍然发文字。全局「语音」总闸关着时，ta 不会自动发语音，这里开着也没用；手动点播的规则照旧。");
+      const voiceCard = detailCard("自动发送语音");
       const voiceSwitch = document.createElement("button");
       voiceSwitch.type = "button";
       voiceSwitch.className = `switch${s.voice?.enabled ? " on" : ""}`;
       voiceSwitch.setAttribute("role", "switch");
+      voiceSwitch.setAttribute("aria-label", "允许这位伙伴发语音");
       voiceSwitch.setAttribute("aria-checked", String(Boolean(s.voice?.enabled)));
       voiceSwitch.innerHTML = `<span class="track"><span></span></span><span class="switch-label">${s.voice?.enabled ? "允许" : "关闭"}</span>`;
       voiceSwitch.addEventListener("click", async () => {
@@ -4944,13 +4959,13 @@
           if (currentId === agentId) openPartner(agentId, "contact");
         }
       });
-      voiceCard.appendChild(field("语音开关", voiceSwitch));
+      putSwitchInHeader(voiceCard, voiceSwitch);
       // 总闸的状态要摆出来：不然这里的「允许」看着像就管用了，其实全局关着时 ta 不会自动发。
       const voiceGlobalNote = document.createElement("small");
       voiceGlobalNote.className = "detail-field-note";
       voiceGlobalNote.textContent = globalSettings.voiceEnabled === false
-        ? "全局「语音」总闸现在是关着的：ta 不会自动发语音（手动点播照旧）。"
-        : "全局「语音」总闸现在是开着的：ta 才会自己发语音（手动点播照旧）。";
+        ? "全局语音已关闭，仅可手动点播。"
+        : "全局语音已开启，短回复可用语音。";
       voiceCard.appendChild(voiceGlobalNote);
       const profileId = voiceProfileId();
       // 这条必须能改：音色存下去以后，下面那个「试听这位伙伴的声音」要拿的正是它。
@@ -4964,7 +4979,7 @@
       if (!globalSettings.voiceReady) {
         const warn = document.createElement("p");
         warn.className = "detail-field-note warn";
-        warn.textContent = "朗读模型还缺必填项（在「模型与搜索」那一页填），现在一条语音也合成不出来。";
+        warn.textContent = "请在「模型与搜索」补全朗读模型。";
         voiceCard.appendChild(warn);
       }
       // 试听小喇叭：只播，不改设置。
@@ -5014,7 +5029,7 @@
         const voiceSource = document.createElement("p");
         voiceSource.className = "detail-field-note";
         const activeVoiceLabel = globalSettings.voiceProfiles?.[profileId]?.label || "未命名的朗读模型";
-        voiceSource.textContent = `音色来自「${activeVoiceLabel}」，换朗读模型这里会跟着换（当前 ${voiceChoices.length} 个）。`;
+        voiceSource.textContent = `音色来自「${activeVoiceLabel}」（${voiceChoices.length} 个）。`;
         voiceCard.appendChild(voiceSource);
         const picker = document.createElement("div");
         picker.className = "voice-picker";
@@ -5068,6 +5083,7 @@
         custom.className = "voice-custom";
         const customInput = document.createElement("input");
         customInput.type = "text";
+        customInput.setAttribute("aria-label", "自定义音色 ID");
         customInput.placeholder = "粘贴自己克隆/设计的音色 ID";
         customInput.value = pickedVoice ? "" : savedVoiceId;
         const customSave = document.createElement("button");
@@ -5081,12 +5097,12 @@
         });
         custom.append(customInput, customSave);
         picker.appendChild(custom);
-        voiceCard.appendChild(field("声音", picker, pickedVoice ? "" : "这条朗读模型还没给 ta 选过声音，现在是默认音色，挑一个就好。"));
+        voiceCard.appendChild(field("声音", picker, pickedVoice ? "" : "这条朗读模型还没给 ta 选过声音，当前为默认音色。"));
       } else {
-        voiceCard.appendChild(field("声音", document.createTextNode("暂时没读到可用音色"), "先在上面选一条朗读模型，音色列表会跟着它走。"));
+        voiceCard.appendChild(field("声音", document.createTextNode("暂无可用音色"), "先选择朗读模型。"));
       }
       const tierRows = voiceTiers.length ? voiceTiers : [["sometimes", "偶尔"]];
-      voiceCard.appendChild(field("出现频率", segment(tierRows, s.voice?.tier ?? "sometimes", async (value) => {
+      voiceCard.appendChild(field("语音频率", segment(tierRows, s.voice?.tier ?? "sometimes", async (value) => {
         if (await savePartner(agentId, { voice: { ...(s.voice ?? {}), tier: value } }, "语音频率已调整")) {
           if (currentId === agentId) openPartner(agentId, "contact");
         }
@@ -5102,7 +5118,7 @@
       previewButton.addEventListener("click", async () => {
         previewButton.disabled = true;
         previewButton.textContent = "正在生成试听…";
-        previewNote.textContent = "只生成试听，不会写进聊天记录。";
+        previewNote.textContent = "仅生成试听，不写入聊天记录。";
         stopVoicePreview();
         try {
           const response = await hana.api.fetch("voice/test", {
@@ -5113,7 +5129,7 @@
           if (!response.ok) throw new Error((await response.text()).slice(0, 200) || `HTTP ${response.status}`);
           const audio = new Audio(URL.createObjectURL(await response.blob()));
           await audio.play();
-          previewNote.textContent = "试听已经播放。";
+          previewNote.textContent = "试听已播放。";
         } catch (error) {
           previewNote.textContent = `试听没通过：${error.message}`;
         } finally {
@@ -5124,7 +5140,7 @@
       previewRow.append(previewButton, previewNote);
       voiceCard.appendChild(previewRow);
       detailPanels.contact.appendChild(voiceCard);
-      const imageCard = detailCard("聊天里的照片", "要不要拍、拍什么由 ta 看聊天情境决定；这里管次数和外貌参考，不要求有求必应。");
+      const imageCard = detailCard("聊天照片");
       detailPanels.contact.appendChild(imageCard);
       disposeImageSettings = mountPartnerImageSettings(imageCard, {
         agentId, api, apiWith, fetchImage: sub => hana.api.fetch(sub),
@@ -5141,12 +5157,13 @@
       // 总闸关着的时候这里就算开着也打不进来，所以把总闸状态也摆出来，别让它看着像个假开关。
       const callCard = detailCard(
         "可以打电话过来",
-        "开着的时候，ta 自己想起来会打一通电话过来；你在聊天里让 ta 打，也打得出去。关掉只掐这一位，别的伙伴照常。",
+        "允许主动来电和聊天中拨号。",
       );
       const callSwitch = document.createElement("button");
       callSwitch.type = "button";
       callSwitch.className = `switch${s.callInviteEnabled === false ? "" : " on"}`;
       callSwitch.setAttribute("role", "switch");
+      callSwitch.setAttribute("aria-label", "可以打电话过来");
       callSwitch.setAttribute("aria-checked", String(s.callInviteEnabled !== false));
       callSwitch.innerHTML = `<span class="track"><span></span></span><span class="switch-label">${s.callInviteEnabled === false ? "不许打" : "可以打"}</span>`;
       callSwitch.addEventListener("click", async () => {
@@ -5155,12 +5172,12 @@
           if (currentId === agentId) openPartner(agentId, "contact");
         }
       });
-      callCard.appendChild(field("电话开关", callSwitch));
+      putSwitchInHeader(callCard, callSwitch);
       const callGlobalNote = document.createElement("small");
       callGlobalNote.className = "detail-field-note";
       callGlobalNote.textContent = globalSettings.callInviteEnabled === true
-        ? "全局「允许伙伴打电话过来」是开着的：这一位会打，铃声在聊天窗下方响三分钟，没接就算没接。"
-        : "全局「允许伙伴打电话过来」现在是关着的：这一位也打不进来。要打，得先去「主动联系」那一页把总闸打开。";
+        ? "全局来电：开启；响铃 3 分钟，未接即结束。"
+        : "全局来电：关闭；需先在「主动联系」开启总开关。";
       callCard.appendChild(callGlobalNote);
       detailPanels.contact.appendChild(callCard);
 
@@ -5169,7 +5186,7 @@
       // 点一下当场试听，所以不用再来一颗试听按钮。
       const ringCard = detailCard(
         "来电铃声",
-        "ta 打过来时响哪一段。挑一下会当场试听。不想自己定就选「让 ta 自己选」：每位伙伴自己那一段，同一位永远是那一段。",
+        "来电时播放的铃声，点击试听；不挑则每位伙伴固定使用自己的一段。",
       );
       const ringRow = document.createElement("div");
       ringRow.className = "ringtone-row";
@@ -5207,20 +5224,20 @@
       const ringNote = document.createElement("small");
       ringNote.className = "detail-field-note";
       ringNote.textContent = s.callRingtone
-        ? "现在响的是你自己挑的这一段。"
-        : "还没挑过：按 ta 自己的来，每位伙伴分好的是不同的一段。";
+        ? "当前：你指定的铃声。"
+        : "当前：跟随这位伙伴的默认铃声。";
       ringCard.appendChild(ringNote);
       detailPanels.contact.appendChild(ringCard);
 
-      const actionCard = detailCard("这一句归 ta 自己", "你双击 ta 的头像时，显示的是 ta 写的句子。你可以让 ta 重写，但不能替 ta 填。");
+      const actionCard = detailCard("小动作", "双击头像时显示 ta 写的句子；可请 ta 重写，不能代填。");
       let actionRow = null;
       try { actionRow = await api("GET", `action/${encodeURIComponent(agentId)}`); } catch { /* 下面显示空态 */ }
       const actionPreview = document.createElement("div"); actionPreview.className = "action-preview";
       if (actionRow) {
         actionPreview.innerHTML = `<span>ta 对你</span><p></p><span>你对 ta</span><p></p>`;
-        actionPreview.querySelectorAll("p")[0].textContent = actionRow.partnerDoesIt + (actionRow.myTemplate ? "" : "（现在用默认句）");
-        actionPreview.querySelectorAll("p")[1].textContent = actionRow.iDoIt + (actionRow.partnerTemplate ? "" : "（用到时再写）");
-      } else actionPreview.textContent = "动作句子暂时没读出来，过会儿再看。";
+        actionPreview.querySelectorAll("p")[0].textContent = actionRow.partnerDoesIt + (actionRow.myTemplate ? "" : "（默认句）");
+        actionPreview.querySelectorAll("p")[1].textContent = actionRow.iDoIt + (actionRow.partnerTemplate ? "" : "（未填写）");
+      } else actionPreview.textContent = "暂未读到动作句子。";
       actionCard.appendChild(actionPreview);
       const rewrite = document.createElement("button"); rewrite.type = "button"; rewrite.className = "primary-button"; rewrite.textContent = "请 ta 重写一句";
       rewrite.addEventListener("click", async () => {
@@ -5236,10 +5253,7 @@
       detailPanels.action.appendChild(actionCard);
 
       // ── 性格档案：只展示 ta 当前长成的样子，不再把人格做成调参面板 ──
-      const personCard = detailCard(
-        "ta 在茶话会里的样子",
-        "这是 ta 目前在这里呈现出来的样子，新的相处经历会让 ta 继续变得具体。",
-      );
+      const personCard = detailCard("ta 在茶话会里的样子");
       const stored = knowing.personality ?? { surface: { tags: [], signals: [] }, inner: { tags: [], signals: [] } };
       if (knowing.drafting) {
         const waitNote = document.createElement("div");
@@ -5276,7 +5290,7 @@
       const currentTitle = document.createElement("b");
       currentTitle.textContent = "现在的 ta";
       const currentSource = document.createElement("span");
-      currentSource.textContent = knowing.from === "user" ? "你调整过的相处方式" : knowing.from === "auto" ? "目前根据已有材料整理" : "还没有形成完整画像";
+      currentSource.textContent = knowing.from === "user" ? "你调整过相处方式" : knowing.from === "auto" ? "根据已有材料整理" : "尚未形成画像";
       currentHead.append(currentTitle, currentSource);
       profile.appendChild(currentHead);
 
@@ -5301,7 +5315,7 @@
         ];
         portrait.textContent = `${portraitParts[0]}；${portraitParts[1]}。`;
       } else {
-        portrait.textContent = knowing.drafting ? "正在整理 ta 的样子…" : "还没看出 ta 的样子。聊过一些之后，这里会出现更具体的倾向。";
+        portrait.textContent = knowing.drafting ? "正在整理 ta 的样子…" : "还没看出 ta 的样子，多聊一些会更新。";
       }
       profile.appendChild(portrait);
       personCard.appendChild(profile);
@@ -5312,9 +5326,7 @@
       growthHead.className = "personality-overview-head";
       const growthTitle = document.createElement("b");
       growthTitle.textContent = "画像里的具体线索";
-      const growthNote = document.createElement("span");
-      growthNote.textContent = "目前看出的具体表现";
-      growthHead.append(growthTitle, growthNote);
+      growthHead.append(growthTitle);
       growth.appendChild(growthHead);
       const signals = [...new Set([...surface.signals, ...inner.signals].filter(Boolean))];
       if (signals.length) {
@@ -5328,7 +5340,7 @@
       } else {
         const empty = document.createElement("p");
         empty.className = "empty-note";
-        empty.textContent = knowing.drafting ? "等 ta 的画像整理好，这里会慢慢出现具体线索。" : "现在还没有足够的具体线索。";
+        empty.textContent = knowing.drafting ? "正在生成画像线索…" : "暂无具体线索。";
         growth.appendChild(empty);
       }
       personCard.appendChild(growth);
@@ -5402,18 +5414,18 @@
         const card = rNode("div", `review-group ${kind}`);
         card.appendChild(rNode("b", "", title));
         if (!rows?.length) {
-          card.appendChild(rNode("p", "review-empty", "这次没找到什么可说的。"));
+          card.appendChild(rNode("p", "review-empty", "暂无。"));
           return card;
         }
         const list = rNode("ul");
         for (const row of rows) {
           const item = rNode("li");
           item.appendChild(rNode("span", "review-item-title", row.title));
-          if (row.quote) item.appendChild(rNode("em", "review-quote", `档案里写着：${row.quote}`));
+          if (row.quote) item.appendChild(rNode("em", "review-quote", `档案：${row.quote}`));
           if (row.why) item.appendChild(rNode("p", "", row.why));
-          if (row.direction) item.appendChild(rNode("p", "review-direction", `往哪改：${row.direction}`));
+          if (row.direction) item.appendChild(rNode("p", "review-direction", `建议：${row.direction}`));
           // 改好之后大概长什么样：只说「哪里松」是医生只报病不给药，带一句能念出来的样子才算真说清。
-          if (row.example) item.appendChild(rNode("p", "review-example", `大概会是这样：${row.example}`));
+          if (row.example) item.appendChild(rNode("p", "review-example", `示例：${row.example}`));
           list.appendChild(item);
         }
         card.appendChild(list);
@@ -5465,7 +5477,7 @@
         head.appendChild(rNode("em", "review-suggestion-peek", peek));
         card.appendChild(head);
         const inner = rNode("div", "review-suggestion-body");
-        inner.appendChild(rNode("p", "review-suggestion-note", "展开看每条的前后对照，勾哪几条就改哪几条。点「确认修改」才写到 ta 身上。"));
+        inner.appendChild(rNode("p", "review-suggestion-note", "勾选要改的条目，点「确认修改」后写入。"));
         for (const row of list) {
           const key = REVIEW_KEY(row);
           const item = rNode("div", "review-suggestion");
@@ -5486,7 +5498,7 @@
           pair.appendChild(rNode("p", "before", `现在：${suggestionBefore(row)}`));
           pair.appendChild(rNode("p", "after", `改完以后：${suggestionAfter(row)}`));
           item.appendChild(pair);
-          const dropOne = rNode("button", "remove-link", "这次不谈这条");
+          const dropOne = rNode("button", "remove-link", "移除");
           dropOne.type = "button";
           dropOne.addEventListener("click", () => {
             state.session.suggestions = (state.session.suggestions ?? []).filter((entry) => entry !== row);
@@ -5554,21 +5566,20 @@
         foot.classList.remove("stacked");
 
         if (state.view === "loading") {
-          body.appendChild(rNode("div", "loading-note", "正在看 ta 现在长成什么样…"));
+          body.appendChild(rNode("div", "loading-note", "正在检查当前画像…"));
           return;
         }
         if (state.error) body.appendChild(rNode("div", "review-error", state.error));
 
         if (state.view === "intro") {
           body.appendChild(reviewBubble(state.expired
-            ? "上次那次聊聊已经过期了。当时没改动 ta，现在还是原来那个样子，要重新看一遍吗？"
-            : "先看看 ta 现在长成什么样，再一起商量要不要改。"));
+            ? "上次的对话已过期，未改动画像。"
+            : "先检查当前画像，再逐条商量修改。"));
           const note = rNode("div", "review-note");
-          note.appendChild(rNode("p", "", "我会先把 ta 现在比较明显的地方捋一遍，再和你一条一条聊。"));
-          note.appendChild(rNode("p", "", "你说“这样就很好”也行，不想改的地方不会动。"));
+          note.appendChild(rNode("p", "", "我会先梳理明显之处，再逐条和你确认；不确认的不会改动。"));
           body.appendChild(note);
           if (!state.error) {
-            const start = rNode("button", "primary-button", "先看看 ta 现在的样子");
+            const start = rNode("button", "primary-button", "开始检查");
             start.addEventListener("click", () => void reviewStart());
             foot.appendChild(start);
           } else {
@@ -5583,7 +5594,7 @@
           const session = state.session;
           const diagnosis = session?.diagnosis;
           if (!diagnosis) {
-            body.appendChild(reviewBubble("上次那次聊聊已经过期了。当时没改动 ta，现在还是原来那个样子。"));
+            body.appendChild(reviewBubble("上次的对话已过期，未改动画像。"));
             const again = rNode("button", "primary-button", "重新看看");
             again.addEventListener("click", () => void reviewStart());
             foot.appendChild(again);
@@ -5617,10 +5628,10 @@
           detail.className = "review-detail";
           const detailHead = document.createElement("summary");
           const total = (diagnosis.keep?.length ?? 0) + (diagnosis.grow?.length ?? 0);
-          detailHead.textContent = total ? `展开看看我指的是哪几处（${total} 处）` : "展开看看我过了一遍什么";
+          detailHead.textContent = total ? `查看明细（${total} 处）` : "查看检查明细";
           detail.appendChild(detailHead);
-          detail.appendChild(reviewGroup("已经很像 ta 的地方", diagnosis.keep, "keep"));
-          detail.appendChild(reviewGroup("还可以长稳一点的地方", diagnosis.grow, "grow"));
+          detail.appendChild(reviewGroup("已经很像 ta", diagnosis.keep, "keep"));
+          detail.appendChild(reviewGroup("可以再稳一点", diagnosis.grow, "grow"));
           body.appendChild(detail);
 
           // 输入框跟发送键贴在一起，不再隔着整个正文。
@@ -5629,6 +5640,7 @@
           input.id = "review-input";
           input.rows = 1;
           input.placeholder = "想聊哪一点就说";
+          input.setAttribute("aria-label", "想和小花聊哪里");
           input.value = state.pending ?? "";
           input.disabled = state.busy;
           input.addEventListener("keydown", (event) => {
@@ -5766,7 +5778,7 @@
           const log = data.log ?? [];
           body.replaceChildren();
           if (log.length) {
-            const title = rNode("b", "history-section", "聊过的那几次");
+            const title = rNode("b", "history-section", "对话记录");
             body.appendChild(title);
             for (const round of log) {
               const card = rNode("div", "history-row");
@@ -5785,10 +5797,10 @@
             }
           }
           if (rows.length) {
-            body.appendChild(rNode("b", "history-section", "换过的版本"));
+            body.appendChild(rNode("b", "history-section", "历史版本"));
           }
           if (!rows.length) {
-            body.appendChild(rNode("div", "empty-note", "还没有留过以前的版本。第一次换版本时会自动留一份。"));
+            body.appendChild(rNode("div", "empty-note", "还没有历史版本。"));
             return;
           }
           for (const row of rows) {
@@ -5848,8 +5860,8 @@
       const reviewNote = document.createElement("small");
       reviewNote.className = "personality-action-note";
       reviewNote.textContent = personaReady
-        ? "先看一遍现在这版，再一处一处商量要不要改；不点头就不会动 ta。"
-        : "等 ta 的样子长出来，这里就能一起看了。";
+        ? "先诊断，再逐条商量；确认前不会改动。"
+        : "画像生成后可查看。";
       reviewActions.appendChild(reviewNote);
       const historyButton = document.createElement("button");
       historyButton.type = "button";
@@ -5877,7 +5889,7 @@
       reshapeActions.appendChild(reshapeButton);
       const reshapeHint = document.createElement("small");
       reshapeHint.className = "personality-action-note";
-      reshapeHint.textContent = "会从第一题重新问一遍，之前答的内容会被清掉；想只改一两个地方，就和小花聊聊。";
+      reshapeHint.textContent = "会从第一题重新问一遍，之前答的内容会被清掉；只想改局部可用「和小花聊聊」。";
       reshapeActions.appendChild(reshapeHint);
       personCard.appendChild(reshapeActions);
       if (knowing.drafting) {
@@ -5889,12 +5901,12 @@
 
       // ── 设定文件用量：超预算的那部分到底被砍在哪，写卡的人以前完全看不到 ──
       const usageCard = detailCard(
-        "ta 的设定文件进来多少",
-        "每份设定文件都有字数上限，超出的部分这次聊天里 ta 读不到。这里把实际用量摊开给你看。",
+        "设定文件用量",
+        "每份设定文件有字数上限，超出部分 ta 读不到。",
       );
       const usageNote = document.createElement("p");
       usageNote.className = "loading-note";
-      usageNote.textContent = "正在看 ta 的设定文件…";
+      usageNote.textContent = "正在读取设定文件用量…";
       usageCard.appendChild(usageNote);
       const usageBody = document.createElement("div");
       usageBody.className = "persona-usage";
@@ -5902,7 +5914,7 @@
       usageCard.appendChild(usageBody);
       const usageQuiet = document.createElement("p");
       usageQuiet.className = "empty-note";
-      usageQuiet.textContent = "还没找到 ta 的设定文件。";
+      usageQuiet.textContent = "未找到设定文件。";
       usageQuiet.hidden = true;
       usageCard.appendChild(usageQuiet);
       detailPanels.relation.appendChild(usageCard);
@@ -5937,25 +5949,25 @@
               const cut = document.createElement("p");
               cut.className = "persona-usage-cut";
               cut.textContent = row.droppedHead
-                ? `超出的 ${fmt(row.dropped)} 没被读到。从这里开始的：${row.droppedHead}…`
-                : `超出的 ${fmt(row.dropped)} 没被读到。`;
+                ? `超出 ${fmt(row.dropped)} 未读。从「${row.droppedHead}…」起截断。`
+                : `超出 ${fmt(row.dropped)} 未读。`;
               usageBody.appendChild(cut);
             }
           }
           if (!res?.usage?.trimmedCount) {
             const allIn = document.createElement("p");
             allIn.className = "empty-note";
-            allIn.textContent = "这些都完整进去了，没有砍掉的部分。";
+            allIn.textContent = "全部完整载入。";
             usageBody.appendChild(allIn);
           }
           usageBody.hidden = false;
         } catch {
           if (requestSeq !== partnerRequestSeq || currentId !== agentId) return;
-          usageNote.textContent = "没读出来，等一会儿再打开这一页看看。";
+          usageNote.textContent = "读取失败，请稍后重试。";
         }
       })();
 
-      const resetCard = detailCard("重新开始", "保留 ta 现在的性格、性格分析和基础设置，清掉聊天记录，以及从相处里长出来的记忆、关系和话题。这个动作不能撤回。");
+      const resetCard = detailCard("重新开始", "保留性格、画像和基础设置；清掉聊天记录及相处产生的记忆、关系和话题。不能撤回。");
       const resetActions = document.createElement("div");
       resetActions.className = "detail-actions";
       const resetButton = document.createElement("button");
@@ -5971,12 +5983,12 @@
       resetCard.appendChild(resetActions);
       detailPanels.memory.appendChild(resetCard);
 
-      const adaptationCard = detailCard("我们相处出来的理解", "这里只放会改变相处方式的理解。写偏了可以一起改，也可以让 ta 忘掉；不会碰 Hana 的人格和全局记忆。");
+      const adaptationCard = detailCard("我们相处出来的理解", "仅包含会改变相处方式的长期理解；可修改或忘掉，不影响 Hana 人格和全局记忆。");
       const { main: adaptationMain, review: adaptationReview } = splitAdaptationItems(adaptation.items);
       if (!adaptationMain.length && !adaptationReview.length) {
         adaptationCard.appendChild(Object.assign(document.createElement("div"), { className: "empty-note", textContent: "还没有形成需要单独记下的相处习惯。" }));
       } else if (!adaptationMain.length) {
-        adaptationCard.appendChild(Object.assign(document.createElement("div"), { className: "empty-note", textContent: `眼下没有需要直接改的长期理解；有 ${adaptationReview.length} 条在下面「建议复核」里，看看还作不作数。` }));
+        adaptationCard.appendChild(Object.assign(document.createElement("div"), { className: "empty-note", textContent: `眼下没有可直接改的长期理解；有 ${adaptationReview.length} 条在下面「建议复核」里。` }));
       }
       // 主列表和「建议复核」用同一个构造器：范围标签、一起改改、忘掉都照旧。
       const buildAdaptationItem = (guide) => {
@@ -6009,8 +6021,8 @@
         item.appendChild(actions);
 
         forget.addEventListener("click", async () => {
-          const reach = guide.scope === "user-wide" ? "这会让所有伙伴都忘掉这条理解。" : `这只会影响你和 ${partner.name}。`;
-          if (!confirm(`忘掉「${guide.meaning}」？\n${reach}\n历史会保留，但从下一轮起不再生效。`)) return;
+          const reach = guide.scope === "user-wide" ? "所有伙伴都会忘掉这条理解。" : `只影响你和 ${partner.name}。`;
+          if (!confirm(`忘掉「${guide.meaning}」？\n${reach}\n历史保留，下一轮起不再生效。`)) return;
           forget.disabled = true;
           forget.textContent = "正在忘掉…";
           try {
@@ -6036,7 +6048,7 @@
           history.className = "adaptation-chat";
           const opening = document.createElement("div");
           opening.className = "adaptation-bubble assistant";
-          opening.textContent = `现在记的是：“${guide.meaning}”。你想把哪里改准一点？`;
+          opening.textContent = `当前记录：“${guide.meaning}”。想改哪里？`;
           history.appendChild(opening);
           const input = document.createElement("textarea");
           input.rows = 2;
@@ -6078,7 +6090,7 @@
             addBubble("user", instruction);
             conversation.push({ role: "user", text: instruction });
             input.value = "";
-            status.textContent = "正在把这句话整理成一份可确认的建议…";
+            status.textContent = "正在整理建议…";
             suggest.disabled = true;
             suggest.textContent = "正在整理…";
             try {
@@ -6119,7 +6131,7 @@
                 if (!latestDraftId) return;
                 apply.disabled = true;
                 apply.textContent = "正在写下…";
-                status.textContent = "正在确认修改，聊天和建议都会留在这里。";
+                status.textContent = "正在保存修改…";
                 try {
                   await api("POST", `adaptation/${encodeURIComponent(agentId)}/apply`, { draftId: latestDraftId });
                   say("这条理解已经改好了", "ok");
@@ -6130,9 +6142,9 @@
                   apply.textContent = "确认修改";
                 }
               });
-              status.textContent = "确认前不会写入。想换个说法，也可以继续聊。";
+              status.textContent = "确认前不会写入。";
             } catch (error) {
-              status.textContent = `这次没整理出来：${error.message}。刚才聊的内容还在，可以再试。`;
+              status.textContent = `这次没整理出来：${error.message}。`;
             } finally {
               suggest.disabled = false;
               suggest.textContent = "看看修改建议";
@@ -6151,15 +6163,16 @@
         reviewBox.appendChild(reviewSummary);
         const reviewHint = document.createElement("p");
         reviewHint.className = "detail-field-note";
-        reviewHint.textContent = "这些长期理解可能已经过时了：看看还作不作数——可以一起改改，也可以忘掉。";
+        reviewHint.textContent = "可能已过时；可修改或忘掉。";
         reviewBox.appendChild(reviewHint);
         for (const guide of adaptationReview) reviewBox.appendChild(buildAdaptationItem(guide));
         adaptationCard.appendChild(reviewBox);
       }
       detailPanels.relation.appendChild(adaptationCard);
 
-      const profileCard = detailCard("ta 眼里的你", "料有两份：主对话框那边记着的关于你的事，和这儿聊出来的印象。压缩以后可能记偏，你可以直接校对。");
-      const area = document.createElement("textarea"); area.value = memory.profile?.text ?? ""; area.placeholder = "聊久了，这里会慢慢长出一份关系档案。";
+      const profileCard = detailCard("ta 眼里的你", "来自 Hana 主对话和这里的印象；可能记偏，可直接修改。");
+      const area = document.createElement("textarea"); area.value = memory.profile?.text ?? ""; area.placeholder = "这里会逐渐形成一份关系档案。";
+      area.setAttribute("aria-label", "ta 眼里的你");
       const saveProfile = document.createElement("button"); saveProfile.type = "button"; saveProfile.className = "primary-button"; saveProfile.textContent = "保存档案";
       saveProfile.addEventListener("click", async () => {
         try { await api("PUT", `memory/${encodeURIComponent(agentId)}/profile`, { text: area.value }); say("档案已保存", "ok"); }
@@ -6168,15 +6181,17 @@
       profileCard.append(area, saveProfile);
       detailPanels.memory.appendChild(profileCard);
 
-      const ledgerCard = detailCard("聊过的日子", "按天留一笔，写偏了可以改，也可以删掉单独一天。");
+      const ledgerCard = detailCard("聊过的日子", "按天记录，可修改或删除单日。");
       const rows = [...(memory.ledger ?? [])].sort((a, b) => String(b.day).localeCompare(String(a.day)));
-      if (!rows.length) ledgerCard.appendChild(Object.assign(document.createElement("div"), { className: "empty-note", textContent: "还没有日账。聊过几次后会自己补。" }));
+      if (!rows.length) ledgerCard.appendChild(Object.assign(document.createElement("div"), { className: "empty-note", textContent: "还没有日账，聊过几次后自动生成。" }));
       for (const row of rows) {
         const item = document.createElement("div"); item.className = "ledger-item";
         const day = document.createElement("b"); day.textContent = row.day;
         const text = document.createElement("textarea"); text.value = row.text ?? "";
+        text.setAttribute("aria-label", `${row.day} 的日账`);
         const actions = document.createElement("div"); actions.className = "item-actions";
         const save = document.createElement("button"); save.type = "button"; save.className = "soft-button"; save.textContent = "保存";
+        save.setAttribute("aria-label", `保存 ${row.day} 的日账`);
         save.addEventListener("click", async () => { try { await api("PUT", `memory/${encodeURIComponent(agentId)}/ledger`, { day: row.day, text: text.value }); say(`${row.day} 已保存`, "ok"); } catch (error) { say(`没存上：${error.message}`, "err"); } });
         const del = document.createElement("button"); del.type = "button"; del.className = "remove-link"; del.textContent = "删掉这天";
         del.addEventListener("click", async () => { if (!confirm(`把 ${row.day} 这一笔删掉？`)) return; try { await api("DELETE", `memory/${encodeURIComponent(agentId)}/ledger/${row.day}`); if (currentId === agentId) await openPartner(agentId, "memory"); } catch (error) { say(`没删掉：${error.message}`, "err"); } });
@@ -6184,10 +6199,10 @@
       }
       detailPanels.memory.appendChild(ledgerCard);
 
-      const topicsCard = detailCard("还搁着的话题", "提过但没聊透的事，要等 ta 带着新东西回来才会再提。发现写偏了可以纠正，不想再聊就放下。");
+      const topicsCard = detailCard("还搁着的话题", "提过但没聊透；可纠正或放下。");
       const topics = (topicBook.topics ?? []).filter((topic) => topic.state !== "dropped");
-      if (topicBookFailed) topicsCard.appendChild(Object.assign(document.createElement("div"), { className: "empty-note", textContent: "话题本暂时没读出来，重新打开这位伙伴再试哈。" }));
-      else if (!topics.length) topicsCard.appendChild(Object.assign(document.createElement("div"), { className: "empty-note", textContent: "话题本还是空的。" }));
+      if (topicBookFailed) topicsCard.appendChild(Object.assign(document.createElement("div"), { className: "empty-note", textContent: "话题本读取失败，请重新打开这一位。" }));
+      else if (!topics.length) topicsCard.appendChild(Object.assign(document.createElement("div"), { className: "empty-note", textContent: "还没有话题。" }));
       for (const topic of [...topics].sort((a, b) => String(b.openedAt).localeCompare(String(a.openedAt)))) {
         const item = document.createElement("div"); item.className = "topic-item";
         const tag = document.createElement("span"); tag.textContent = `${KIND_LABEL[topic.kind] ?? "其他"} · ${STATE_LABEL[topic.state] ?? topic.state}`;
@@ -6214,7 +6229,7 @@
           });
         });
         drop.addEventListener("click", async () => {
-          if (!confirm(`放下「${topic.title}」？以后不会再主动捞这条话题。`)) return;
+          if (!confirm(`放下「${topic.title}」？以后不会再主动提起。`)) return;
           drop.disabled = true;
           try { await api("DELETE", `topics/${encodeURIComponent(agentId)}/${encodeURIComponent(topic.id)}`); say("这条话题放下了", "ok"); await openPartner(agentId, "memory"); }
           catch (error) { say(`没放下：${error.message}`, "err"); drop.disabled = false; }
@@ -6231,7 +6246,7 @@
       detailPanels.memory.appendChild(topicsCard);
 
       // ── 模型：这位伙伴单独用哪个（不选就跟 ta 在 Hana 里的模型）──
-      const modelCard = detailCard("ta 说话用哪个模型", "不选就跟 ta 在 Hana 里给自己配的模型；连那个也读不到，才落到上面那条默认。ta 自己的模型能看图时照旧能看；看不清图、或者生成之后要审图，用的是全局那一份辅助识图。");
+      const modelCard = detailCard("ta 说话用哪个模型", "未指定时跟随 ta 在 Hana 的模型；无法读取时用茶话会默认模型。图片识别与生成后复核由全局辅助识图处理。");
       const modelHost = document.createElement("div");
       modelHost.className = "detail-field";
       const partnerSel = buildModelSelect(modelKeyOf(s.model));
@@ -6253,21 +6268,21 @@
       modelNote.className = "detail-field-note";
       modelCard.appendChild(modelNote);
       const MODEL_SOURCE_LABEL = {
-        partner: "这里单独指定",
-        global: "茶话会默认那条",
-        agent: "ta 在 Hana 里的默认模型",
-        current: "Hana 当前主模型",
+        partner: "单独指定",
+        global: "茶话会默认",
+        agent: "Hana 默认",
+        current: "Hana 主模型",
       };
       if (s.model) modelNote.textContent = "";
       else if (partner.effectiveModel) {
         const eff = partner.effectiveModel;
         modelNote.textContent = `现在实际用 ${eff.model}（${MODEL_SOURCE_LABEL[eff.source] || "兜底"}）。`;
       } else {
-        modelNote.textContent = "还没读到可用的模型。";
+        modelNote.textContent = "未读到可用模型。";
       }
       if (!modelCatalog.length) {
         const modelHint = document.createElement("small");
-        modelHint.textContent = "没读到 Hana 的模型列表，先跟着主模型走。";
+        modelHint.textContent = "未读到 Hana 模型列表，使用跟随选项。";
         modelCard.appendChild(modelHint);
       }
       detailPanels.model.appendChild(modelCard);
@@ -6276,7 +6291,7 @@
       //
       // 图不指回她挑的那个原文件：后端抄一份进茶话会自己的目录，
       // 她之后把原图删了、挠了，房间不会跟着空掉。
-      const roomCard = detailCard("聊天场景", "给这位伙伴选择聊天背景。背景图库全茶话会共享，上传一次就能给多人使用。");
+      const roomCard = detailCard("聊天场景", "背景图库全茶话会共享。");
       let roomBackground = s.background ?? null;
       /** 预览图地址按「换图时刻」缓存；换一次丢一次，不然预览还端着老图 */
       let roomPreviewUrl = null;
@@ -6297,7 +6312,7 @@
       const ROOM_DEFAULT_OPACITY = 52;
       const roomOpacityRow = document.createElement("label");
       roomOpacityRow.className = "room-opacity";
-      roomOpacityRow.innerHTML = '<span>背景明暗</span><input type="range" min="0" max="100" step="1"><b class="room-opacity-value">52%</b>';
+      roomOpacityRow.innerHTML = '<span>背景明暗</span><input type="range" min="0" max="100" step="1" aria-label="背景明暗"><b class="room-opacity-value">52%</b>';
       const roomOpacityInput = roomOpacityRow.querySelector("input");
       const roomOpacityValue = roomOpacityRow.querySelector(".room-opacity-value");
       /** 跟后端 `lib/background.js` 的上限对齐；先在这儿拦一道，省得白读一遍 */
@@ -6315,12 +6330,12 @@
       const roomClearButton = document.createElement("button");
       roomClearButton.type = "button";
       roomClearButton.className = "remove-link";
-      roomClearButton.textContent = "清掉背景";
+      roomClearButton.textContent = "移除背景";
       roomActions.append(roomPickButton, roomClearButton);
 
       const roomNote = document.createElement("small");
       roomNote.className = "room-note";
-      roomNote.textContent = "浓度越高，图越淡、越像氛围；气泡和字始终清楚。";
+      roomNote.textContent = "越高背景越淡，文字保持清楚。";
 
       roomCard.append(roomPreview, roomGallery, roomActions, roomOpacityRow, roomNote);
       detailPanels.room.appendChild(roomCard);
@@ -6413,6 +6428,7 @@
               })
               .catch(() => {});
             button.title = item.file === roomBackground?.file ? "当前背景" : "切换到这张背景";
+            button.setAttribute("aria-label", button.title);
             button.addEventListener("click", () => void applyRoomFile(item.file));
             roomGallery.appendChild(button);
           }
@@ -6428,6 +6444,7 @@
       roomFileInput.type = "file";
       roomFileInput.accept = "image/png,image/jpeg,image/gif,image/webp";
       roomFileInput.hidden = true;
+      roomFileInput.setAttribute("aria-label", "选择背景图片");
       roomCard.appendChild(roomFileInput);
 
       /** 把选中的文件读成不带前缀的 base64（后端只认字节） */
@@ -6457,7 +6474,7 @@
           return;
         }
         roomPickButton.disabled = true;
-        say("正在拄一份进来…");
+        say("正在保存图片…");
         try {
           const base64 = await readRoomFile(file);
           const data = await api("POST", `background/${encodeURIComponent(agentId)}`, {
@@ -6717,13 +6734,13 @@
         // 权限没批是分享版新手最容易撞上的一堵墙，别只丢一句「读不出来」。
         const permissionish = /403|401|权限|permission|forbidden|not authorized/i.test(message);
         say(permissionish
-          ? "设置读不出来：多半是茶话会的应用权限还没开。去「设置 → 安全 → 应用能力」为它打开「读取伙伴」「读取伙伴资料」和「调用模型」，再重新打开这一页。"
+          ? "设置读取失败：请在 Hana「设置 → 安全 → 应用能力」中为茶话会开启「读取伙伴」「读取伙伴资料」和「调用模型」。"
           : `设置没读出来：${message}`, "err");
       }
     }
 
     boot();
   </script>
-<script type="module" src="./assets/user-profile-settings.js"></script>
+<script type="module" src="./assets/user-profile-settings.js?v=20261215.1"></script>
 </body>
 </html>

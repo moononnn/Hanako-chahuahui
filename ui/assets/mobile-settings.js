@@ -7,28 +7,26 @@
  */
 
 const REASON_TEXT = {
-  disabled: "关着。",
-  idle: "网关还没开始起。",
-  starting: "正在起。",
-  running: "在跑。",
-  "no-runtime": "这台机器上找不到能跑网关的 node，起不来",
-  "no-password": "密码还没落实，网关不肯启动；重置一次密码再开",
-  "config-corrupt": "配置文件读不出来，已经先关掉了",
-  "bad-port": "端口不对，网关没起",
+  idle: "网关还没开始启动",
+  starting: "正在启动",
+  "no-runtime": "找不到可用的 node",
+  "no-password": "还没设密码，重置密码后再开",
+  "config-corrupt": "配置读不出来，已先关闭",
+  "bad-port": "端口无效",
 };
 
 function reasonText(status) {
-  if (!status.enabled) return "现在关着，手机连不进来。";
-  if (status.running) return "已开启，网关在跑。";
+  if (!status.enabled) return "未开启";
+  if (status.running) return "运行中";
   // 开了却没在跑：把后端的原话摆出来，不把「存下来了」说成「已启动」
   const reason = String(status.reason ?? "");
-  if (REASON_TEXT[reason]) return `已开启，但还没起来：${REASON_TEXT[reason]}（${reason}）`;
+  if (REASON_TEXT[reason]) return `未启动：${REASON_TEXT[reason]}`;
   if (/ACCESS_DENIED|EPERM|EACCES/iu.test(reason)) {
-    return `已开启，但这边不允许网关进程监听端口，这台机器上起不来（${reason}）。`;
+    return `未启动：系统不允许监听端口（${reason}）`;
   }
-  if (/^exit/iu.test(reason)) return `已开启，网关进程退出来了，正在重试（${reason}）。`;
-  if (reason.startsWith("config-unsaved")) return "已开启，但配置没存下来，所以没有启动。先看看磁盘权限，再保存一次。";
-  return `已开启，但还没跑起来（${reason || "未知"}）。`;
+  if (/^exit/iu.test(reason)) return `进程退出，正在重试（${reason}）`;
+  if (reason.startsWith("config-unsaved")) return "配置没保存，未启动。请检查磁盘权限后再保存。";
+  return `未启动（${reason || "原因未知"}）`;
 }
 
 /** 剪贴板按可靠度一层层退：iframe 里 navigator 常年被拦，宿主那条最稳。 */
@@ -117,7 +115,7 @@ export function mountMobileSettings({ root, api, hana, say = () => {} } = {}) {
       el.addresses.textContent = "";
       const hint = document.createElement("p");
       hint.className = "mobile-address-empty";
-      hint.textContent = "状态没读到，先点「刷新状态」再看。";
+      hint.textContent = "状态没读到，点刷新重试。";
       el.addresses.append(hint);
     }
     if (el.password) el.password.textContent = "";
@@ -129,12 +127,12 @@ export function mountMobileSettings({ root, api, hana, say = () => {} } = {}) {
     if (!status) return;
     const parts = [];
     if (status.configFile?.status === "corrupt") {
-      parts.push(`配置文件读不出来（${status.configFile.error}），已经先关掉了。改一下端口再保存，会按这份设置重写。`);
+      parts.push(`配置读不出来（${status.configFile.error}），已先关闭。改端口再保存会重写。`);
     } else {
       parts.push(reasonText(status));
     }
     if (status.enabled) parts.push(`端口 ${status.port}`);
-    parts.push(status.hasPassword ? `密码 ${status.passwordLength} 位` : "还没设过密码");
+    parts.push(status.hasPassword ? "已设密码" : "未设密码");
     el.status.textContent = parts.join(" · ");
   }
 
@@ -145,14 +143,14 @@ export function mountMobileSettings({ root, api, hana, say = () => {} } = {}) {
     if (!status?.enabled) {
       const hint = document.createElement("p");
       hint.className = "mobile-address-empty";
-      hint.textContent = "打开之后这里会列出手机能连的地址。";
+      hint.textContent = "开启后显示手机连接地址。";
       el.addresses.append(hint);
       return;
     }
     if (!rows.length) {
       const hint = document.createElement("p");
       hint.className = "mobile-address-empty";
-      hint.textContent = "没找到局域网地址。先确认这台电脑连着 Wi-Fi 或者网线。";
+      hint.textContent = "没找到局域网地址，请检查 Wi-Fi 或网线。";
       el.addresses.append(hint);
       return;
     }
@@ -206,7 +204,7 @@ export function mountMobileSettings({ root, api, hana, say = () => {} } = {}) {
       await writeClipboard(hana, text);
       say(`${what}复制好了`);
     } catch {
-      say(`${what}没复制上，手动选一下文本吧`, "err");
+      say(`${what}没复制上，请手动复制`, "err");
     }
   }
 
@@ -282,7 +280,7 @@ export function mountMobileSettings({ root, api, hana, say = () => {} } = {}) {
       const data = await api("POST", "/mobile/password", { action: "show" });
       render(data);
       if (el.password) el.password.textContent = data.password;
-      if (el.passwordNote) el.passwordNote.textContent = "这是这台电脑上记着的密码，只在这一页显示。";
+      if (el.passwordNote) el.passwordNote.textContent = "只在这台电脑保存，只在此页显示。";
       renderPassword();
     } catch (error) {
       say(error.message, "err");
@@ -293,7 +291,7 @@ export function mountMobileSettings({ root, api, hana, say = () => {} } = {}) {
     try {
       const data = await api("POST", "/mobile/password", { action: "show" });
       render(data);
-      if (el.passwordNote) el.passwordNote.textContent = "密码不显示也能直接复制。";
+      if (el.passwordNote) el.passwordNote.textContent = "不显示也能复制。";
       await copyText(data.password, "密码");
     } catch (error) {
       say(error.message, "err");
@@ -306,8 +304,8 @@ export function mountMobileSettings({ root, api, hana, say = () => {} } = {}) {
     // 这一步会让所有手机重新解锁，所以要按两下：第一下调成确认态，五秒内再点才真重置。
     if (Date.now() - resetArmedAt > 5000) {
       resetArmedAt = Date.now();
-      el.passwordReset.textContent = "再点一次：会让所有手机重新解锁";
-      if (el.passwordNote) el.passwordNote.textContent = "重置会让所有手机重新解锁。确定的话，五秒内再点一次。";
+      el.passwordReset.textContent = "再点一次确认";
+      if (el.passwordNote) el.passwordNote.textContent = "重置会让所有手机重新解锁。五秒内再点一次确认。";
       setTimeout(() => {
         if (Date.now() - resetArmedAt < 5000) return;
         el.passwordReset.textContent = "重置密码";
@@ -323,11 +321,11 @@ export function mountMobileSettings({ root, api, hana, say = () => {} } = {}) {
       if (el.password) el.password.textContent = data.password;
       if (el.passwordNote) {
         el.passwordNote.textContent = data.restarted
-          ? "密码换好了，网关已经重起，之前解锁过的手机都要重新输入。"
-          : "密码换好了，下次打开手机接入就用这个。";
+          ? "密码已重置，网关已重启；解锁过的手机需要重新输入。"
+          : "密码已重置，下次连接用新密码。";
       }
       renderPassword();
-      say("密码换好了");
+      say("密码已重置");
     } catch (error) {
       say(error.message, "err");
     }

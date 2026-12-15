@@ -60,7 +60,7 @@ test("设置页给她一个自己写标志的地方：机器看不出的「永�
   const html = readFileSync(new URL("../ui/settings.html", import.meta.url), "utf8");
   const js = readFileSync(new URL("../ui/assets/user-profile-settings.js", import.meta.url), "utf8");
   assert.match(html, /id="profile-signature"/u);
-  assert.match(html, /认你的标志/u);
+  assert.match(html, /<label for="profile-signature">标志性特征<\/label>/u);
   assert.match(js, /signature: node\("profile-signature"\)\?\.value \?\? ""/u);
   assert.match(js, /signature\.value = p\.signature \?\? ""/u);
 });

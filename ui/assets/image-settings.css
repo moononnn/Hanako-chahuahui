@@ -1,16 +1,31 @@
-.image-tier-options { display:flex; gap:6px; flex-wrap:wrap; margin:12px 0; }
-.reference-style-options { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; margin:12px 0; }
-.image-tier-options button, .reference-style-options button { white-space:nowrap; flex:1 1 auto; min-height:36px; }
-.reference-style-options button { min-width:0; }
-.reference-preview { display:grid; justify-items:start; gap:8px; margin:12px 0; }
-.reference-preview img { display:block; width:auto; max-width:100%; max-height:320px; object-fit:contain; border-radius:16px; background:var(--mint-soft); }
-.reference-history { display:flex; flex-wrap:wrap; gap:8px; margin:12px 0; max-height:220px; overflow:auto; }
-.reference-thumb { padding:3px; border:2px solid transparent; border-radius:12px; background:var(--mint-soft); cursor:pointer; }
-.reference-thumb.on { border-color:var(--mint-deep); }
-.reference-thumb img { display:block; width:64px; height:64px; object-fit:cover; border-radius:8px; }
-.reference-actions { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; margin:12px 0; }
-.reference-actions button { min-width:0; white-space:nowrap; margin:0; width:100%; align-self:stretch; }
-.reference-actions .primary-button { background:var(--mint-deep); color:white; }
-.reference-cost-confirm .primary-button { margin:0; }
-.image-operation-note { overflow-wrap:anywhere; }
-.image-operation-note:empty { display:none; }
+/* 伙伴照片设置：档位、参考照、生成各成一组；表面沿用设置页现有的暖色纸面变量。 */
+.image-tier-options { display: flex; gap: 6px; flex-wrap: wrap; margin: 10px 0 6px; }
+.image-tier-options button { white-space: nowrap; flex: 1 1 auto; min-height: 36px; }
+@media (max-width: 520px) {
+  .image-tier-options:has(> :nth-child(4):last-child) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.image-tier-note, .image-usage-note { display: block; margin: 4px 0 0; overflow-wrap: anywhere; }
+.image-usage-note { color: var(--ink); }
+.reference-block, .reference-compose { display: grid; gap: 8px; min-width: 0; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line-soft); }
+.reference-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.reference-heading h4 { margin: 0; color: var(--ink-soft); font-size: 13px; font-weight: 600; }
+.reference-heading .soft-button { flex: none; margin: 0; }
+.reference-preview { display: grid; justify-items: start; gap: 6px; margin: 0; }
+.reference-preview img { display: block; width: auto; max-width: 100%; max-height: 300px; object-fit: contain; border: 1px solid var(--line-soft); border-radius: var(--r-md); background: var(--paper-deep); }
+.reference-history { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; max-height: 200px; overflow: auto; }
+.reference-thumb { padding: 2px; border: 2px solid transparent; border-radius: 10px; background: var(--paper-deep); cursor: pointer; }
+.reference-thumb.on { border-color: var(--mint-deep); }
+.reference-thumb img { display: block; width: 60px; height: 60px; object-fit: cover; border-radius: 8px; }
+.reference-style-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin: 0; }
+.reference-style-options button { min-width: 0; }
+.reference-compose textarea { min-height: 84px; }
+.reference-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 0; }
+.reference-actions button { min-width: 0; white-space: nowrap; margin: 0; width: 100%; align-self: stretch; padding-inline: 6px; font-size: 13px; }
+.reference-actions .primary-button { background: var(--mint-deep); color: white; }
+.reference-cost-confirm { display: grid; gap: 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--paper-deep); }
+.reference-cost-confirm p { margin: 0; }
+.reference-cost-confirm .detail-actions { display: grid; grid-template-columns: 3fr 2fr; gap: 8px; margin: 0; }
+.reference-cost-confirm .detail-actions button { min-width: 0; width: 100%; margin: 0; white-space: nowrap; }
+.reference-cost-confirm .primary-button { background: var(--mint-deep); color: white; }
+.image-operation-note { margin: 10px 0 0; overflow-wrap: anywhere; }
+.image-operation-note:empty { display: none; }

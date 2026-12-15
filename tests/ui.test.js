@@ -809,7 +809,7 @@ test("伙伴语音设置分成表达方式与全局朗读模型", () => {
   assert.match(settings, /body: JSON\.stringify\(\{ voiceId: savedVoiceId \|\| voiceId, modelConfig: globalSettings\.voiceModel/, "试听请求要带当前选中的音色");
   assert.match(settings, /voiceGroups = data\.voiceGroups/, "音色目录要按语言分组下发");
   assert.match(settings, /粘贴自己克隆\/设计的音色 ID/, "自己克隆或设计的音色要能直接填 ID");
-  assert.match(settings, /朗读模型还缺必填项（在「模型与搜索」那一页填）/, "朗读配置缺项时要当场说清楚，不能等没声音才发现");
+  assert.match(settings, /warn.textContent = "请在「模型与搜索」补全朗读模型。"/, "朗读配置缺项时要当场说清楚，不能等没声音才发现");
   assert.match(settings, /id="voice-ready-hint"/, "全局语音开关旁要有缺项提示");
   assert.match(settings, /id="voice-delivery-switch"/, "声音里的情绪要能开关");
   assert.match(settingsCss, /\.voice-group > summary/, "音色分组要能折叠");
@@ -3135,8 +3135,8 @@ test("朗读模型归到模型页：配置模型只在一个地方（2026-12-03�
   assert.ok(modelPanel.includes('id="voice-model-card"'), "朗读模型卡片要在模型页里");
   assert.ok(modelPanel.indexOf('id="voice-model-card"') < modelPanel.indexOf("<h3>网易云</h3>"), "排在听音和网易云之间");
   assert.ok(!voicePanel.includes('id="voice-model-card"'), "语音页不该再留着它");
-  assert.ok(voicePanel.includes("念出来用哪个模型在「模型与搜索」那一页填"), "语音页要指路");
-  assert.match(settings, /聊天、识图、听音、念语音，用的哪几个模型都在这一页/);
+  assert.match(voicePanel, /data-model-target="voice-model-card"/, "语音页直达朗读配置");
+  assert.match(settings, /getElementById\(button.dataset.modelTarget\)[\s\S]{0,150}setTab\("model"\)/);
 });
 
 test("搜索不闪、提示不被面板盖（2026-12-03）", () => {

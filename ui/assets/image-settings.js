@@ -16,28 +16,31 @@ export function mountPartnerImageSettings(host, { agentId, api, apiWith, fetchIm
   const alive = () => !disposed && isCurrent();
   const encoded = encodeURIComponent(agentId);
   const tiers = node("div", "seg image-tier-options");
-  const tierHint = node("small", "detail-field-note", "档位越高，这位伙伴一天能出的图越多，本地时间零点更新；这是 ta 自己的一档，全局总上限（照片与表情那页）关着时，这里留着也不发。图还要过生成后审图那一关（照片与表情页的「生成后先自查一遍」）：审不过就不发，审图那头用不了时也不发，只留文字。图片生成成功后即记次数，等待期间新话使照片作废也会计入。");
-  const usage = node("p", "detail-field-note", "正在读取照片设置…");
+  tiers.setAttribute("role", "group"); tiers.setAttribute("aria-label", "这位伙伴的聊天照片档位");
+  const tierHint = node("small", "detail-field-note image-tier-note", "全局总上限关闭或额度用完就不发，档位仍保留。开启自查时，审不过或审图不可用只发文字。生成即计次，作废不退，本地零点重置。");
+  const usage = node("p", "detail-field-note image-usage-note", "正在读取照片设置…");
   const note = node("p", "detail-field-note image-operation-note"); note.setAttribute("role", "status");
   const preview = node("div", "reference-preview");
   const history = node("div", "reference-history");
   const description = node("textarea"); description.maxLength = 4000;
-  description.placeholder = "不填会参考伙伴已有的外貌；调整时可以说：头发长一点、眼睛偏绿一些…";
+  description.placeholder = "不填则参考现有外貌；可写：头发长一点、眼睛偏绿…";
   description.setAttribute("aria-label", "外貌描述或本次调整");
   const styles = node("div", "seg reference-style-options");
+  styles.setAttribute("role", "group"); styles.setAttribute("aria-label", "参考照画风");
   const customStyle = node("input"); customStyle.type = "text"; customStyle.maxLength = 500;
-  customStyle.placeholder = "想要的画风，比如清透的二次元水彩"; customStyle.hidden = true;
+  customStyle.placeholder = "比如 清透水彩"; customStyle.hidden = true;
   customStyle.setAttribute("aria-label", "自定义画风");
   for (const [value, label] of [["", "跟随设定"], ["二次元插画", "二次元"], ["写实摄影", "写实"], ["custom", "自定义"]]) {
     const pick = button(label, () => {
       style = value; customStyle.hidden = value !== "custom";
-      for (const child of styles.children) child.classList.toggle("on", child === pick);
+      for (const child of styles.children) { const on = child === pick; child.classList.toggle("on", on); child.setAttribute("aria-pressed", String(on)); }
     }, value === "" ? "on" : "");
+    pick.setAttribute("aria-pressed", String(value === ""));
     styles.append(pick);
   }
   const input = node("input"); input.type = "file"; input.accept = "image/png,image/jpeg,image/gif,image/webp"; input.hidden = true;
   const controls = node("div", "detail-actions reference-actions");
-  const upload = button("上传参考照", () => input.click());
+  const upload = button("上传图片", () => input.click());
   const fresh = button("生成新参考照", () => generate(false));
   const adjust = button("按这张调整", () => generate(true));
   const choose = button("用这张作为参考", select, "primary-button");
@@ -48,7 +51,7 @@ export function mountPartnerImageSettings(host, { agentId, api, apiWith, fetchIm
   const cancelGeneration = button("先不生成", () => {
     if (busy || !alive()) return;
     dismissConfirmation();
-    if (alive()) note.textContent = "已取消，本次没有提交生图请求。";
+    if (alive()) note.textContent = "已取消，没有提交。";
   });
   const confirmGeneration = button("确认生成", async () => {
     if (!pendingGeneration || busy || !alive()) return;
@@ -56,19 +59,20 @@ export function mountPartnerImageSettings(host, { agentId, api, apiWith, fetchIm
     await operation(() => apiWith("POST", `image/reference/${encoded}/generate`, payload, 12000), true);
   }, "primary-button");
   confirmationActions.append(cancelGeneration, confirmGeneration);
-  confirmation.append(node("p", "detail-field-note", "这次生成会消耗 Hana 生图额度，不占聊天每日次数。确认后才会提交，不会自动重试。"), confirmationActions);
-  const cost = node("p", "detail-field-note", "上传或生成的图片先留作候选，点「用这张作为参考」才会选定。每次生成与调整都会消耗 Hana 生图额度，需单独确认，不占聊天每日次数。");
-  const heading = node("h4", "", "伙伴参考照");
+  confirmation.append(node("p", "detail-field-note", "会消耗 Hana 生图额度，不占聊天每日次数；确认后才提交，不会自动重试。"), confirmationActions);
+  const cost = node("p", "detail-field-note", "新图先存为候选，点「用这张作为参考」才会选用。生成与调整消耗 Hana 生图额度，不占聊天每日次数，每次单独确认。");
+  const heading = node("h4", "", "参考照");
   const refreshCandidates = button("刷新候选", async () => {
     if (!alive()) return;
     refreshCandidates.disabled = true;
-    try { await refresh(); if (alive() && !referenceRunning() && !data?.referenceGeneration) note.textContent = "候选列表已更新，没有重新生图。"; }
-    catch (error) { if (alive()) note.textContent = `候选暂时没读到：${error.message}。没有重新生图。`; }
+    try { await refresh(); if (alive() && !referenceRunning() && !data?.referenceGeneration) note.textContent = "候选已更新，没有重新生图。"; }
+    catch (error) { if (alive()) note.textContent = `候选没读到：${error.message}。没有重新生图。`; }
     finally { if (alive()) refreshCandidates.disabled = false; }
   });
-  refreshCandidates.title = "只读取已保存的候选，不会重新生图";
-  const referenceHeading = node("div", "detail-actions"); referenceHeading.append(heading, refreshCandidates);
-  host.append(tiers, tierHint, usage, referenceHeading, preview, history, styles, customStyle, description, controls, confirmation, input, cost, note);
+  const referenceHeading = node("div", "reference-heading"); referenceHeading.append(heading, refreshCandidates);
+  const referenceSection = node("div", "reference-block"); referenceSection.append(referenceHeading, preview, history);
+  const composeSection = node("div", "reference-compose"); composeSection.append(styles, customStyle, description, controls, confirmation, cost);
+  host.append(tiers, tierHint, usage, referenceSection, composeSection, input, note);
   // 档位按钮按后端给的清单画；清单变了才重建，不每掁重绑事件。
   let tierSignature = "";
   function renderTiers(list) {
@@ -115,29 +119,29 @@ export function mountPartnerImageSettings(host, { agentId, api, apiWith, fetchIm
   }
   function paint() {
     if (!alive()) return;
-    if (pendingGeneration) note.textContent = "本次还没提交，需要时请重新点生成或调整。";
+    if (pendingGeneration) note.textContent = "本次还没提交，需要时重新点生成或调整。";
     dismissConfirmation();
     const version = ++generation;
     clearUrls(); preview.replaceChildren(); history.replaceChildren();
     renderTiers(data?.tiers);
     for (const child of tiers.children) { const on = child.dataset.tier === (data?.tier || "off"); child.classList.toggle("on", on); child.setAttribute("aria-pressed", String(on)); }
     const u = data?.usage;
-    usage.textContent = data?.quotaError ? `${data.quotaError}。参考照仍可管理，聊天生图暂不执行，请联系维护处理。` : data?.globalTier === "off" ? "全局聊天生图已关闭，这位伙伴的档位仍会保留。" : `今天这位伙伴已出${u?.partnerUsed ?? 0}张，等待结果${u?.partnerPending ?? 0}张；全部伙伴这一天已出${u?.globalUsed ?? 0}张，等待结果${u?.globalPending ?? 0}张。`;
+    usage.textContent = data?.quotaError ? `${data.quotaError}。参考照仍可管理，聊天生图暂停。` : data?.globalTier === "off" ? "全局总上限已关闭，这位伙伴的档位仍保留。" : `这位伙伴今天已出 ${u?.partnerUsed ?? 0} 张（等待结果 ${u?.partnerPending ?? 0}）；全体 ${u?.globalUsed ?? 0} 张（等待结果 ${u?.globalPending ?? 0}）。`;
     const rows = data?.reference?.history || [];
     if (!rows.some(row => row.id === selectedId)) selectedId = data?.reference?.currentId || rows[0]?.id || null;
     const selected = rows.find(row => row.id === selectedId);
     if (selected) {
       const image = node("img"); image.alt = "当前查看的参考照候选";
-      preview.append(image, node("small", "detail-field-note", selectedId === data.reference.currentId ? "正在使用这张" : "候选，尚未选用"));
+      preview.append(image, node("small", "detail-field-note", selectedId === data.reference.currentId ? "正在使用" : "候选 · 未选用"));
       void imageInto(image, selected.id, version);
-    } else preview.append(node("p", "detail-field-note", "还没有参考照。没有参考照时，伙伴仍能拍物件和风景，不会生成自己的陌生脸。"));
+    } else preview.append(node("p", "detail-field-note", "还没有参考照。仍可拍物件和风景，不会凭空生成自己的脸。"));
     for (const row of rows.slice(0, historyLimit)) {
       const thumb = button("", () => { if (!busy) { selectedId = row.id; paint(); } }, `reference-thumb${row.id === selectedId ? " on" : ""}`);
       const image = node("img"); image.alt = row.id === data.reference.currentId ? "当前参考照" : "历史候选";
       thumb.setAttribute("aria-label", `${image.alt}，${row.source === "upload" ? "上传" : "生成"}`);
       thumb.append(image); history.append(thumb); void imageInto(image, row.id, version);
     }
-    if (rows.length > historyLimit) history.append(button("查看更多候选", () => { if (!busy) { historyLimit += 8; paint(); } }));
+    if (rows.length > historyLimit) history.append(button("更多候选", () => { if (!busy) { historyLimit += 8; paint(); } }));
     setBusy(localBusy);
   }
   function schedulePoll() {
@@ -149,7 +153,7 @@ export function mountPartnerImageSettings(host, { agentId, api, apiWith, fetchIm
       catch (error) {
         if (!alive()) return;
         pollFailures++;
-        note.textContent = `进度暂时没读到：${error.message}。不会重新生图，可点「刷新候选」查看。`;
+        note.textContent = `进度没读到：${error.message}。不会重新生图，可点「刷新候选」。`;
         schedulePoll();
       }
     }, 1500);
@@ -165,22 +169,22 @@ export function mountPartnerImageSettings(host, { agentId, api, apiWith, fetchIm
     if (!data || head !== data.reference?.history?.[0]?.id) selectedId = head || null;
     data = result; pollFailures = 0;
     if (changed) paint(); else setBusy(localBusy);
-    if (referenceRunning()) note.textContent = "参考照正在后台生成，完成后会自动显示，不要重复生成。";
-    else if (data.referenceGeneration?.status === "succeeded") note.textContent = "新候选已显示，尚未自动选用为参考照。";
-    else if (data.referenceGeneration?.status === "failed") note.textContent = `本次结果未能取回：${data.referenceGeneration.error || "请查看应用诊断"}。未自动重试。`;
+    if (referenceRunning()) note.textContent = "参考照正在后台生成，完成后会显示，不要重复生成。";
+    else if (data.referenceGeneration?.status === "succeeded") note.textContent = "新候选已显示，没有自动选用。";
+    else if (data.referenceGeneration?.status === "failed") note.textContent = `本次没取回结果：${data.referenceGeneration.error || "请查看应用诊断"}。未自动重试。`;
     schedulePoll();
   }
   async function operation(action, candidate = false) {
     if (busy || !alive()) return;
     const beforeHead = data?.reference?.history?.[0]?.id;
     const beforeJob = data?.referenceGeneration?.id;
-    setBusy(true); note.textContent = "正在处理，完成前不要重复点击…";
+    setBusy(true); note.textContent = "正在处理，请稍候…";
     try {
       const result = await action();
       if (alive()) {
         if (candidate) selectedId = result?.reference?.history?.[0]?.id || selectedId;
         await refresh(result);
-        if (!referenceRunning() && data?.referenceGeneration?.status !== "failed") note.textContent = "已保存，候选不会自动替换当前参考照。";
+        if (!referenceRunning() && data?.referenceGeneration?.status !== "failed") note.textContent = "已保存，没有替换当前参考照。";
       }
     } catch (error) {
       if (alive()) {
@@ -195,7 +199,7 @@ export function mountPartnerImageSettings(host, { agentId, api, apiWith, fetchIm
     if (busy || (useBase && !selectedId) || !alive()) return;
     pendingGeneration = useBase ? { baseId: selectedId } : {};
     confirmation.hidden = false;
-    note.textContent = "请确认本次生图花费，确认前不会提交。";
+    note.textContent = "请确认本次花费，确认前不会提交。";
   }
   async function select() {
     if (!selectedId) return;
@@ -204,7 +208,7 @@ export function mountPartnerImageSettings(host, { agentId, api, apiWith, fetchIm
   input.addEventListener("change", () => {
     const file = input.files?.[0]; input.value = "";
     if (!file || busy) return;
-    if (file.size > 10 * 1024 * 1024) { note.textContent = "单张图片上限10MB。"; return; }
+    if (file.size > 10 * 1024 * 1024) { note.textContent = "单张图片上限 10MB。"; return; }
     void operation(async () => {
       const dataUrl = await new Promise((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(reader.result); reader.onerror = () => reject(new Error("图片读取失败")); reader.readAsDataURL(file); });
       return api("POST", `image/reference/${encoded}`, { image: { name: file.name, mimeType: file.type, data: dataUrl } });

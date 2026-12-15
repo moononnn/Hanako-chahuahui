@@ -55,67 +55,36 @@ button:disabled { opacity: .52; cursor: default; }
 *::-webkit-scrollbar-thumb:hover { background: var(--mint); }
 * { scrollbar-width: thin; scrollbar-color: #c9dfd3 transparent; }
 
-.wrap { width: min(820px, calc(100% - 32px)); margin: 0 auto; padding: 30px 0 64px; }
+.wrap { width: min(740px, calc(100% - 40px)); margin: 0 auto; padding: 12px 0 56px; }
 .page-head { display: flex; justify-content: space-between; align-items: center; gap: 24px; margin-bottom: 22px; }
 .settings-head-actions { display: flex; align-items: center; gap: 12px; flex: none; }
 .back-chat { white-space: nowrap; }
-.eyebrow { margin: 0 0 2px; color: var(--mint-deep); font-size: 12px; font-weight: 700; letter-spacing: .18em; }
 h1 { margin: 0; font-size: clamp(23px, 4vw, 31px); line-height: 1.25; font-weight: 650; letter-spacing: .02em; }
-.sub { margin: 7px 0 0; color: var(--ink-soft); font-size: 13px; }
-/* 设置页的锚点：跟展板头同一盏茶，放大成一枚小徽章。
-   以后头部横幅插画做好了，就是替这里。 */
-.tea-mark { width: 64px; height: 64px; flex: none; display: grid; place-items: center; border-radius: var(--r-lg); background: var(--mint-soft); }
-.tea-mark svg { width: 36px; height: 36px; fill: none; stroke: var(--mint-deep); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.settings-index { margin-bottom: 24px; }
+.index-link { cursor: pointer; text-align: left; overflow-wrap: anywhere; transition: background 140ms ease; }
 
-.tabs { display: flex; flex-wrap: wrap; gap: 6px; padding: 5px; margin-bottom: 26px; border: 1px solid var(--line-soft); border-radius: var(--r-lg); background: rgba(255, 253, 248, .72); }
-.tab { border: 0; border-radius: 999px; padding: 6px 12px; font-size: 12.5px; color: var(--ink-soft); background: transparent; cursor: pointer; white-space: nowrap; transition: color 160ms ease, background 160ms ease, box-shadow 160ms ease, transform 120ms var(--ease-out); }
-.tab.on { color: var(--mint-deep); background: var(--surface); box-shadow: 0 4px 14px rgba(75, 99, 82, .09); font-weight: 700; }
-
-/* ── 设置目录：九类摆成一张手帐索引卡 ──
-   首屏就是这张目录，不另开侧栏：进来先看「有哪九类」，点一类才进那一页。
-   面板编号和分类按钮一处没改，进去以后还是原来那些细卡。 */
-.settings-index { margin-bottom: 26px; }
-.index-head { margin: 0 3px 12px; }
-.index-head h2 { margin: 0; color: var(--mint-deep); font-size: 16px; font-weight: 700; }
-.index-head p { margin: 2px 0 0; color: var(--ink-soft); font-size: 12.5px; }
-.index-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
-.index-card {
-  display: flex; flex-direction: column; gap: 7px; min-width: 0;
-  padding: 15px 16px; border: 1px solid var(--line-soft); border-radius: var(--r-xl);
-  background: linear-gradient(180deg, rgba(255, 253, 248, .98), rgba(251, 248, 241, .92));
-  box-shadow: 0 8px 22px rgba(92, 78, 55, .05);
-}
-.index-card h3 { margin: 0; color: var(--ink); font-size: 14.5px; font-weight: 650; }
-.index-card > p { margin: 0; color: var(--ink-soft); font-size: 12.5px; overflow-wrap: anywhere; }
-.index-links { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 2px; }
-.index-link {
-  max-width: 100%; border: 1px solid var(--line-soft); border-radius: 999px; padding: 4px 10px;
-  background: var(--mint-soft); color: var(--mint-deep); font-size: 12px; line-height: 1.5;
-  text-align: left; overflow-wrap: anywhere; cursor: pointer;
-  transition: border-color 160ms ease, background 160ms ease;
-}
-.index-link:hover { border-color: var(--mint); background: #d9ebe3; }
-
-.section-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 18px; margin: 0 3px 11px; }
-.section-head.roomy { margin-top: 30px; }
+.section-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 8px; }
+.section-head.roomy { margin-top: 24px; }
 .section-head > div { min-width: 0; }
-.section-head h2 { margin: 0; color: var(--mint-deep); font-size: 16px; font-weight: 700; }
-.section-head p { margin: 2px 0 0; color: var(--ink-soft); font-size: 12.5px; }
+.section-head h2, .index-group h2 { margin: 0 0 0 4px; color: var(--ink-soft); font-size: 13px; font-weight: 600; }
+.section-head p { margin: 4px 0 0; color: var(--ink-soft); font-size: 13px; }
 .partner-heading .soft-button { flex: none; white-space: nowrap; }
 
-.setting-card { margin-bottom: 12px; padding: 18px 20px; border: 1px solid var(--line-soft); border-radius: var(--r-xl); background: rgba(255, 253, 248, .96); box-shadow: 0 8px 22px rgba(92, 78, 55, .045); }
-.setting-card.compact { display: flex; align-items: center; justify-content: space-between; gap: 18px; }
-/* 只有开与关的小卡两列摆：一屏扫完，不用一条条往下翻 */
-.switch-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-bottom: 12px; }
-.switch-grid .setting-card { margin-bottom: 0; }
+/* 一个设置组一个边界；开关行共用对齐线，不为每个选项单独画卡。 */
+.setting-card, .switch-grid { margin-bottom: 12px; border: 1px solid var(--line-soft); border-radius: var(--r-md); background: var(--surface); }
+.setting-card { padding: 16px; min-width: 0; }
+.setting-card.compact { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding-block: 12px; min-height: 52px; }
+.switch-grid { padding-inline: 16px; }
+.switch-grid .setting-card { border: 0; border-radius: 0; padding-inline: 0; margin: 0; background: transparent; }
+.switch-grid .setting-card + .setting-card { border-top: 1px solid var(--line-soft); }
 /* 卡片里始终是「左边文字、右边开关」两栏：文案再长也不把开关挤到下一行 */
 .switch-grid .setting-card .setting-copy { flex: 1 1 auto; }
 .switch-grid .setting-card .switch { flex: none; }
-.setting-card h3 { margin: 0; font-size: 14px; color: var(--ink); }
-.setting-card p { margin: 3px 0 0; color: var(--ink-soft); font-size: 12.5px; }
+.setting-card h3 { margin: 0; font-size: 14px; font-weight: 550; color: var(--ink); }
+.setting-card p { margin: 4px 0 0; color: var(--ink-soft); font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
 .setting-copy { min-width: 0; }
-.card-title { display: flex; align-items: flex-start; gap: 11px; margin-bottom: 18px; }
-.subsetting + .subsetting { margin-top: 20px; padding-top: 20px; border-top: 1px solid var(--line-soft); }
+.card-title { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+.subsetting + .subsetting { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line-soft); }
 
 .switch { display: inline-flex; align-items: center; gap: 9px; border: 0; padding: 3px; background: transparent; color: var(--ink-soft); cursor: pointer; white-space: nowrap; transition: color 160ms ease, transform 120ms var(--ease-out); }
 .switch .track { width: 42px; height: 24px; padding: 3px; border-radius: 999px; background: #e5dfd2; transition: background 180ms ease; }
@@ -127,7 +96,11 @@ h1 { margin: 0; font-size: clamp(23px, 4vw, 31px); line-height: 1.25; font-weigh
 .switch:disabled .track { background: #ece7dc; }
 .switch:disabled .track span { box-shadow: none; }
 .switch:disabled .switch-label { color: var(--ink-soft); opacity: .7; }
-.switch-label { font-size: 12.5px; }
+.switch-label { font-size: 12.5px; white-space: nowrap; }
+.switch[role="switch"] { min-height: 36px; flex: none; flex-direction: row-reverse; }
+.switch:focus-visible, .index-link:focus-visible, [data-model-target]:focus-visible { outline: 2px solid var(--mint-deep); outline-offset: 2px; }
+.setting-copy + .detail-field { margin-top: 10px; }
+.setting-copy:has(> [hidden]:only-child) + .detail-field { margin-top: 0; }
 
 .time-row { display: flex; align-items: center; gap: 10px; }
 .time-row label { flex: 1 1 0; min-width: 0; }
@@ -153,6 +126,12 @@ textarea { min-height: 104px; resize: vertical; line-height: 1.6; }
 .choice-block + .choice-block { margin-top: 16px; }
 .choice-label { display: block; margin-bottom: 7px; color: var(--ink-soft); font-size: 12.5px; }
 .seg { display: flex; gap: 7px; flex-wrap: wrap; }
+/* 固定档位等宽排列，窄窗不让最后一项单独铺满。 */
+#panel-proactive .seg:where(:not(#video-share-partners)) { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
+#panel-proactive #news-share-options { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+#panel-proactive .seg button { min-width: 0; padding: 7px 4px; font-size: 13px; border-radius: var(--r-sm); }
+#panel-proactive #video-share-partners button { white-space: normal; overflow-wrap: anywhere; }
+@media (min-width: 600px) { #panel-proactive #video-share-options { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
 .seg button, .style-picks button { flex: 1 1 auto; min-width: 92px; border: 1px solid var(--line); border-radius: var(--r-md); padding: 8px 12px; background: var(--paper); color: var(--ink-soft); cursor: pointer; white-space: nowrap; transition: color 160ms ease, border-color 160ms ease, background 160ms ease, transform 120ms var(--ease-out); }
 .seg button.on, .style-picks button.on { border-color: var(--mint); background: var(--mint-soft); color: var(--mint-deep); font-weight: 700; }
 @media (hover: hover) and (pointer: fine) { .seg button:hover, .style-picks button:hover { border-color: var(--mint); color: var(--mint-deep); } .soft-button:hover { background: #d8ebe2; } .primary-button:hover { background: #275c46; } }
@@ -191,19 +170,21 @@ textarea { min-height: 104px; resize: vertical; line-height: 1.6; }
 .partner-pick.on { border-color: var(--mint); background: var(--mint-soft); box-shadow: 0 7px 18px rgba(70, 125, 98, .08); }
 .partner-pick-copy { min-width: 0; display: flex; flex-direction: column; }
 .partner-pick-copy b, .partner-pick-copy small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.partner-hero-copy, .action-preview p, .topic-item p, .archive-details p, .removed-copy { min-width: 0; overflow-wrap: anywhere; }
+.action-preview p, .topic-item p, .archive-details p, .removed-copy { min-width: 0; overflow-wrap: anywhere; }
 .partner-pick-copy b { font-size: 13.5px; }
 .partner-pick-copy small { color: var(--ink-soft); font-size: 11.5px; }
 .avatar { display: grid; place-items: center; position: relative; width: 38px; height: 38px; flex: none; border-radius: 50%; overflow: hidden; background: var(--mint); color: white; font-weight: 700; }
 .avatar.large { width: 54px; height: 54px; font-size: 18px; }
 .avatar img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 
-.partner-detail { margin-top: 22px; }
-.partner-hero { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; padding: 16px 18px; border: 1px solid var(--line-soft); border-radius: var(--r-xl); background: var(--surface); box-shadow: var(--shadow); }
-.partner-hero-copy { min-width: 0; flex: 1; }
-.partner-hero h2 { margin: 0; font-size: 18px; color: var(--mint-deep); }
-.partner-hero p { margin: 2px 0 0; color: var(--ink-soft); font-size: 12px; }
-.detail-card-head { margin-bottom: 15px; }
+.partner-detail { margin-top: 16px; }
+.partner-detail:has(> .index-group) { max-width: 600px; margin-inline: auto; }
+.detail-card-head { margin-bottom: 12px; }
+.switch-heading { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; align-items: center; margin-bottom: 0; }
+.switch-heading .switch { grid-area: 1 / 2; }
+.switch-heading p { grid-column: 1 / -1; }
+.switch-heading + .detail-field { margin-top: 8px; }
+.detail-card:has(> .switch-heading) { padding-block: 10px; }
 
 /* ── 性格档案：只读展示当前画像与形成线索 ── */
 .personality-overview { padding: 13px 14px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--paper); }
@@ -468,28 +449,23 @@ textarea { min-height: 104px; resize: vertical; line-height: 1.6; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
 
 @media (max-width: 620px) {
-  .wrap { width: min(100% - 22px, 820px); padding-top: 20px; }
-  .tea-mark { display: none; }
-  .tabs { gap: 5px; padding: 4px; }
-  .tab { padding: 5px 10px; font-size: 12px; }
+  .wrap { width: calc(100% - 24px); padding-top: 4px; }
   .style-picks { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .switch-grid { grid-template-columns: 1fr; }
   .partner-heading { align-items: stretch; flex-wrap: wrap; }
   .partner-heading > div { flex: 1 1 100%; }
   .partner-heading .soft-button { flex: 1 1 auto; }
   .partner-grid { grid-template-columns: 1fr; }
-  .partner-hero { align-items: flex-start; }
-  .partner-hero .remove-link { margin-left: auto; }
-  .setting-card { padding: 16px; }
+  .setting-card { padding: 12px; }
+  .switch-grid { padding-inline: 12px; }
 }
 
 .settings-toolbar { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 8px; min-height: 52px; margin-bottom: 14px; border-bottom: 1px solid var(--line-soft); }
-.settings-toolbar h1 { font-size: clamp(17px, 4vw, 23px); text-align: center; }
+.settings-toolbar h1 { font-size: clamp(17px, 4vw, 20px); text-align: center; overflow-wrap: anywhere; }
 .settings-toolbar .soft-button { padding: 5px 8px; font-size: 12px; background: transparent; border-color: transparent; white-space: nowrap; }
 .settings-index { max-width: 600px; margin-inline: auto; padding-inline: clamp(5px, 1.6vw, 12px); }
 .index-group + .index-group { margin-top: 18px; }
-.index-group h2 { margin: 0 0 6px 11px; font-size: 11px; font-weight: 500; letter-spacing: .06em; color: var(--ink-soft); }
-.index-list { display: grid; border: 1px solid var(--line-soft); border-radius: 13px; background: var(--surface); }
+.index-group h2 { margin-bottom: 6px; }
+.index-list { display: grid; border: 1px solid var(--line-soft); border-radius: var(--r-md); background: var(--surface); }
 .index-list .index-link { display: flex; width: 100%; min-height: 44px; align-items: center; gap: 9px; padding: 9px 14px; border: 0; border-radius: 0; background: transparent; color: var(--ink); font-size: 14px; font-weight: 400; position: relative; }
 .index-list .index-link:first-child { border-radius: 12px 12px 0 0; }
 .index-list .index-link:last-child { border-radius: 0 0 12px 12px; }

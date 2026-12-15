@@ -85,7 +85,7 @@ async function paintPhoto(profile) {
     note.textContent = "还没传。";
     return;
   }
-  note.textContent = `已存一张${profile.photoAt ? `（${String(profile.photoAt).slice(0, 10)}）` : ""}。只存在本机，只用来生成你出现的画面。`;
+  note.textContent = `已存一张${profile.photoAt ? `（${String(profile.photoAt).slice(0, 10)}）` : ""}。仅本机，仅用于含你的画面。`;
   preview.hidden = false;
   try {
     const res = await hana.api.fetch("profile/photo", { method: "GET" });
@@ -161,7 +161,7 @@ async function load() {
 
 async function upload(file) {
   const note = node("profile-photo-note");
-  if (note) note.textContent = "正在看图，顺手把能认出来的填上…";
+  if (note) note.textContent = "正在识图，自动填入空项…";
   try {
     const dataUrl = await new Promise((resolve, reject) => {
       const reader = new FileReader();
@@ -174,8 +174,8 @@ async function upload(file) {
     const filled = applyPatch(data.patch);
     if (note) {
       note.textContent = filled
-        ? "图存上了，看到的几项已经填好，你改完记得保存。"
-        : "图存上了。识图这轮没读到东西，手填也一样。";
+        ? "已存入，识别的项目已填入，记得保存。"
+        : "已存入，这轮没识别出内容，可手动填写。";
     }
   } catch (error) {
     if (note) note.textContent = `没存上：${error.message}`;
@@ -187,7 +187,7 @@ async function clearPhoto() {
   try {
     const data = await request("DELETE", "profile/photo");
     paint(data.profile);
-    if (note) note.textContent = "已经删掉了，画面上不会再出现你。";
+    if (note) note.textContent = "已删除，之后画你不再用这张图。";
   } catch (error) {
     if (note) note.textContent = `没删成：${error.message}`;
   }
@@ -289,9 +289,9 @@ function paintCloset(summary) {
     name.textContent = row.name;
     const state = document.createElement("span");
     state.className = "closet-state";
-    state.textContent = summary?.active === row.id ? "今天穿这套" : row.ready ? "已定" : "还没定";
+    state.textContent = summary?.active === row.id ? "在穿" : row.ready ? "已定" : "未定";
     cell.append(name, state);
-    // 「今天穿这套」得有个跟「已定」不一样的硬标记，光靠边框分不出来。
+    // 「在穿」得有个跟「已定」不一样的硬标记，光靠边框分不出来。
     if (summary?.active === row.id) {
       const badge = document.createElement("span");
       badge.className = "closet-badge";
@@ -324,31 +324,31 @@ function selectClosetStyle(styleId, { keepNote = false } = {}) {
   if (change) {
     if (!keepNote) change.value = "";
     change.placeholder = ready
-      ? "比如 颜色换成白色、裙子再长一点"
-      : `想要什么样子？可以空着，比如 ${closetPlaceholderFor(styleId)}`;
+      ? "比如 改成白色、再长一点"
+      : `可空着，比如 ${closetPlaceholderFor(styleId)}`;
   }
   const redo = node("closet-redo");
-  if (redo) redo.textContent = ready ? "重新生成" : "生成这一套";
+  if (redo) redo.textContent = ready ? "重做" : "生成";
   const wear = node("closet-wear");
   const remove = node("closet-remove");
-  // 正在穿的那套，「就穿这套」得退下去，不然她会以为还没换上。
+  // 正在穿的那套，「换上」得退下去，不然她会以为还没换上。
   const isActive = closetState?.active === styleId;
   if (wear) {
     wear.hidden = !ready;
-    wear.textContent = isActive ? "现在穿的就是这套" : "就穿这套";
+    wear.textContent = isActive ? "正在穿" : "换上";
     wear.disabled = isActive;
   }
   if (remove) remove.hidden = !ready;
   // 先说清楚“你现在看的是哪套”，再谈它穿没穿上。
   const head = node("closet-detail-head");
   if (head) {
-    head.textContent = `正在看：${row?.name ?? ""}${isActive ? "（就是今天穿的这套）" : ready ? "（还没换上）" : "（还没定过）"}`;
+    head.textContent = `${row?.name ?? ""}${isActive ? " · 在穿" : ready ? " · 已定" : " · 未定"}`;
   }
   const note = node("closet-note");
   if (note && !keepNote) {
     note.textContent = !ready
-      ? "还没定过。点「生成这一套」让她画一套出来，只画衣服、不画人。"
-      : isActive ? "现在画你时穿的就是这套。" : "点「就穿这套」之后，画你时才会换上它。";
+      ? "还没定过。点「生成」只画衣服、不画人，会消耗 Hana 生图额度。"
+      : isActive ? "画你时穿的就是这套。" : "点「换上」后，画你时才穿这套。";
   }
   for (const cell of document.querySelectorAll("#closet-grid .closet-cell")) {
     cell.dataset.selected = cell.dataset.style === styleId ? "true" : "false";
@@ -360,11 +360,11 @@ function closetPlaceholderFor(styleId) {
   const hints = {
     home: "宽松棉质两件套",
     casual: "灰色卫衣配牛仔",
-    sport: "速干运动套装配跑鞋",
-    work: "衬衫西裤加一件外套",
+    sport: "速干运动套装",
+    work: "衬衫西裤加外套",
     neutral: "宽松直筒、灰黑米白",
-    school: "JK 水手服配百褶裙",
-    sweet: "蕾丝蓬蓬裙那一类",
+    school: "水手服配百褶裙",
+    sweet: "蕾丝蓬蓬裙",
     retro: "格纹高腰阔腿裤",
     cool: "机车夹克、深色",
   };
@@ -388,7 +388,7 @@ async function generateClosetStyle(styleId, change) {
   const name = closetState?.styles?.find((row) => row.id === styleId)?.name ?? "这套";
   // 重做要认出“新版回来了”：只有 at 变了才算新的一张。
   const beforeAt = closetState?.styles?.find((row) => row.id === styleId)?.at ?? "";
-  closetFeedback(`正在画「${name}」，要等一会儿…`);
+  closetFeedback(`正在画「${name}」…`);
   const buttons = ["closet-redo", "closet-wear", "closet-remove"]
     .map((id) => node(id)).filter(Boolean);
   buttons.forEach((button) => { button.disabled = true; });
@@ -403,7 +403,7 @@ async function generateClosetStyle(styleId, change) {
       const row = data.closet?.styles?.find((item) => item.id === styleId) ?? null;
       if (row?.ready && row.at !== beforeAt) {
         selectClosetStyle(styleId);
-        closetFeedback(`「${name}」定下来了。不满意就在上面写一句想怎么改，再重做一版。`);
+        closetFeedback(`「${name}」已定。想改就写一句，再点「重做」。`);
         return;
       }
       const failure = data.closet?.errors?.[styleId];
@@ -412,11 +412,11 @@ async function generateClosetStyle(styleId, change) {
         return;
       }
       if (!(data.closet?.generating ?? []).includes(styleId)) {
-        closetFeedback("这轮没拿到结果，再点一次试试。");
+        closetFeedback("这次没拿到结果，再试一次。");
         return;
       }
     }
-    closetFeedback("画得比平时久，还没回来。过一会儿再打开这一页看看。");
+    closetFeedback("等得有点久，稍后再打开这页看看。");
   } catch (error) {
     closetFeedback(`没画成：${error.message}`);
   } finally {
@@ -433,7 +433,7 @@ async function wearClosetOwn(styleId) {
   try {
     const data = await request("POST", "closet/active", { styleId });
     paintCloset(data.closet);
-    closetFeedback("以后画你就穿你自己那身了。");
+    closetFeedback("之后画你穿你这一身。");
   } catch (error) {
     closetFeedback(`没换成：${error.message}`);
   }
@@ -444,7 +444,7 @@ async function wearClosetStyle() {
   try {
     const data = await request("POST", "closet/active", { styleId: closetSelected });
     paintCloset(data.closet);
-    closetFeedback("以后画你就穿这套了。");
+    closetFeedback("之后画你穿这套。");
   } catch (error) {
     closetFeedback(`没换成：${error.message}`);
   }

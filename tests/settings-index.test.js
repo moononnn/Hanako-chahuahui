@@ -31,6 +31,19 @@ test('首页三组十个整行入口（新增「关于我」），子页默认�
   }
 });
 
+test('设置开关有独立名称，跨页入口指向现存的模型配置', () => {
+  const markup = settings.slice(0, settings.indexOf('<script type="module">'));
+  const switches = [...markup.matchAll(/<button\b[^>]*role="switch"[^>]*>/g)];
+  assert.ok(switches.length > 0);
+  for (const [button] of switches) {
+    assert.match(button, /aria-(?:label|labelledby)="[^"]+"/, button);
+    assert.match(button, /aria-checked="(?:true|false)"/, button);
+  }
+  const targets = [...markup.matchAll(/data-model-target="([\w-]+)"/g)].map(m => m[1]);
+  assert.deepEqual(targets.sort(), ['video-login-card', 'voice-model-card']);
+  for (const id of targets) assert.ok(panelBody('model').includes(`id="${id}"`), id);
+});
+
 test('天气与日常：公共页天气置顶，生活城市跟伙伴走', () => {
   const immersion = panelBody('immersion');
   // 公共页只留「我的天气 / 日常设置」，天气在最上面。

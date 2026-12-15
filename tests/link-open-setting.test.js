@@ -37,10 +37,10 @@ test("关掉之后工具真的不挂，而不是挂着不用", () => {
 
 test("说明里写清它做什么、不碰什么，别让别的用户靠猜", () => {
   const card = settings.slice(settings.indexOf('id="link-open-switch"') - 900, settings.indexOf('id="link-open-switch"'));
-  assert.match(card, /打开她发的链接/u);
+  assert.match(card, /允许伙伴打开我发的链接/u);
   assert.match(card, /独立档案/u);
   assert.match(card, /不带你的登录状态/u);
-  assert.match(card, /内网和本机地址一律不碰/u);
+  assert.match(card, /不访问内网和本机地址/u);
   assert.match(card, /只当材料/u);
-  assert.match(card, /不做就关掉/u);
+  assert.match(settings, /id="link-open-switch"[^>]*role="switch"[^>]*aria-label="允许伙伴打开我发的链接"/u);
 });

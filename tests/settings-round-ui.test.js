@@ -21,8 +21,8 @@ test("辅助识图全局唯一：原生能看图的照旧，辅助与审图用�
   // 全局那张卡：说明写清了三种用法。
   const card = settings.slice(settings.indexOf('id="global-vision-host"') - 800, settings.indexOf('id="global-vision-host"'));
   assert.match(card, /全局辅助识图/);
-  assert.match(card, /聊天模型自己看得懂图片的照旧用它自己的/);
-  assert.match(card, /看不懂图的那几位、还有生成之后审图/);
+  assert.match(card, /聊天优先使用原生识图/);
+  assert.match(card, /不支持图片的模型和生图复核/);
   // 全局测试按钮留着。
   assert.match(settings, /id="global-vision-test"/);
   // 伙伴页不再有单独的识图控件：那张卡、那个下拉、那次伙伴自己的测试都没了。
@@ -31,7 +31,7 @@ test("辅助识图全局唯一：原生能看图的照旧，辅助与审图用�
   assert.doesNotMatch(settings, /vision\/test", \{ agentId, model: s\.vision\.model \}/);
   // 伙伴页只留说话用的模型。
   assert.match(settings, /ta 说话用哪个模型/);
-  assert.match(settings, /ta 自己的模型能看图时照旧能看；看不清图、或者生成之后要审图，用的是全局那一份辅助识图/);
+  assert.match(settings, /未指定时跟随 ta 在 Hana 的模型；无法读取时用茶话会默认模型。图片识别与生成后复核由全局辅助识图处理/);
 });
 
 test("目录里那一行改叫「聊天模型」", () => {
@@ -52,10 +52,10 @@ test("B站只在主设置里管：伙伴页的跳转和过时回写都没了", (
 test("主设置显示实际生效上限：读不到就说读不到，不拿0顶替", () => {
   assert.match(settings, /id="video-share-effective"/);
   assert.match(settings, /globalSettings\.videoShareEffectiveMaxPerDay/);
-  assert.match(settings, /实际生效上限还没读到/);
-  assert.match(settings, /现在实际生效：所有参与伙伴合计，一天「\$\{limitWord\(VIDEO_SHARE_CHOICES, effective\)\}」/);
+  assert.match(settings, /未获取生效上限/);
+  assert.match(settings, /当前生效：\$\{limitWord\(VIDEO_SHARE_CHOICES, effective\)\}/);
   // 暂停是一种状态，不等于“没读到”。
-  assert.match(settings, /现在实际生效：已暂停，参与名单还留着/);
+  assert.match(settings, /已暂停，保留参与名单/);
 });
 
 test("递小东西不再是设置项：主设置和伙伴页都不再提供入口", () => {
@@ -72,9 +72,9 @@ test("递小东西不再是设置项：主设置和伙伴页都不再提供入�
 });
 
 test("语音：伙伴页写清全局总闸关了不会自动发，手动点播照旧", () => {
-  assert.match(settings, /全局「语音」总闸关着时，ta 不会自动发语音，这里开着也没用；手动点播的规则照旧/);
-  assert.match(settings, /全局「语音」总闸现在是关着的：ta 不会自动发语音（手动点播照旧）/);
-  assert.match(settings, /全局「语音」总闸现在是开着的：ta 才会自己发语音（手动点播照旧）/);
+  assert.match(settings, /putSwitchInHeader\(voiceCard, voiceSwitch\)/);
+  assert.match(settings, /全局语音已关闭，仅可手动点播/);
+  assert.match(settings, /全局语音已开启，短回复可用语音/);
 });
 
 test("照片：全局与单伙伴的额度、备稿的审图门槛都写清了", () => {
@@ -83,12 +83,12 @@ test("照片：全局与单伙伴的额度、备稿的审图门槛都写清了",
   assert.match(settings, /IMAGE_TIER_LABELS\[tier\] \|\| tier/);
   assert.match(settings, /现在生效：关闭，所有伙伴都不发聊天照片/);
   assert.doesNotMatch(settings, /每天最多\$\{limit\}张/, "档位不摆条数，数字只留后端");
-  assert.match(settings, /这是全体共用的一份额度；每位伙伴自己还有一档，两边都要有余额才出图/);
+  assert.match(settings, /档位越高，每日可出越多，本地零点更新。全体共用，需与伙伴自己的档位同时有余额才出图/);
   // 审图用全局那一份。
-  assert.match(settings, /复核用「模型 → 全局辅助识图」那一份（全局只有这一份）/);
+  assert.match(settings, /每张图额外调用一次全局辅助识图/);
   // 备稿的门槛。
-  assert.match(settings, /备稿走的是生图那份额度，也要过生成后审图那一关/);
+  assert.match(settings, /用生图额度提前准备[\s\S]{0,180}需开启「生成后先自查一遍」并配置辅助识图/);
   // 伙伴自己那一档。
-  assert.match(imageSettings, /这是 ta 自己的一档，全局总上限（照片与表情那页）关着时，这里留着也不发/);
-  assert.match(imageSettings, /审不过就不发，审图那头用不了时也不发，只留文字/);
+  assert.match(imageSettings, /全局总上限关闭或额度用完就不发，档位仍保留/);
+  assert.match(imageSettings, /审不过或审图不可用只发文字/);
 });

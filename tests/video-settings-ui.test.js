@@ -69,7 +69,7 @@ test("保留全局六档，扫码区替代凭据输入且状态独占一行", ()
   assert.match(loginCard, /<\/div>\s*<img[^>]+id="video-qrcode"[^>]+hidden>\s*<small[^>]+id="video-login-status"/);
   assert.match(loginCard, /id="video-qrcode-countdown" aria-live="off" hidden><\/small>/);
   assert.ok(!sharePanel.includes('id="video-login-button"'), "分享页不再留扫码按钮");
-  assert.match(sharePanel, /要扫码登录 B 站，在「模型与搜索」那一页的「账号」里/, "分享页要指路");
+  assert.match(sharePanel, /data-model-target="video-login-card"/, "分享页要指路");
   assert.match(html, /#video-login-actions \{[^}]*flex-wrap: nowrap;/);
   assert.doesNotMatch(loginCode, /localStorage|sessionStorage|console\.|innerHTML|video\/login|sessdata/i);
 });
@@ -175,8 +175,8 @@ test("六档与多选仅改共同草稿，暂停保留名单，重画及重新�
   h.run("globalSettings.videoShareMaxPerDay = 5; paintVideoSharing()"); loadSharing(h);
   assert.deepEqual(plain(h.run("videoShareDraft")), { maxPerDay: 0, partnerIds: ["unset"] });
   assert.match(h.nodes["video-share-status"].textContent, /全部暂停，参与名单保留.*尚未保存/);
-  assert.match(html, /主动联系总闸关闭时不会自动分享/);
-  assert.match(html, /选择参与不保证每日必发/);
+  assert.match(html, /关闭主动联系后停止分享/);
+  assert.match(html, /不保证每天发送/);
   const globalChoices = client.slice(client.indexOf("    function paintGlobalChoices()"), client.indexOf("    // 扫码登录局部状态"));
   assert.match(globalChoices, /paintVideoSharing\(\)/);
   assert.doesNotMatch(globalChoices, /videoShareMaxPerDay|video-share-options/);
