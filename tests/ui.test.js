@@ -386,10 +386,13 @@ test("消息操作与投喂入口分开：操作悬停，投喂右键", () => {
   assert.match(panel, /classList\.toggle\("is-sticker", Boolean\(quoteStickerId\)\)/);
   assert.match(panelCss, /\.pending-quote-body\.is-sticker \{ justify-content: center; \}/);
   assert.match(panelCss, /\.pending-quote-body\.is-sticker > span \{ display: none; \}/);
-  // 引用条展开时「回到底部」不藏，抬到条子上面（2026-12-14 晚她要的：圆钮得在、得能点）。
+  // 引用条、待发图片/表情包展开时「回到底部」不藏，抬到那几块上面（2026-12-14 晚她要的：圆钮得在、得能点）。
   assert.match(panel, /el\.jumpBottom\.style\.setProperty\("--jump-lift"/);
   assert.match(panel, /jumpLiftObserver\.observe\(el\.pendingQuote\)/);
+  assert.match(panel, /jumpLiftObserver\.observe\(el\.pendingImage\)/);
+  assert.match(panel, /jumpLiftObserver\.observe\(el\.pendingSticker\)/);
   assert.match(panel, /jumpLiftObserver\.observe\(el\.musicStage\)/);
+  assert.match(panel, /for \(const panel of \[el\.pendingQuote, el\.pendingImage, el\.pendingSticker\]\)/, "待发图片与待发表情包也要参与抬升");
   assert.doesNotMatch(panel, /quoteHidesJump/, "引用条不再把按钮藏掉");
   assert.match(panel, /el\.jumpBottom\.hidden = !shouldShow;/);
   assert.doesNotMatch(panel, /el\.input\.value = existing \? `\$\{quote\}/, "引用不能把原文塞进输入框");
@@ -3153,8 +3156,9 @@ test("回到底部按钮不许浮在听歌面板上（2026-12-03）：改成抬�
   // 实机截图：它挡住搜索结果里的一行「加入歌单」。
   // 根因是我为了让提示不被面板盖住，把输入框整层提到 z-index 7，它跟着上去了。
   // 2026-12-14 晚：跟引用条一样不藏按钮，量面板顶的位置把它抬到面板上方 12px。
+  assert.match(panel, /const rowTop = el\.composerRow\.getBoundingClientRect\(\)\.top;/);
   assert.match(panel, /const stageTop = el\.musicStage\.getBoundingClientRect\(\)\.top;/);
-  assert.match(panel, /const musicLift = rowTop - stageTop - 24 \+ 12;/);
+  assert.match(panel, /const musicLift = rowTop - stageTop - 12;/);
   assert.doesNotMatch(panel, /musicHidesJump/, "听歌面板不再把按钮藏没");
   assert.match(panel, /el\.musicStage\.hidden = false;[\s\S]{0,120}updateJumpBottom\(\)/, "打开面板后立刻重算位置");
   assert.match(panel, /el\.musicStage\.hidden = true;[\s\S]{0,120}updateJumpBottom\(\)/, "收起后落回原位");

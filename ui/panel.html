@@ -4972,33 +4972,35 @@
       // 自己正滚着的时候不报按钮：中间那几帧本来就不在底部，一闪一下像卡了
       if (scrollAnim) { el.jumpBottom.hidden = true; return; }
       const shouldShow = el.stream.scrollHeight > el.stream.clientHeight && !isAtBottom();
-      // 引用条 / 听歌面板展开时按钮不藏（她 2026-12-14 说那颗黄色圆钮得在、得能点），
+      // 引用条 / 待发图片 / 待发表情包 / 听歌面板展开时按钮不藏（她 2026-12-14 说那颗黄色圆钮得在、得能点），
       // 改成把它抬到占着输入区上方那块东西的上面。高度都现量，挂到 --jump-lift：
-      //   · 引用条：条高 + 它的下边距（缩略图加载、文字换行都会改它）；
+      //   · 引用条、待发图片/表情包：按各自顶边算，叠着时取最上面那块；
       //   · 听歌面板：面板顶到输入行顶的距离，再留 12px 空隙（面板滚成紧凑时高度也会变）。
-      // 两个同时在就取抬得更高的那个。
       let lift = 0;
-      if (el.pendingQuote && !el.pendingQuote.hidden) {
-        // 测试沙箱里没有 getComputedStyle（只有真浏览器有），取不到就当 0，不影响真实布局。
-        const quoteStyle = globalThis.getComputedStyle?.(el.pendingQuote);
-        lift = el.pendingQuote.offsetHeight + (parseFloat(quoteStyle?.marginBottom) || 0);
+      const rowTop = el.composerRow.getBoundingClientRect().top;
+      for (const panel of [el.pendingQuote, el.pendingImage, el.pendingSticker]) {
+        if (!panel || panel.hidden) continue;
+        const rect = panel.getBoundingClientRect();
+        if (!rect.height) continue;
+        lift = Math.max(lift, rowTop - rect.top);
       }
       if (el.musicStage && !el.musicStage.hidden) {
-        const rowTop = el.composerRow.getBoundingClientRect().top;
         const stageTop = el.musicStage.getBoundingClientRect().top;
         // 按钮原本底边就在输入行顶上方 24px；从这条线再抬到面板顶上方 12px。
-        const musicLift = rowTop - stageTop - 24 + 12;
+        const musicLift = rowTop - stageTop - 12;
         if (musicLift > lift) lift = musicLift;
       }
       if (lift > 0) el.jumpBottom.style.setProperty("--jump-lift", `${Math.ceil(lift)}px`);
       else el.jumpBottom.style.removeProperty("--jump-lift");
       el.jumpBottom.hidden = !shouldShow;
     }
-    // 引用条或听歌面板的高度一变（缩略图加载完、文字换行、面板滚成紧凑）就重算一次，
+    // 引用条、待发图片/表情包或听歌面板的高度一变（缩略图加载完、文字换行、面板滚成紧凑）就重算一次，
     // 按钮始终站在它们上面。
     if (typeof ResizeObserver === "function") {
       const jumpLiftObserver = new ResizeObserver(() => updateJumpBottom());
       jumpLiftObserver.observe(el.pendingQuote);
+      jumpLiftObserver.observe(el.pendingImage);
+      jumpLiftObserver.observe(el.pendingSticker);
       jumpLiftObserver.observe(el.musicStage);
     }
 
