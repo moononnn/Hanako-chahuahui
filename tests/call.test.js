@@ -172,6 +172,27 @@ async function waitFor(predicate, what = "条件", timeoutMs = 4000) {
   }
 }
 
+for (const [line, hangup] of [['那先挂了，晚点聊。[[END_CALL]]', true], ['你刚刚说先挂了？', false], ['别挂，我还没说完。', false]]) {
+  test(`通话结束决定只认本轮伙伴的末尾动作：${line}`, async t => {
+    const { app, spoken } = await boot(t, { answer: false });
+    app.models.answer(req => String(req.systemPrompt).includes('【电话里】'), line);
+    const callId = await startCall(app);
+    const id = await listenTurn(app, callId);
+    const plain = line.replace('[[END_CALL]]', '');
+    for (let i = 0; i < 2; i++) {
+      const { body } = await reply(app, callId, id);
+      assert.equal(body.replyText, plain);
+      assert.equal(body.hangup, hangup);
+    }
+    assert.equal(phoneCalls(app).length, 1);
+    assert.equal((await speak(app, callId, id)).body.ok, true);
+    assert.doesNotMatch(spoken[0].text, /END_CALL/);
+    await app.request('POST', '/call/end', { json: { agentId: AGENT, callId } });
+    const receipt = reopenThread(app.dataDir, AGENT).find(row => row.kind === 'call');
+    assert.equal(receipt.call.turns.at(-1).text, plain);
+  });
+}
+
 test("一句话分三段走：先转写、再接话、最后才合成", async t => {
   const { app, spoken, stages } = await boot(t);
   const callId = await startCall(app);

@@ -3985,7 +3985,12 @@ export function startMobileClient(doc = document, { analyzeBackground = analyzeB
   // 提醒是桌面那条的另一头：同一本账、同一条邀请，三分钟没人理就算了。
   // 手机上开不了麦（http 不是安全上下文，浏览器直接拒），所以接了之后
   // 是“ta 说、你打字”，不是假装能对着手机讲话。
-  const call = { invite: null, callId: "", agentId: "", name: "", ringing: null, busy: false, pageOpen: false };
+  const call = {
+    invite: null, callId: "", agentId: "", name: "", ringing: null, busy: false, pageOpen: false,
+    epoch: 0, hangupTimer: 0, farewell: null,
+  };
+  // call.reply 说 hangup:true，但没声音或声音放不出来时：字幕留这么久再挂。
+  const CALL_HANGUP_FALLBACK_MS = 3000;
   const callEl = {
     invite: $("callInvite"),
     inviteWho: $("callInviteWho"),
@@ -4001,6 +4006,22 @@ export function startMobileClient(doc = document, { analyzeBackground = analyzeB
   };
   let callTimer = 0;
   let callRingTimer = 0;
+
+  function callClearHangupTimer() {
+    if (call.hangupTimer) { clearTimeout(call.hangupTimer); call.hangupTimer = 0; }
+  }
+
+  /** 只挂这一场：场次变了（手动挂了/开了新通话）迟到的回调不算数。 */
+  function callScheduleHangup(epoch, delayMs) {
+    if (epoch !== call.epoch || !call.callId) return;
+    callClearHangupTimer();
+    call.hangupTimer = setTimeout(() => {
+      call.hangupTimer = 0;
+      if (epoch !== call.epoch || !call.callId) return;
+      void callHangup();
+    }, delayMs);
+    call.hangupTimer?.unref?.();
+  }
 
   function callRing() {
     if (call.ringing) return;
@@ -4064,12 +4085,41 @@ export function startMobileClient(doc = document, { analyzeBackground = analyzeB
     return row;
   }
 
-  function callPlayAudio(audio) {
-    if (!audio?.data) return;
+  function callPlayAudio(audio, { onEnded, onFailed } = {}) {
+    if (!audio?.data) { onFailed?.(); return; }
+    let sound = null;
     try {
-      const sound = new Audio(`data:${audio.mimeType || "audio/wav"};base64,${audio.data}`);
-      void sound.play().catch(() => { /* 自动播放被拦，字还在 */ });
-    } catch { /* 没声就只看字 */ }
+      sound = new Audio(`data:${audio.mimeType || "audio/wav"};base64,${audio.data}`);
+    } catch {
+      onFailed?.();
+      return;
+    }
+    let settled = false;
+    const finish = (ok) => {
+      if (settled) return;
+      settled = true;
+      if (ok) onEnded?.();
+      else onFailed?.();
+    };
+    try {
+      sound.addEventListener?.("ended", () => finish(true));
+      sound.addEventListener?.("error", () => finish(false));
+      const started = sound.play();
+      if (started && typeof started.then === "function") {
+        started.then(() => { /* 已经响起来了，等 ended */ }, () => finish(false));
+      }
+    } catch {
+      finish(false);
+    }
+    return sound;
+  }
+
+  /** 伙伴主动挂：最后一句播完才挂；没声/放不出来就等字幕留够 3 秒。 */
+  function callHangupAfterReply(epoch, audio) {
+    call.farewell = callPlayAudio(audio, {
+      onEnded: () => callScheduleHangup(epoch, 0),
+      onFailed: () => callScheduleHangup(epoch, CALL_HANGUP_FALLBACK_MS),
+    });
   }
 
   function callOpenPage() {
@@ -4094,6 +4144,8 @@ export function startMobileClient(doc = document, { analyzeBackground = analyzeB
         body: JSON.stringify({ agentId: invite.agentId, token: invite.token, action: "accept" }),
       }, { timeoutMs: 45000 });
       if (!res?.accepted || !res.callId) { callHideInvite(); setStatus("这通电话已经过去了"); return; }
+      callClearHangupTimer();
+      call.epoch += 1;
       call.invite = null;
       call.callId = res.callId;
       call.agentId = invite.agentId;
@@ -4128,35 +4180,47 @@ export function startMobileClient(doc = document, { analyzeBackground = analyzeB
   async function callSay() {
     const text = String(callEl.sayInput?.value || "").trim();
     if (!text || !call.callId || call.busy) return;
+    const epoch = call.epoch;
+    const callId = call.callId;
+    const agentId = call.agentId;
     call.busy = true;
     if (callEl.sayInput) callEl.sayInput.value = "";
     callLine(text, "is-me");
     const waiting = callLine("…", "is-wait");
+    const stillHere = () => epoch === call.epoch && call.callId === callId;
     try {
       const said = await api("call.say", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ agentId: call.agentId, callId: call.callId, text }),
+        body: JSON.stringify({ agentId, callId, text }),
       }, { timeoutMs: 15000 });
+      if (!stillHere()) { waiting?.remove(); return; }
       const data = await api("call.reply", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ agentId: call.agentId, callId: call.callId, turnId: said.turnId }),
+        body: JSON.stringify({ agentId, callId, turnId: said.turnId }),
       }, { timeoutMs: 90000 });
       waiting?.remove();
+      if (!stillHere()) return;
       if (data?.replyText) callLine(data.replyText);
-      callPlayAudio(data?.audio);
+      if (data?.hangup === true) callHangupAfterReply(epoch, data?.audio);
+      else callPlayAudio(data?.audio);
     } catch (error) {
       waiting?.remove();
-      callLine(String(error?.message || "这句没接上"), "is-wait");
+      if (stillHere()) callLine(String(error?.message || "这句没接上"), "is-wait");
     } finally {
-      call.busy = false;
+      if (epoch === call.epoch && !call.farewell && !call.hangupTimer) call.busy = false;
     }
   }
 
   async function callHangup() {
     const callId = call.callId;
     const agentId = call.agentId;
+    callClearHangupTimer();
+    call.epoch += 1;
+    call.farewell?.pause();
+    call.farewell = null;
+    call.busy = false;
     callStopRing();
     call.callId = "";
     call.agentId = "";
@@ -4277,6 +4341,7 @@ export function startMobileClient(doc = document, { analyzeBackground = analyzeB
   function stopCallWatch() {
     if (callTimer) clearInterval(callTimer);
     callTimer = 0;
+    callClearHangupTimer();
     callStopRing();
   }
 

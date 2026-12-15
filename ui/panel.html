@@ -9238,7 +9238,7 @@
           done = true;
           try { player.pause(); } catch { /* 还没开始放 */ }
           if (session.player === entry) session.player = null;
-          resolve();
+          resolve(player.ended === true);
         };
         entry.settle = finish;
         session.player = entry;
@@ -9364,22 +9364,38 @@
         // 合成和真的出声是两件事：合成那几秒还没声音，不能先说「正在说话」，
         // 也不先把字摆出来（2026-12-14 晚）：语音响起来，字幕才跟着出来；说完了才落进聊天流。
         setCallState("在准备语音…", "synthesizing");
-        const spoken = await api("POST", "call/speak", {
-          agentId: session.agentId,
-          callId: session.callId,
-          turnId,
-        }, { timeoutMs: CALL_TURN_TIMEOUT_MS });
+        const ending = replied.hangup === true;
+        let spoken;
+        try {
+          spoken = await api("POST", "call/speak", {
+            agentId: session.agentId,
+            callId: session.callId,
+            turnId,
+          }, { timeoutMs: CALL_TURN_TIMEOUT_MS });
+        } catch (error) {
+          if (!ending || error?.code === 'CALL_ENDED') throw error;
+        }
+        let played = false;
         if (stale()) return;
         if (spoken?.audio) {
           setCallCaption(replyText);
           setCallState("正在说话", "speaking");
-          await playCallAudio(session, spoken.audio);
+          played = await playCallAudio(session, spoken.audio);
           if (stale()) return;
           setCallCaption("");
           callNote("ta", replyText);
         } else {
           callNote("ta", replyText);
           callNote("system", "语音没合成出来，这句先留成字");
+        }
+        if (ending) {
+          if (!played) {
+            setCallCaption(replyText);
+            setCallState("对方正在结束通话", "speaking");
+            await new Promise(resolve => setTimeout(resolve, 3000));
+          }
+          if (!stale()) await closeCall({ hangup: true, byPartner: true });
+          return;
         }
       } catch (error) {
         if (stale()) return;
@@ -9399,7 +9415,7 @@
       }
     }
 
-    async function closeCall({ hangup = false } = {}) {
+    async function closeCall({ hangup = false, byPartner = false } = {}) {
       const session = call;
       if (!session) return;
       call = null;
@@ -9421,7 +9437,7 @@
         // 等这个回包的几秒里她可能已经又接了一通：旧结束只当没看见，不去盖新界面。
         if (call || session.generation !== callGeneration) return;
         if (ended.saved && current === session.agentId) await appendNew(session.agentId);
-        if (!call && session.generation === callGeneration) setStatus(ended.saved ? "通话结束" : "通话结束，这轮没等到人接");
+        if (!call && session.generation === callGeneration) setStatus(byPartner ? "对方已挂断" : ended.saved ? "通话结束" : "通话结束，这轮没等到人接");
       } catch {
         if (!call && session.generation === callGeneration) setStatus("通话已挂断");
       }

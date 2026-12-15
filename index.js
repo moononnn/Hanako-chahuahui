@@ -16259,6 +16259,7 @@ export function apply(ctx) {
             `【电话里】你是${partnerName}，正跟${USER_NAME}打电话，她刚说完，直接接话。`,
             "像真的在讲电话：口语、短句，一到两句，最多六十个字；不分条、不写旁白或动作、不描述画面、不发链接、不念表情。",
             "听不清或不知道该说什么，就照实问一句，别硬接。",
+            "不管谁打来的，你觉得聊完了、想去忙或不想继续，都可以主动结束电话。决定现在挂断时，先用自己的话道别，在最后加 [[END_CALL]]，说完就会挂断。还想聊、只是在问要不要挂或转述别人的话时不加。",
           ].filter(Boolean).join("\n\n"),
           messages: [...recent, ...said],
           catalog,
@@ -16269,7 +16270,10 @@ export function apply(ctx) {
           allowUtilityFallback: false,
           usageTag: { agentId, kind: "chat" },
         });
-        return stripTimeHeader(cleanVoice(result.text, "voice")).trim().slice(0, 200);
+        const raw = String(result.text ?? '').trim();
+        const hangup = raw.endsWith('[[END_CALL]]');
+        const replyText = stripTimeHeader(cleanVoice(raw.replaceAll('[[END_CALL]]', ''), 'voice')).trim().slice(0, 200);
+        return { replyText, hangup };
       }
 
       /**
@@ -16677,12 +16681,14 @@ export function apply(ctx) {
         if (rejected) return rejected;
         const { session, turn } = stage;
         // 已经生成过：同一个 turnId 再来一次就把那句还回去，不再跑一次模型。
-        if (turn.replyText) return c.json({ ok: true, replyText: turn.replyText, repeated: true });
+        if (turn.replyText) return c.json({ ok: true, replyText: turn.replyText, hangup: turn.hangup === true, repeated: true });
         if (turn.replying) return callJsonError(c, 409, "CALL_BUSY", "这句已经在接了");
         turn.replying = true;
         let replyText = "";
         try {
-          replyText = await draftCallReply(agentId, session);
+          const draft = await draftCallReply(agentId, session);
+          replyText = draft.replyText;
+          turn.hangup = draft.hangup;
         } catch (error) {
           diagnostics({ event: "call.reply.failed", agentId, error: describeError(error) });
         } finally {
@@ -16697,7 +16703,7 @@ export function apply(ctx) {
         session.turns.push({ role: "assistant", text: replyText, at: new Date().toISOString() });
         turn.replyText = replyText;
         session.at = Date.now();
-        return c.json({ ok: true, replyText });
+        return c.json({ ok: true, replyText, hangup: turn.hangup });
       });
 
       /**
@@ -20905,7 +20911,7 @@ export function apply(ctx) {
             const spoken = await viaRoutes("/call/speak", { method: "POST", headers: { "content-type": "application/json" }, body });
             audio = spoken?.audio ?? null;
           } catch { audio = null; }
-          return { replyText: mobileSafeText(data?.replyText ?? ""), audio };
+          return { replyText: mobileSafeText(data?.replyText ?? ""), audio, hangup: data?.hangup === true };
         }
         if (op === "mobile.call.end") {
           const agentId = mobilePartner(payload);

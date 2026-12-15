@@ -30,6 +30,40 @@ import { VOICE_TARGET_SAMPLE_RATE } from "../ui/assets/voice-recording.js";
 
 const PANEL = fs.readFileSync(new URL("../ui/panel.html", import.meta.url), "utf8");
 
+test('通话收尾：等播完再挂、手动挂断优先、语音失败保留字幕、普通回复继续听', async () => {
+  const { runInNewContext } = await import('node:vm');
+  const source = PANEL.slice(PANEL.indexOf('async function callTurn('), PANEL.indexOf('async function closeCall('));
+  for (const mode of ['end', 'manual', 'noAudio', 'continue']) {
+    const session = { agentId: 'nova', callId: 'a', turnSeq: 0 };
+    const events = [];
+    let live = session;
+    const noop = () => {};
+    const turn = runInNewContext(source + '; callTurn', {
+      Blob, CALL_TURN_TIMEOUT_MS: 100, callLiving: s => live === s, blobToBase64: noop,
+      segmentToWavBytes: noop, setCallState: noop, setCallCaption: noop, setStatus: noop,
+      callNote: role => events.push(role), resumeListening: () => events.push('resume'),
+      api: async (_, route) => {
+        if (route === 'call/listen') return { transcript: '嗯', turnId: 't' };
+        if (route === 'call/reply') return { replyText: '回见', hangup: mode !== 'continue' };
+        if (mode === 'noAudio') throw new Error('tts');
+        return { audio: {} };
+      },
+      playCallAudio: async () => {
+        if (mode === 'manual') live = { callId: 'new' };
+        events.push('played');
+        return true;
+      },
+      setTimeout: (fn, ms) => { events.push(ms); fn(); },
+      closeCall: opts => { events.push(opts.hangup && opts.byPartner ? 'end' : 'wrong'); live = null; },
+    });
+    await turn(session, { durationMs: 300 });
+    assert.deepEqual(events, {
+      end: ['me', 'played', 'ta', 'end'], manual: ['me', 'played'],
+      noAudio: ['me', 'ta', 'system', 3000, 'end'], continue: ['me', 'played', 'ta', 'resume'],
+    }[mode]);
+  }
+});
+
 const FRAME_SAMPLES = 320; // 16k 下正好 20ms 一帧
 const FRAME_MS = (FRAME_SAMPLES / 16000) * 1000;
 
