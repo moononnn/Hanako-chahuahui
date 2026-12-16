@@ -143,15 +143,18 @@ import { SELF_APPEARANCE_FILE, normalizeAppearance, selfAppearancePrompt, selfAp
 import { createWorkBusy, noteWorkBusyEnd, noteWorkBusyStart, workBusyDelay, workBusyJustFinished, workBusyLevel, workBusyPrompt, workBusyRecentlyActive } from "./lib/work-busy.js";
 import { toggleFeed, toggleFeedForPiece, removeEmojiFromPieces, normalizeFeed, normalizeFeedByPiece } from "./lib/feed.js";
 import {
+  activeFeedMomentum,
   addPartnerFeed,
   buildFeedHint,
   detectFeedSignal,
+  FEED_MOMENTUM_MIN_GAP_MS,
   feedAssetText,
   FEED_SCAN_LIMIT,
   gateFeed,
   gateFeedLike,
   isFeedableTarget,
   noteFeed,
+  noteFeedMomentum,
   parseFeedMarker,
   pickPartnerReaction,
 } from "./lib/partner-feed.js";
@@ -8325,7 +8328,7 @@ export function apply(ctx) {
    * 所以不设「已经回过就别点」那道门——那句话本来就被回过了，这正是它要覆盖的场景。
    * 两条共用同一套硬规矩：只挂她真读过、没撤回、还没被点过的那句。
    */
-  function commitFeedLike(agentId, messageId, emojiHint = "") {
+  function commitFeedLike(agentId, messageId, emojiHint = "", { momentum = null } = {}) {
     if (!messageId) return null;
     const now = new Date();
     // 这一轮本来就是照着她这句话回的，读水位理应盖到这儿。
@@ -8337,15 +8340,20 @@ export function apply(ctx) {
       return null;
     }
     const state = store.getProactiveState(agentId).partnerFeedLiked ?? null;
-    const gate = gateFeedLike({ state, now });
+    const gate = gateFeedLike({
+      state,
+      now,
+      minGapMs: momentum ? FEED_MOMENTUM_MIN_GAP_MS : undefined,
+    });
     if (!gate.ok) {
       diagnostics({ event: "feed.like.skip", agentId, reason: gate.reason, messageId });
       return null;
     }
     // 模型写的 [投喂:🙄] 里的 emoji 在列表里就用它；没写或写歪了退回投喂/夸，不乱踩。
+    // 只有正被她轻踩、处于较劲状态时，兜底才允许挑轻踩。
     const emoji = FEED_EMOJIS.includes(String(emojiHint ?? "").trim())
       ? String(emojiHint).trim()
-      : pickPartnerReaction({ agentId, recent: state?.recent ?? [], allowNegative: false });
+      : pickPartnerReaction({ agentId, recent: state?.recent ?? [], allowNegative: momentum?.tilt === "spiky" });
     if (!emoji) return null;
     const nextFeed = addPartnerFeed(target.partnerFeed, emoji, {
       at: now.toISOString(),
@@ -12006,10 +12014,19 @@ export function apply(ctx) {
     const feedLikeTarget = replyTargetId
       ? store.getThread(agentId).messages.find((row) => row?.id === replyTargetId)
       : null;
-    const feedText = gateFeedLike({ state: store.getProactiveState(agentId).partnerFeedLiked ?? null }).ok
+    const chatProactiveState = store.getProactiveState(agentId);
+    // 她刚夸/踩过我：接下来三轮或二十分钟里带一点劲头，间隔也放宽些。
+    const feedMomentum = activeFeedMomentum(chatProactiveState.partnerFeedMomentum ?? null, {
+      now: new Date(),
+      messages: threadMessages,
+    });
+    const feedText = gateFeedLike({
+      state: chatProactiveState.partnerFeedLiked ?? null,
+      minGapMs: feedMomentum ? FEED_MOMENTUM_MIN_GAP_MS : undefined,
+    }).ok
       && Boolean(feedLikeTarget && feedLikeTarget.role === "user" && !feedLikeTarget.recalled)
       && !feedLikeTarget?.partnerFeed?.items?.length
-      ? buildFeedHint()
+      ? buildFeedHint({ tilt: feedMomentum?.tilt ?? "" })
       : "";
     // 口吻守卫（2026-11-30）：每轮算一次，偏了就这一次给多两句样本并点名。
     // 无状态：不存「修过几次」，所以没有撤销时机和并发写的麻烦。
@@ -12950,7 +12967,7 @@ export function apply(ctx) {
     }
     // 顺手点一下：她这句里有我接住的东西，回完话顺手在她那条上点一下。
     // 改稿重发的旧轮不重复点；额度、已读、同一条不重复都由 commitFeedLike 挡。
-    if (feedMarker.found && !replaceMessageId) commitFeedLike(agentId, replyTargetId, feedMarker.emoji);
+    if (feedMarker.found && !replaceMessageId) commitFeedLike(agentId, replyTargetId, feedMarker.emoji, { momentum: feedMomentum });
     commitPlay(stored.id);
     if (memoryFeedback.updates.length) {
       store.commitMemoryFeedback(agentId, memoryFeedback.updates, stored.id);
@@ -15857,6 +15874,13 @@ export function apply(ctx) {
         }
         const updated = store.patchMessage(agentId, messageId, patch);
         store.markRead(agentId, { throughId: messageId });
+        if (toggled.action === "added") {
+          const momentum = noteFeedMomentum(emoji);
+          if (momentum) {
+            store.setProactiveState(agentId, { partnerFeedMomentum: momentum });
+            diagnostics({ event: "feed.momentum", agentId, tilt: momentum.tilt, emoji });
+          }
+        }
         diagnostics({
           event: "thread.feed", agentId, messageId, emoji,
           pieceIndex, action: toggled.action,

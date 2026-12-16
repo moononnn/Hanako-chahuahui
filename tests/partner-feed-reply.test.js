@@ -16,7 +16,7 @@ import fs from "node:fs";
 import { bootChahuahui } from "./helpers/app-harness.js";
 import { createStore } from "../lib/store.js";
 import { CHAT_SCENE } from "../lib/prompt.js";
-import { PARTNER_FEED_LIKE_MAX_PER_DAY } from "../lib/partner-feed.js";
+import { PARTNER_FEED_LIKE_MAX_PER_DAY, lifeDay } from "../lib/partner-feed.js";
 import { FEED_EMOJIS, FEED_MOODS } from "../lib/reactions.js";
 
 const AGENT = "nova";
@@ -45,9 +45,16 @@ async function boot(t, { liked = null } = {}) {
 }
 
 async function sayAndReply(t, app, { text, reply }) {
+  const beforeCalls = app.models.replyCalls().length;
   const result = await app.request("POST", "/turns", { json: { agentId: AGENT, watching: true, text, clientMessageId: `m_${Date.now()}_${Math.random().toString(36).slice(2, 8)}` } });
   assert.equal(result.status, 200);
-  const call = await app.models.waitForCallWhere(request => request.systemPrompt.includes(CHAT_SCENE), "普通聊天请求");
+  let call = null;
+  for (let tries = 0; tries < 400; tries += 1) {
+    call = app.models.replyCalls().slice(beforeCalls).find((entry) => String(entry.request?.systemPrompt ?? "").includes(CHAT_SCENE));
+    if (call) break;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  if (!call) throw new Error("没等到普通聊天请求");
   const prompt = call.request.systemPrompt;
   app.models.release(call, reply);
   for (let tries = 0; tries < 200; tries += 1) {
@@ -112,4 +119,38 @@ test("今天这份额度用完了：提示词里不再提，模型写了也不�
   });
   assert.doesNotMatch(prompt, /【顺手点一下】/, "额度用完了就不要再挂着一条做不了的动作");
   assert.equal(userRow.partnerFeed ?? null, null, "门禁挡着，标记只摘不点");
+});
+
+test("她夸完 ta，接下来几轮更来劲：间隔放宽到八分钟内的贴也落得下", async t => {
+  const recent = new Date(Date.now() - 12 * 60_000).toISOString();
+  const app = await boot(t, { liked: { day: lifeDay(new Date()), count: 1, lastAt: recent } });
+  const first = await sayAndReply(t, app, { text: "今天有点累", reply: "那先歇一会儿" });
+  assert.doesNotMatch(first.prompt, /【顺手点一下】/, "平常半小时间隔还没到，先不贴");
+  const target = first.messages.filter((row) => row.role === "assistant").at(-1);
+  const fed = await app.request("POST", `/thread/${AGENT}/feed/${target.id}`, { json: { emoji: "🍰" } });
+  assert.equal(fed.status, 200);
+  assert.equal(fed.body.action, "added");
+  const after = await sayAndReply(t, app, { text: "你看我新买的杯子", reply: "这只挺乖\n[投喂:😆]" });
+  assert.match(after.prompt, /【顺手点一下】/, "来劲时十二分钟前点过也放行");
+  assert.match(after.prompt, /来劲/);
+  assert.match(after.prompt, /更愿意顺手给她点一下/);
+  const items = after.userRow.partnerFeed?.items ?? [];
+  assert.equal(items.length, 1);
+  assert.equal(items[0].emoji, "😆");
+});
+
+test("她轻踩完 ta，ta 也较劲：接下来几轮更愿意轻轻踩回去", async t => {
+  const recent = new Date(Date.now() - 12 * 60_000).toISOString();
+  const app = await boot(t, { liked: { day: lifeDay(new Date()), count: 1, lastAt: recent } });
+  const first = await sayAndReply(t, app, { text: "今天有点累", reply: "那先歇一会儿" });
+  const target = first.messages.filter((row) => row.role === "assistant").at(-1);
+  const fed = await app.request("POST", `/thread/${AGENT}/feed/${target.id}`, { json: { emoji: "🙄" } });
+  assert.equal(fed.status, 200);
+  assert.equal(fed.body.action, "added");
+  const after = await sayAndReply(t, app, { text: "哼，我就吹牛怎么了", reply: "你可真行\n[投喂:🙄]" });
+  assert.match(after.prompt, /较着劲/);
+  assert.match(after.prompt, /更愿意挑一枚轻踩回去/);
+  const items = after.userRow.partnerFeed?.items ?? [];
+  assert.equal(items.length, 1);
+  assert.equal(items[0].emoji, "🙄");
 });

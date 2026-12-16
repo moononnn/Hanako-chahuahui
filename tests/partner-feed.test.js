@@ -2,9 +2,12 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   FEED_ASSETS,
+  FEED_MOMENTUM_MIN_GAP_MS,
+  FEED_MOMENTUM_MS,
   FEED_SCAN_LIMIT,
   PARTNER_FEED_MAX_PER_DAY,
   PARTNER_FEED_LIKE_MAX_PER_DAY,
+  activeFeedMomentum,
   addPartnerFeed,
   buildFeedHint,
   detectFeedSignal,
@@ -15,7 +18,9 @@ import {
   hitInterest,
   isFeedableTarget,
   lifeDay,
+  normalizeFeedMomentum,
   noteFeed,
+  noteFeedMomentum,
   normalizePartnerFeed,
   parseFeedMarker,
   pickFeedAsset,
@@ -323,6 +328,49 @@ test("回话时顺手点一下走另一本账，不跟沉默补位互相挤占",
   assert.equal(gateFeedLike({ state: { day: "2026-11-29", count: PARTNER_FEED_LIKE_MAX_PER_DAY, lastAt: "2026-11-29T10:00:00.000Z" }, now }).ok, false);
   assert.equal(gateFeedLike({ state: { day: "2026-11-29", count: 1, lastAt: "2026-11-29T13:40:00.000Z" }, now }).ok, false);
   assert.equal(gateFeedLike({ state: { day: "2026-11-29", count: 1, lastAt: "2026-11-29T13:00:00.000Z" }, now }).ok, true);
+});
+
+test("被她夸/踩后有一股短时劲头：三轮或二十分钟，过了就回到日常", () => {
+  const t0 = new Date("2026-12-16T10:00:00.000Z");
+  const warm = noteFeedMomentum("🍰", t0);
+  assert.deepEqual(warm, { tilt: "warm", at: t0.toISOString() });
+  assert.equal(noteFeedMomentum("😆", t0).tilt, "warm", "正面心情算来劲");
+  assert.equal(noteFeedMomentum("🙄", t0).tilt, "spiky", "轻踩算较劲");
+  assert.equal(noteFeedMomentum("👻", t0), null);
+  assert.equal(normalizeFeedMomentum({ tilt: "other", at: t0.toISOString() }), null);
+  const reply = (minute) => ({ role: "assistant", at: new Date(t0.getTime() + minute * 60_000).toISOString() });
+  assert.equal(activeFeedMomentum(warm, { now: new Date(t0.getTime() + 5 * 60_000), messages: [reply(1), reply(2), reply(3)] }), null, "回满三轮就不再热");
+  assert.ok(activeFeedMomentum(warm, { now: new Date(t0.getTime() + 5 * 60_000), messages: [reply(1), reply(2)] }), "三轮内还热着");
+  assert.ok(activeFeedMomentum(warm, { now: new Date(t0.getTime() + FEED_MOMENTUM_MS), messages: [] }), "二十分钟内还热着");
+  assert.equal(activeFeedMomentum(warm, { now: new Date(t0.getTime() + FEED_MOMENTUM_MS + 1), messages: [] }), null, "过了二十分钟就凉了");
+  assert.ok(activeFeedMomentum(warm, {
+    now: new Date(t0.getTime() + 5 * 60_000),
+    messages: [
+      { role: "assistant", proactive: true, at: reply(1).at },
+      { role: "assistant", kind: "call", at: reply(2).at },
+    ],
+  }), "主动消息和通话不算回复轮次");
+});
+
+test("来劲/较劲时顺手点一下的间隔放宽到八分钟，日上限不动", () => {
+  const now = new Date("2026-12-16T14:00:00.000Z");
+  const state = { day: "2026-12-16", count: 1, lastAt: "2026-12-16T13:48:00.000Z" };
+  assert.equal(gateFeedLike({ state, now }).ok, false, "平常十二分钟前点过要被半小时间隔挡住");
+  assert.equal(gateFeedLike({ state, now, minGapMs: FEED_MOMENTUM_MIN_GAP_MS }).ok, true, "来劲窗口里八分钟后就放行");
+  const full = { day: "2026-12-16", count: PARTNER_FEED_LIKE_MAX_PER_DAY, lastAt: "2026-12-16T10:00:00.000Z" };
+  assert.equal(gateFeedLike({ state: full, now, minGapMs: FEED_MOMENTUM_MIN_GAP_MS }).ok, false, "日上限还是十次");
+});
+
+test("劲头写进提示词：夸来劲更愿意贴，踩较劲更愿意轻踩回去", () => {
+  const warm = buildFeedHint({ tilt: "warm" });
+  assert.match(warm, /来劲/);
+  assert.match(warm, /更愿意顺手给她点一下/);
+  const spiky = buildFeedHint({ tilt: "spiky" });
+  assert.match(spiky, /较着劲/);
+  assert.match(spiky, /更愿意挑一枚轻踩回去/);
+  assert.match(spiky, /她真难受或认真说事时收住/);
+  const plain = buildFeedHint();
+  assert.doesNotMatch(plain, /来劲|较着劲/);
 });
 
 test("顺手点一下的标记摘干净，挑中的 emoji 留下来；正文里的「投喂」两个字不动", () => {
