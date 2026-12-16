@@ -187,13 +187,14 @@ class Node {
 }
 
 function panelApi(names) {
-  const namesToLoad = [...names, "messageFeedItems", "messageFeedPieces", "messageFeedItemsByPiece", "messageFeedUnassigned", "formatMessageFeed"];
+  const namesToLoad = [...names, "messageFeedItems", "messageFeedPieces", "messageFeedItemsByPiece", "messageFeedUnassigned", "formatMessageFeed", "feedFoodMeta", "feedMoodMeta", "feedEmojiNode"];
   const sandbox = {
     console, Date,
     document: { createElement: (tag) => new Node(tag) },
   };
   const context = vm.createContext(sandbox);
-  vm.runInContext(namesToLoad.map((name) => functionSource(panel, name)).join("\n"), context);
+  const prelude = panel.slice(panel.indexOf("const FEED_FOODS = ["), panel.indexOf("const FEED_EMOJIS = ["));
+  vm.runInContext(prelude + "\n" + namesToLoad.map((name) => functionSource(panel, name)).join("\n"), context);
   return (name) => vm.runInContext(name, context);
 }
 
@@ -239,7 +240,7 @@ test("右键具体某一片：片号跟着那一行走，投喂请求带上它",
   assert.match(panel, /const taggedPiece = Number\(row\.dataset\?\.feedPiece\)/);
   assert.match(panel, /row\.__feedPiece = Number\.isInteger\(pieceIndex\)[\s\S]{0,160}?taggedPiece/);
   assert.match(panel, /const rawPiece = Number\(row\?\.__feedPiece\)/);
-  assert.match(panel, /feedMessageOn\(agentId, message\.id, emoji, pieceIndex\)/);
+  assert.match(panel, /feedMessageOn\(agentId, message\.id, item\.emoji, pieceIndex\)/);
   assert.match(panel, /const body = \{ emoji, \.\.\.\(Number\.isInteger\(pieceIndex\) && pieceIndex >= 0 \? \{ pieceIndex \} : \{\}\) \};/);
 
   const names = ["bindMessageFeed"];

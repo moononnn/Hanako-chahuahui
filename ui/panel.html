@@ -5714,7 +5714,52 @@
     let actionCloseTimer = null;
     const ACTION_BAR_GAP = 8;
     const ACTION_BAR_MARGIN = 8;
-    const FEED_EMOJIS = ["☕", "🍵", "🍭", "🧋", "🍪", "🍰", "🍓", "🍫"];
+    const FEED_FOODS = [
+      { emoji: "☕", key: "coffee", label: "咖啡" }, { emoji: "🍵", key: "tea", label: "茶" },
+      { emoji: "🍭", key: "lollipop", label: "棒棒糖" }, { emoji: "🧋", key: "boba", label: "奶茶" },
+      { emoji: "🍪", key: "cookie", label: "饼干" }, { emoji: "🍰", key: "cake", label: "蛋糕" },
+      { emoji: "🍓", key: "strawberry", label: "草莓" }, { emoji: "🍫", key: "chocolate", label: "巧克力" },
+    ];
+    const FEED_MOODS = [
+      { emoji: "😆", key: "happy", tone: "positive", label: "开心" },
+      { emoji: "🥰", key: "love", tone: "positive", label: "喜欢" },
+      { emoji: "🤩", key: "starry", tone: "positive", label: "星星眼" },
+      { emoji: "🥹", key: "moved", tone: "positive", label: "感动" },
+      { emoji: "😋", key: "drool", tone: "positive", label: "馋" },
+      { emoji: "🤗", key: "cuddle", tone: "positive", label: "贴贴" },
+      { emoji: "🙄", key: "eyeroll", tone: "negative", label: "翻白眼" },
+      { emoji: "😒", key: "pout", tone: "negative", label: "撇嘴" },
+      { emoji: "😑", key: "speechless", tone: "negative", label: "无语" },
+      { emoji: "💔", key: "cracked", tone: "negative", label: "裂开" },
+      { emoji: "😤", key: "grumpy", tone: "negative", label: "气鼓鼓" },
+      { emoji: "😅", key: "sweat", tone: "negative", label: "冒汗" },
+    ];
+    const FEED_EMOJIS = [...FEED_FOODS, ...FEED_MOODS].map((row) => row.emoji);
+    let feedEmotionTheme = "teacup";
+    function feedFoodMeta(emoji) { return FEED_FOODS.find((row) => row.emoji === emoji) || null; }
+    function feedMoodMeta(emoji) { return FEED_MOODS.find((row) => row.emoji === emoji) || null; }
+    function feedEmojiLabel(emoji) {
+      const meta = feedFoodMeta(emoji) || feedMoodMeta(emoji);
+      return meta?.label || emoji;
+    }
+    /** 食物与情绪都用同一枚小图片显示；未知旧字符退回原来的文字 emoji。 */
+    function feedEmojiNode(emoji) {
+      const known = Boolean(feedFoodMeta(emoji) || feedMoodMeta(emoji));
+      const mood = Boolean(feedMoodMeta(emoji));
+      const node = document.createElement("span");
+      node.className = `message-feed-emoji feed-emoji${known ? " has-icon" : ""}${mood ? " is-mood" : ""}`;
+      if (known) node.dataset.feedEmoji = emoji;
+      node.textContent = emoji;
+      return node;
+    }
+    function applyFeedEmotionTheme(theme) {
+      const next = theme === "oc" ? "oc" : "teacup";
+      const changed = feedEmotionTheme !== next;
+      feedEmotionTheme = next;
+      if (document.documentElement) document.documentElement.dataset.feedTheme = next;
+      if (changed && !messageFeedMenu.hidden) closeMessageFeed();
+      return next;
+    }
     function messageFeedItems(value) {
       const source = value && typeof value === "object" ? value : {};
       const rawItems = Array.isArray(source.items) ? source.items : (source.emoji ? [{ emoji: source.emoji, count: 1 }] : []);
@@ -5833,18 +5878,16 @@
       }
       if (!items.length) return;
       const feed = document.createElement("div");
-      feed.className = "message-feed";
+      const hasNegative = items.some((item) => feedMoodMeta(item.emoji)?.tone === "negative");
+      feed.className = `message-feed${hasNegative ? " has-negative" : ""}`;
       if (pieceIndex !== null) feed.dataset.piece = String(pieceIndex);
       const feedText = items.map((item) => `${item.emoji}${item.count > 1 ? `×${item.count}` : ""}`).join(" ");
       feed.hidden = !feedText;
-      feed.setAttribute("aria-label", feedText ? `已投喂${feedText}，数量按份计算` : "");
+      feed.setAttribute("aria-label", feedText ? `${hasNegative ? "已回应" : "已投喂"}${feedText}，数量按份计算` : "");
       for (const item of items) {
         const unit = document.createElement("span");
         unit.className = "message-feed-item";
-        const emoji = document.createElement("span");
-        emoji.className = "message-feed-emoji";
-        emoji.textContent = item.emoji;
-        unit.appendChild(emoji);
+        unit.appendChild(feedEmojiNode(item.emoji));
         if (item.count > 1) {
           const count = document.createElement("span");
           count.className = "message-feed-count";
@@ -5893,10 +5936,7 @@
       for (const item of items) {
         const unit = document.createElement("span");
         unit.className = "message-feed-item";
-        const emoji = document.createElement("span");
-        emoji.className = "message-feed-emoji";
-        emoji.textContent = item.emoji;
-        unit.appendChild(emoji);
+        unit.appendChild(feedEmojiNode(item.emoji));
         if (item.count > 1) {
           const count = document.createElement("span");
           count.className = "message-feed-count";
@@ -6070,8 +6110,6 @@
       feedRow = row;
       feedMessage = message;
       messageFeedMenu.replaceChildren();
-      const emojiRow = document.createElement("div");
-      emojiRow.className = "message-feed-emojis";
       const rawPiece = Number(row?.__feedPiece);
       const pieceIndex = Number.isInteger(rawPiece) && rawPiece >= 0 ? rawPiece : null;
       // 整条消息还没有任何分片账（旧数据）时，菜单仍按总账亮；有分片就按这一片亮。
@@ -6079,14 +6117,29 @@
       const fedHere = pieceIndex !== null && hasPieces
         ? messageFeedItemsByPiece(message.feedByPiece, pieceIndex)
         : messageFeedItems(message.feed);
-      for (const emoji of FEED_EMOJIS) {
-        const button = document.createElement("button");
-        button.type = "button";
-        button.textContent = emoji;
-        button.title = `投喂${emoji}`;
-        button.className = fedHere.some((item) => item.emoji === emoji) ? "is-selected" : "";
-        button.addEventListener("click", () => void feedMessageOn(agentId, message.id, emoji, pieceIndex));
-        emojiRow.appendChild(button);
+      const groups = [
+        { key: "food", label: "投喂", hint: "投喂", items: FEED_FOODS },
+        { key: "positive", label: "心情", hint: "心情", items: FEED_MOODS.filter((row) => row.tone === "positive") },
+        { key: "negative", label: "轻踩", hint: "轻踩", items: FEED_MOODS.filter((row) => row.tone === "negative") },
+      ];
+      for (const group of groups) {
+        const groupLabel = document.createElement("div");
+        groupLabel.className = `message-feed-group-label${group.key === "negative" ? " is-negative" : ""}`;
+        groupLabel.textContent = group.label;
+        const emojiRow = document.createElement("div");
+        emojiRow.className = "message-feed-emojis";
+        emojiRow.dataset.group = group.key;
+        for (const item of group.items) {
+          const button = document.createElement("button");
+          button.type = "button";
+          button.title = `${group.hint}：${item.label}`;
+          button.setAttribute("aria-label", button.title);
+          button.className = fedHere.some((row) => row.emoji === item.emoji) ? "is-selected" : "";
+          button.appendChild(feedEmojiNode(item.emoji));
+          button.addEventListener("click", () => void feedMessageOn(agentId, message.id, item.emoji, pieceIndex));
+          emojiRow.appendChild(button);
+        }
+        messageFeedMenu.append(groupLabel, emojiRow);
       }
       const divider = document.createElement("span");
       divider.className = "message-feed-divider";
@@ -6108,7 +6161,7 @@
         // 只有真纠错过用法的图才有可同步的东西，先问一声，没东西就不往菜单里塞。
         if (collectId) void paintStickerCorrectionAction(row, agentId, collectId);
       }
-      messageFeedMenu.append(emojiRow, divider, actionRow);
+      messageFeedMenu.append(divider, actionRow);
       row.classList.add("feed-open");
       messageFeedMenu.hidden = false;
       messageFeedMenu.style.left = "-9999px";
@@ -7968,6 +8021,7 @@
       // 伙伴那侧不在这里——ta 的是按人算的，由拉线程那一轮给（见 openPartner）。
       applyBubbleSkin(data.bubbleSkin, lastPartnerSkin);
       actionEmoji = new Map((data.actionStyles ?? []).map((style) => [style.id, style.emoji]));
+      applyFeedEmotionTheme(data.feedEmotionTheme);
       // 账本读到坏文件时后端会把坏的挪走留档，这里告诉她一声，别让数据静默消失
       if (data.dataWarning) {
         setStatus(`有一份数据读到损坏，已经挪走留档（${data.dataWarning.file}），这次按空的算了。`);

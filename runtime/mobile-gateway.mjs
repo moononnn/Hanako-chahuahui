@@ -472,7 +472,7 @@ export function createMobileGateway(options = {}) {
   async function serveAsset(res, name) {
     // Only the fixed illustration directory may nest; arbitrary paths remain forbidden.
     const ext = path.posix.extname(name).toLowerCase();
-    if (!ASSET_EXT.has(ext) || !/^(?:illustrated-bubbles\/)?[A-Za-z0-9][A-Za-z0-9._-]{0,80}$/.test(name)) {
+    if (!ASSET_EXT.has(ext) || !/^(?:(?:illustrated-bubbles|reactions\/food|reactions\/teacup|reactions\/oc)\/)?[A-Za-z0-9][A-Za-z0-9._-]{0,80}$/.test(name)) {
       return json(res, 404, { ok: false, error: { message: "没有这个资源" } });
     }
     try {

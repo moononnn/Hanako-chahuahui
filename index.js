@@ -79,6 +79,7 @@ import { registerUsageQuery } from "./lib/usage-query.js";
 import { collectUsage } from "./lib/usage-stats.js";
 import { recordUsageCall } from "./lib/usage-book.js";
 import { registerPersonalityTool } from "./lib/personality-tool.js";
+import { FEED_EMOJIS, FEED_FOODS, FEED_MOODS, normalizeFeedEmotionTheme } from "./lib/reactions.js";
 import { registerListenTogetherTool } from "./lib/listen-together-tool.js";
 import { readCallAction, nextInvite, withdrawsInvite, promisedTrack, requestedSong } from './lib/call-actions.js';
 import { TOGETHER_TOOL, TOGETHER_TOOL_NAME, createTogetherChatTool, asksMusicInvite, unconfirmedInvite } from "./lib/listen-together-chat.js";
@@ -787,8 +788,6 @@ let USER_NAME = "对方";
 const USER_NAME_FALLBACK = "对方";
 /** 头像图片的读取范围：伙伴的、她自己的 */
 const AVATAR_TTL_MS = 5 * 60 * 1000;
-const FEED_EMOJIS = Object.freeze(["☕", "🍵", "🍭", "🧋", "🍪", "🍰", "🍓", "🍫"]);
-
 function describeError(error) {
   if (error == null) return { message: "null/undefined error" };
   if (typeof error === "string") return { message: error };
@@ -2867,6 +2866,8 @@ export function apply(ctx) {
     "globalGate", "quiet", "actionStyle", "messageAvatars", "messageRefine", "typingIndicator", "myActionTail",
     // 聊天气泡的装扮：换一套壳，认白名单里的那几套。
     "bubbleSkin",
+    // 情绪符号的图标皮肤：茶杯（默认）或 OC 小头。
+    "feedEmotionTheme",
     "rhythmEnabled", "rhythmStyleEnabled", "rhythmProactiveEnabled", "rhythmResetAt", "voiceEnabled", "voiceDelivery", "voiceProfiles", "voiceProfile", "videoShareMaxPerDay",
     // 允许伙伴主动打电话过来（2026-12-13）：默认关，属于主动联系那一层。
     "callInviteEnabled",
@@ -2989,6 +2990,11 @@ export function apply(ctx) {
       const skin = String(patch.bubbleSkin ?? "").trim();
       if (!BUBBLE_SKINS.some((row) => row.id === skin)) throw new Error("气泡装扮没有这一套");
       patch.bubbleSkin = normalizeBubbleSkin(skin);
+    }
+    if (Object.prototype.hasOwnProperty.call(patch, "feedEmotionTheme")) {
+      const theme = String(patch.feedEmotionTheme ?? "").trim();
+      if (theme !== "teacup" && theme !== "oc") throw new Error("情绪图标没有这一套");
+      patch.feedEmotionTheme = normalizeFeedEmotionTheme(theme);
     }
     // 图片留多久：只收认得的那几档，其余一律回默认。
     if (Object.prototype.hasOwnProperty.call(patch, "imageRetentionDays")) {
@@ -15629,6 +15635,10 @@ export function apply(ctx) {
             // 它跟着人跟人走，由 /thread/:agentId 单独给（partnerSkin）。
             bubbleSkin: globalSettings.bubbleSkin,
             partnerSkins: PARTNER_SKIN_IDS,
+            // 投喂菜单：食物固定，情绪符号跟着设置换皮肤。
+            feedEmotionTheme: normalizeFeedEmotionTheme(globalSettings.feedEmotionTheme),
+            feedFoods: FEED_FOODS,
+            feedMoods: FEED_MOODS,
             // 聊天窗那条淡字前面的表情：跟叫法表同源，不在前端另拄一份
             actionStyles: ACTION_STYLES.map((s) => ({ id: s.id, emoji: s.emoji })),
           });
@@ -20685,7 +20695,7 @@ export function apply(ctx) {
           return stampMobileHtml(fs.readFileSync(mobilePagePath, "utf8"));
         }
         if (op === "mobile.asset") {          const assetName = String(payload?.name ?? "");
-          if (!/^(?:illustrated-bubbles\/)?[A-Za-z0-9][A-Za-z0-9._-]{0,80}$/.test(assetName)) throw new Error("资源名不对");
+          if (!/^(?:(?:illustrated-bubbles|reactions\/food|reactions\/teacup|reactions\/oc)\/)?[A-Za-z0-9][A-Za-z0-9._-]{0,80}$/.test(assetName)) throw new Error("资源名不对");
           const bytes = fs.readFileSync(path.join(mobileAssetsDir, assetName));
           return { base64: bytes.toString("base64"), type: assetMime(assetName) };
         }
@@ -20706,6 +20716,7 @@ export function apply(ctx) {
             agentId,
             meSkin: globalSettings.bubbleSkin ?? null,
             taSkin: data.partnerSkin ?? partnerSkinFor(agentId) ?? null,
+            feedEmotionTheme: normalizeFeedEmotionTheme(globalSettings.feedEmotionTheme),
             // 头像开关跟桌面同一份设置：桌面关着，手机也不显示。
             showAvatars: Boolean(globalSettings.messageAvatars),
             background: partnerSettings.background ?? null,

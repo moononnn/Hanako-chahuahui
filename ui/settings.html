@@ -213,6 +213,13 @@
         <div class="skin-picker" id="bubble-skin-picker"></div>
         <p class="skin-partner-note" id="bubble-skin-partner-note">伙伴自行选择气泡。</p>
       </article>
+      <article class="setting-card" id="mood-theme-card">
+        <div class="setting-copy">
+          <h3>情绪图标</h3>
+          <p>投喂里的心情和轻踩用哪套小图；吃的八样不变。</p>
+        </div>
+        <div class="mood-theme-picker" id="mood-theme-picker"></div>
+      </article>
       <div class="section-head roomy">
         <div><h2>双击伙伴头像</h2></div>
       </div>
@@ -1771,6 +1778,7 @@
         : "";
       document.getElementById("my-action-text").value = globalSettings.myActionTail ?? "";
       paintBubbleSkins();
+      paintMoodThemes();
       const overrideInput = document.getElementById("user-name-override");
     if (overrideInput) overrideInput.value = globalSettings.userNameOverride ?? globalSettings.effectiveUserName ?? "";
       paintGlobalChoices();
@@ -3365,6 +3373,44 @@
      * 这不是摆设：它让人看到「ta 真的自己换了」，而不用点进聊天逐条猜。
      * 拿不到（没算过心情、或那位伙伴今天没得换）就不提具体名字。
      */
+    /** 情绪图标：茶杯（默认）与我的 OC 小头，两套都在分享包里。 */
+    const MOOD_THEMES = [
+      { id: "teacup", label: "茶杯情绪", hint: "奶白小茶杯，温和耐看" },
+      { id: "oc", label: "我的 OC 小头", hint: "棕发月牙、雪花蝴蝶结" },
+    ];
+    function paintMoodThemes() {
+      const host = document.getElementById("mood-theme-picker");
+      if (!host) return;
+      const current = globalSettings.feedEmotionTheme === "oc" ? "oc" : "teacup";
+      host.replaceChildren();
+      for (const theme of MOOD_THEMES) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = `mood-theme-pick${theme.id === current ? " on" : ""}`;
+        button.setAttribute("aria-pressed", String(theme.id === current));
+        const sample = document.createElement("span");
+        sample.className = "mood-sample";
+        for (const iconKey of ["happy", "love", "speechless", "eyeroll"]) {
+          const img = document.createElement("img");
+          img.src = `assets/reactions/${theme.id}/${iconKey}.png`;
+          img.alt = "";
+          sample.appendChild(img);
+        }
+        const text = document.createElement("span");
+        text.className = "mood-theme-pick-text";
+        const name = document.createElement("strong");
+        name.textContent = theme.label;
+        const hint = document.createElement("small");
+        hint.textContent = theme.hint;
+        text.append(name, hint);
+        button.append(sample, text);
+        button.addEventListener("click", async () => {
+          if (await saveGlobal({ feedEmotionTheme: theme.id }, `情绪图标换成「${theme.label}」了`)) paintMoodThemes();
+        });
+        host.appendChild(button);
+      }
+    }
+
     function paintPartnerSkinNote() {
       const note = document.getElementById("bubble-skin-partner-note");
       if (!note) return;

@@ -363,9 +363,12 @@ test("聊天头部不暴露人格读取来源", () => {
 
 test("消息操作与投喂入口分开：操作悬停，投喂右键", () => {
   assert.match(panel, /event\.preventDefault\(\);[\s\S]{0,220}?openMessageFeed\(row, message, agentId, row\.__feedText, img\)/, "右键伙伴消息只打开投喂浮层（带图时多挂一排图片动件）");
-  assert.match(panel, /const FEED_EMOJIS = \["☕", "🍵", "🍭", "🧋", "🍪", "🍰", "🍓", "🍫"\]/);
+  assert.match(panel, /const FEED_FOODS = \[/);
+  assert.match(panel, /const FEED_MOODS = \[/);
+  assert.match(panel, /const FEED_EMOJIS = \[\.\.\.FEED_FOODS, \.\.\.FEED_MOODS\]\.map\(\(row\) => row\.emoji\)/);
   assert.match(panel, /messageFeedMenu\.className = "message-feed-menu"/);
-  assert.match(panel, /messageFeedMenu\.append\(emojiRow, divider, actionRow\)/, "投喂在上、消息操作在下");
+  assert.match(panel, /messageFeedMenu\.append\(groupLabel, emojiRow\)/, "投喂、心情、轻踩分成三排");
+  assert.match(panel, /messageFeedMenu\.append\(divider, actionRow\)/, "消息操作放在最后");
   assert.match(panel, /menuActionButton\("复制"/);
   assert.match(panel, /menuActionButton\("引用"/);
   assert.match(panel, /menuActionButton\("收藏"/);

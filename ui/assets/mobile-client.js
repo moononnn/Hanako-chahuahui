@@ -653,10 +653,36 @@ export function stickerIdOf(text) {
 // ─────────────────── 消息菜单：投喂 / 复制 / 引用 / 收藏（纯逻辑）───────────────────
 
 /**
- * 投喂菜单里那八枚，与桌面 panel.html 的 FEED_EMOJIS 同一份、顺序也不改。
+ * 投喂菜单：食物八件固定，情绪符号正面六枚 + 轻踩六枚，跟桌面 panel.html 同一份。
  * 手机这一份导出给测试直接比，不用去 parse 页面。
  */
-export const FEED_EMOJIS = Object.freeze(["☕", "🍵", "🍭", "🧋", "🍪", "🍰", "🍓", "🍫"]);
+export const FEED_FOODS = Object.freeze([
+  { emoji: "☕", key: "coffee", label: "咖啡" }, { emoji: "🍵", key: "tea", label: "茶" },
+  { emoji: "🍭", key: "lollipop", label: "棒棒糖" }, { emoji: "🧋", key: "boba", label: "奶茶" },
+  { emoji: "🍪", key: "cookie", label: "饼干" }, { emoji: "🍰", key: "cake", label: "蛋糕" },
+  { emoji: "🍓", key: "strawberry", label: "草莓" }, { emoji: "🍫", key: "chocolate", label: "巧克力" },
+]);
+export const FEED_MOODS = Object.freeze([
+  { emoji: "😆", key: "happy", tone: "positive", label: "开心" },
+  { emoji: "🥰", key: "love", tone: "positive", label: "喜欢" },
+  { emoji: "🤩", key: "starry", tone: "positive", label: "星星眼" },
+  { emoji: "🥹", key: "moved", tone: "positive", label: "感动" },
+  { emoji: "😋", key: "drool", tone: "positive", label: "馋" },
+  { emoji: "🤗", key: "cuddle", tone: "positive", label: "贴贴" },
+  { emoji: "🙄", key: "eyeroll", tone: "negative", label: "翻白眼" },
+  { emoji: "😒", key: "pout", tone: "negative", label: "撇嘴" },
+  { emoji: "😑", key: "speechless", tone: "negative", label: "无语" },
+  { emoji: "💔", key: "cracked", tone: "negative", label: "裂开" },
+  { emoji: "😤", key: "grumpy", tone: "negative", label: "气鼓鼓" },
+  { emoji: "😅", key: "sweat", tone: "negative", label: "冒汗" },
+]);
+export const FEED_EMOJIS = Object.freeze([...FEED_FOODS, ...FEED_MOODS].map((row) => row.emoji));
+export function feedEmojiKnown(emoji) {
+  return Boolean(FEED_FOODS.some((row) => row.emoji === emoji) || FEED_MOODS.some((row) => row.emoji === emoji));
+}
+export function feedMoodTone(emoji) {
+  return FEED_MOODS.find((row) => row.emoji === emoji)?.tone || "positive";
+}
 /** 按住多久算长按。手机上 500ms 已经明显长于一次普通点击。 */
 export const LONG_PRESS_MS = 500;
 /** 长按开完菜单之后，点图/点语音要多长时间内算“这一下不算”。 */
@@ -1102,6 +1128,7 @@ export function startMobileClient(doc = document, { analyzeBackground = analyzeB
     together: null,
     togetherBusy: false,
     melody: { meSkin: null, taSkin: null, showAvatars: false },
+    feedTheme: "teacup",
     quote: null,
     draftImage: null,
     draftUrl: "",
@@ -2279,6 +2306,16 @@ export function startMobileClient(doc = document, { analyzeBackground = analyzeB
     }
   }
 
+  function feedEmojiSpan(emoji) {
+    const span = doc.createElement("span");
+    const known = feedEmojiKnown(emoji);
+    const mood = FEED_MOODS.some((row) => row.emoji === emoji);
+    span.className = `message-feed-emoji feed-emoji${known ? " has-icon" : ""}${mood ? " is-mood" : ""}`;
+    if (known) span.setAttribute("data-feed-emoji", emoji);
+    span.textContent = emoji;
+    return span;
+  }
+
   function openMenu(row, message, pieceText = "") {
     if (!row || row.isConnected === false || !actionableMessage(message)) return;
     if (!targetAlive(state.thread.agentId, message.id)) return;
@@ -2294,22 +2331,35 @@ export function startMobileClient(doc = document, { analyzeBackground = analyzeB
     const action = actionKind(message);
     const feedable = !action && feedableMessage(message);
     if (feedable) {
-      const emojiRow = doc.createElement("div");
-      emojiRow.className = "message-feed-emojis";
       const already = new Set(messageFeedItems(message.feed).map((item) => item.emoji));
-      for (const emoji of FEED_EMOJIS) {
-        const button = doc.createElement("button");
-        button.type = "button";
-        button.textContent = emoji;
-        button.title = `投喂${emoji}`;
-        button.className = already.has(emoji) ? "is-selected" : "";
-        button.disabled = actionBusy.has(`feed:${menuAgent}:${message.id}`);
-        button.addEventListener("click", () => void feedMessage(message, emoji));
-        emojiRow.append(button);
+      const groups = [
+        { key: "food", label: "投喂", hint: "投喂", items: FEED_FOODS },
+        { key: "positive", label: "心情", hint: "心情", items: FEED_MOODS.filter((row) => row.tone === "positive") },
+        { key: "negative", label: "轻踩", hint: "轻踩", items: FEED_MOODS.filter((row) => row.tone === "negative") },
+      ];
+      for (const group of groups) {
+        const groupLabel = doc.createElement("div");
+        groupLabel.className = `message-feed-group-label${group.key === "negative" ? " is-negative" : ""}`;
+        groupLabel.textContent = group.label;
+        const emojiRow = doc.createElement("div");
+        emojiRow.className = "message-feed-emojis";
+        emojiRow.dataset.group = group.key;
+        for (const item of group.items) {
+          const button = doc.createElement("button");
+          button.type = "button";
+          button.title = `${group.hint}：${item.label}`;
+          button.setAttribute("aria-label", button.title);
+          button.className = already.has(item.emoji) ? "is-selected" : "";
+          button.disabled = actionBusy.has(`feed:${menuAgent}:${message.id}`);
+          button.append(feedEmojiSpan(item.emoji));
+          button.addEventListener("click", () => void feedMessage(message, item.emoji));
+          emojiRow.append(button);
+        }
+        feedMenu.append(groupLabel, emojiRow);
       }
       const divider = doc.createElement("span");
       divider.className = "message-feed-divider";
-      feedMenu.append(emojiRow, divider);
+      feedMenu.append(divider);
     }
     const actionRow = doc.createElement("div");
     actionRow.className = "message-feed-actions";
@@ -2519,15 +2569,13 @@ export function startMobileClient(doc = document, { analyzeBackground = analyzeB
     if (!items.length) return "";
     const text = formatMessageFeed(message.feed);
     const feed = doc.createElement("div");
-    feed.className = "message-feed";
-    feed.setAttribute("aria-label", `已投喂${text}，数量按份计算`);
+    const hasNegative = items.some((item) => feedMoodTone(item.emoji) === "negative");
+    feed.className = `message-feed${hasNegative ? " has-negative" : ""}`;
+    feed.setAttribute("aria-label", `${hasNegative ? "已回应" : "已投喂"}${text}，数量按份计算`);
     for (const item of items) {
       const unit = doc.createElement("span");
       unit.className = "message-feed-item";
-      const emoji = doc.createElement("span");
-      emoji.className = "message-feed-emoji";
-      emoji.textContent = item.emoji;
-      unit.append(emoji);
+      unit.append(feedEmojiSpan(item.emoji));
       if (item.count > 1) {
         const count = doc.createElement("span");
         count.className = "message-feed-count";
@@ -2560,10 +2608,7 @@ export function startMobileClient(doc = document, { analyzeBackground = analyzeB
     for (const item of items) {
       const unit = doc.createElement("span");
       unit.className = "message-feed-item";
-      const emoji = doc.createElement("span");
-      emoji.className = "message-feed-emoji";
-      emoji.textContent = item.emoji;
-      unit.append(emoji);
+      unit.append(feedEmojiSpan(item.emoji));
       if (item.count > 1) {
         const count = doc.createElement("span");
         count.className = "message-feed-count";
@@ -3147,6 +3192,12 @@ export function startMobileClient(doc = document, { analyzeBackground = analyzeB
   }
 
   function commitPage(agentId, data, mode, metrics) {
+    const nextFeedTheme = data?.feedEmotionTheme === "oc" ? "oc" : "teacup";
+    if (nextFeedTheme !== state.feedTheme) {
+      state.feedTheme = nextFeedTheme;
+      try { doc.documentElement?.setAttribute("data-feed-theme", nextFeedTheme); } catch { /* 测试壳没有 documentElement 也不挡这一轮 */ }
+      state.rendered = emptyRendered();
+    }
     const prevHeight = msgs.scrollHeight;
     const prevTop = msgs.scrollTop;
     const coresBefore = state.thread.messages.map(coreSignatureOf);

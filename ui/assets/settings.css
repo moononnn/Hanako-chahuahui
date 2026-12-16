@@ -642,6 +642,29 @@ textarea { min-height: 104px; resize: vertical; line-height: 1.6; }
 /* 伙伴那侧不归这里管：一句说明摆在选择器下面，不占卡片也不伪装成开关 */
 .skin-partner-note { margin: 12px 0 0; font-size: 12px; color: var(--ink-faint); line-height: 1.6; }
 
+/* 情绪图标：两张并排的小卡，各自带四枚小样 */
+.mood-theme-picker { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 14px; }
+.mood-theme-pick {
+  display: flex; align-items: center; gap: 12px; padding: 10px 12px; text-align: left;
+  border: 1px solid var(--line); border-radius: var(--r-md);
+  background: var(--surface); color: var(--ink); cursor: pointer;
+  transition: border-color 160ms ease, box-shadow 160ms ease, transform 120ms var(--ease-out);
+}
+.mood-theme-pick:hover { border-color: var(--mint); }
+.mood-theme-pick.on { border-color: var(--mint); background: var(--mint-soft); box-shadow: 0 0 0 2px rgba(93, 174, 142, .16); }
+.mood-theme-pick:focus-visible { outline: 2px solid var(--mint); outline-offset: 2px; }
+.mood-theme-pick .mood-sample {
+  flex: none; display: flex; gap: 3px; padding: 6px 7px; border-radius: 10px;
+  background: var(--paper); box-shadow: inset 0 0 0 1px var(--line-soft);
+}
+.mood-theme-pick .mood-sample img { width: 26px; height: 26px; display: block; object-fit: contain; }
+.mood-theme-pick-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.mood-theme-pick-text strong { font-size: 13.5px; color: var(--ink); }
+.mood-theme-pick-text small { font-size: 12px; color: var(--ink-soft); line-height: 1.5; }
+@media (max-width: 560px) {
+  .mood-theme-picker { grid-template-columns: 1fr; }
+}
+
 
 /* 地区下拉（省 / 市 / 区县）：三个一排，窄屏自己叠起来。
    下拉本身走 beautify-select 的手帐风外壳，这里只管版式。 */

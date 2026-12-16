@@ -1,0 +1,116 @@
+/**
+ * 情绪图标主题与轻踩（2026-12-15）。
+ *
+ * 吃的八样不动，情绪符号正负各六枚；图标分茶杯（默认）和 OC 两套，
+ * 全局设置能切换，桌面 / 手机 / 设置页都带同一条主题；轻踩要让伙伴读得出负面意思。
+ */
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+
+import { bootChahuahui } from "./helpers/app-harness.js";
+import { FEED_EMOJIS, FEED_FOODS, FEED_MOODS } from "../lib/reactions.js";
+import { threadToMessages } from "../lib/prompt.js";
+
+const HERE = new URL("..", import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1");
+const read = (rel) => fs.readFileSync(path.join(HERE, rel), "utf8");
+
+test("图标素材齐了：食物八枚，茶杯与 OC 各十二枚，都在分享包里", () => {
+  assert.equal(FEED_FOODS.length, 8);
+  assert.equal(FEED_MOODS.length, 12);
+  assert.equal(FEED_MOODS.filter((row) => row.tone === "positive").length, 6);
+  assert.equal(FEED_MOODS.filter((row) => row.tone === "negative").length, 6);
+  assert.equal(FEED_EMOJIS.length, 20);
+  for (const row of FEED_FOODS) {
+    assert.ok(fs.existsSync(path.join(HERE, "ui/assets/reactions/food", `${row.key}.png`)), `缺食物图标 ${row.key}`);
+  }
+  for (const theme of ["teacup", "oc"]) {
+    for (const row of FEED_MOODS) {
+      assert.ok(fs.existsSync(path.join(HERE, `ui/assets/reactions/${theme}/${row.key}.png`)), `缺 ${theme}/${row.key}`);
+    }
+  }
+});
+
+test("设置：默认茶杯，可切 OC；设置、伙伴、手机三条回包都跟着变", async (t) => {
+  const app = await bootChahuahui();
+  t.after(() => fs.rmSync(app.dataDir, { recursive: true, force: true }));
+
+  const firstSettings = await app.request("GET", "/settings");
+  assert.equal(firstSettings.body.global.feedEmotionTheme, "teacup", "默认是茶杯");
+  const firstPartners = await app.request("GET", "/partners");
+  assert.equal(firstPartners.body.feedEmotionTheme, "teacup");
+  assert.equal(firstPartners.body.feedFoods.length, 8);
+  assert.equal(firstPartners.body.feedMoods.length, 12);
+
+  const saved = await app.request("PUT", "/settings/global", { json: { feedEmotionTheme: "oc" } });
+  assert.equal(saved.status, 200, JSON.stringify(saved.body));
+  assert.equal(saved.body.global.feedEmotionTheme, "oc");
+  const afterPartners = await app.request("GET", "/partners");
+  assert.equal(afterPartners.body.feedEmotionTheme, "oc", "聊天窗轮询要拿到新主题");
+
+  const bad = await app.request("PUT", "/settings/global", { json: { feedEmotionTheme: "neko" } });
+  assert.notEqual(bad.status, 200, "不认得的主题不能悄悄存进去");
+  const afterBad = await app.request("GET", "/settings");
+  assert.equal(afterBad.body.global.feedEmotionTheme, "oc", "被拒的保存不改原值");
+
+  const source = read("index.js");
+  assert.match(source, /feedEmotionTheme: normalizeFeedEmotionTheme\(globalSettings\.feedEmotionTheme\)/, "手机 thread.get 也带当前主题");
+});
+
+test("投喂接口收新情绪字符，也照旧收老食物八件；乱写的仍拒绝", async (t) => {
+  const app = await bootChahuahui();
+  t.after(() => fs.rmSync(app.dataDir, { recursive: true, force: true }));
+  const row = app.store.appendMessage("nova", { role: "assistant", text: "哼" });
+
+  const negative = await app.request("POST", `/thread/nova/feed/${row.id}`, { json: { emoji: "🙄" } });
+  assert.equal(negative.status, 200, JSON.stringify(negative.body));
+  assert.equal(negative.body.feed.items.find((item) => item.emoji === "🙄")?.count, 1);
+
+  const positive = await app.request("POST", `/thread/nova/feed/${row.id}`, { json: { emoji: "😆" } });
+  assert.equal(positive.status, 200);
+  const food = await app.request("POST", `/thread/nova/feed/${row.id}`, { json: { emoji: "🍓" } });
+  assert.equal(food.status, 200, "旧食物投喂照旧能用");
+
+  const bad = await app.request("POST", `/thread/nova/feed/${row.id}`, { json: { emoji: "👻" } });
+  assert.equal(bad.status, 400);
+});
+
+test("伙伴读到的轻踩写成人话：正面还是投喂，负面明说不认同、别硬顶", () => {
+  const rows = threadToMessages([
+    {
+      role: "assistant",
+      text: "就赖着吧",
+      at: "2026-12-15T12:00:00.000Z",
+      feed: { items: [{ emoji: "😆", count: 1 }, { emoji: "🙄", count: 2 }] },
+    },
+  ], 24, { userName: "用户" });
+  const text = rows[0].content[0].text;
+  assert.match(text, /用户给这条消息投喂了😆/);
+  assert.match(text, /轻踩了🙄×2/);
+  assert.match(text, /（翻白眼）/);
+  assert.match(text, /不认同/);
+  assert.match(text, /别硬顶/);
+});
+
+test("桌面、手机、设置页：三排菜单 + 情绪图标切换入口都接好", () => {
+  const panel = read("ui/panel.html");
+  const mobile = read("ui/assets/mobile-client.js");
+  const settings = read("ui/settings.html");
+  const css = read("ui/assets/panel.css");
+  const settingsCss = read("ui/assets/settings.css");
+
+  assert.match(panel, /tone: "negative"/);
+  assert.match(panel, /message-feed-group-label/);
+  assert.match(panel, /applyFeedEmotionTheme\(data\.feedEmotionTheme\)/);
+  assert.match(mobile, /FEED_MOODS/);
+  assert.match(mobile, /message-feed-group-label/);
+  assert.match(mobile, /nextFeedTheme !== state\.feedTheme/);
+  assert.match(mobile, /doc\.documentElement\?\.setAttribute\("data-feed-theme", nextFeedTheme\)/);
+  assert.match(settings, /id="mood-theme-picker"/);
+  assert.match(settings, /feedEmotionTheme: theme\.id/);
+  assert.match(settingsCss, /\.mood-theme-pick/);
+  assert.match(css, /:root\[data-feed-theme="oc"\] \.feed-emoji\[data-feed-emoji="😆"\]/);
+  assert.match(css, /reactions\/teacup\/happy\.png/);
+  assert.match(css, /reactions\/food\/strawberry\.png/);
+});

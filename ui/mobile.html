@@ -118,8 +118,13 @@
   .message-feed-menu { max-width: calc(100vw - 16px); }
   .message-feed-menu button { width: 42px; height: 42px; font-size: 21px; }
   .message-feed-menu .message-feed-emojis {
-    display: grid; grid-template-columns: repeat(4, 42px); gap: 2px;
+    display: grid; grid-template-columns: repeat(4, 42px); gap: 2px; justify-content: center;
   }
+  .message-feed-menu .message-feed-emojis[data-group="positive"],
+  .message-feed-menu .message-feed-emojis[data-group="negative"] {
+    grid-template-columns: repeat(3, 42px);
+  }
+  .message-feed-menu .message-feed-emoji.feed-emoji.has-icon { width: 28px; height: 28px; }
   .message-feed-menu .message-feed-actions { gap: 4px; }
   .message-feed-menu .message-menu-action {
     flex: 1 1 auto; min-width: 0; height: 42px; padding: 0 6px; font-size: 13px;

@@ -1243,6 +1243,14 @@ body.slot-embedded .chat.has-bg .composer::before {
 .message-feed-menu button:hover { transform: translateY(-1px); }
 .message-feed-emojis,
 .message-feed-actions { display: flex; align-items: center; justify-content: center; gap: 2px; }
+.message-feed-emojis { flex-wrap: wrap; }
+.message-feed-group-label {
+  align-self: flex-start; margin: 3px 5px 0;
+  color: var(--ink-faint); font-size: 10.5px; line-height: 1.2;
+}
+.message-feed-group-label.is-negative { color: #b27a78; }
+.message-feed-group-label:first-child { margin-top: 1px; }
+.message-feed-menu .message-feed-emoji.feed-emoji.has-icon { width: 23px; height: 23px; }
 .message-feed-divider { width: auto; height: 1px; margin: 2px 3px; background: var(--line-soft); }
 .message-feed-menu .message-menu-action {
   width: auto;
@@ -1256,6 +1264,7 @@ body.slot-embedded .chat.has-bg .composer::before {
 .message-feed {
   display: inline-flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 5px;
   min-height: 21px;
   margin-top: 5px;
@@ -1268,8 +1277,28 @@ body.slot-embedded .chat.has-bg .composer::before {
   line-height: 1;
   animation: feed-settle .18s ease-out;
 }
+.message-feed.has-negative {
+  border-color: #f1d9d9;
+  background: rgba(255, 247, 246, .9);
+}
 .message-feed-item { display: inline-flex; align-items: center; gap: 2px; }
 .message-feed-emoji { line-height: 1; }
+/* 食物和情绪符号各用一套小图；emoji 字符留在节点里，图标靠背景图换肤。 */
+.feed-emoji { display: inline-block; vertical-align: middle; line-height: 1; }
+.feed-emoji.has-icon {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  overflow: hidden;
+  color: transparent;
+  font-size: 0;
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: contain;
+}
+.message-feed .message-feed-emoji.feed-emoji.has-icon { width: 21px; height: 21px; }
+.message-feed .message-feed-emoji.feed-emoji.is-mood { width: 24px; height: 24px; }
+:root[data-feed-theme="oc"] .message-feed .message-feed-emoji.feed-emoji.is-mood { width: 26px; height: 26px; }
 .message-feed-count {
   display: inline-grid;
   min-width: 15px;
@@ -1277,12 +1306,46 @@ body.slot-embedded .chat.has-bg .composer::before {
   place-items: center;
   padding: 0 3px;
   border-radius: 999px;
-  color: var(--mint-deep);
-  background: var(--mint-soft);
+  color: var(--primary-ink);
+  background: var(--accent-soft);
   font-size: 10px;
   font-weight: 700;
   line-height: 1;
 }
+/* 食物八件 */
+.feed-emoji[data-feed-emoji="☕"] { background-image: url("reactions/food/coffee.png"); }
+.feed-emoji[data-feed-emoji="🍵"] { background-image: url("reactions/food/tea.png"); }
+.feed-emoji[data-feed-emoji="🍭"] { background-image: url("reactions/food/lollipop.png"); }
+.feed-emoji[data-feed-emoji="🧋"] { background-image: url("reactions/food/boba.png"); }
+.feed-emoji[data-feed-emoji="🍪"] { background-image: url("reactions/food/cookie.png"); }
+.feed-emoji[data-feed-emoji="🍰"] { background-image: url("reactions/food/cake.png"); }
+.feed-emoji[data-feed-emoji="🍓"] { background-image: url("reactions/food/strawberry.png"); }
+.feed-emoji[data-feed-emoji="🍫"] { background-image: url("reactions/food/chocolate.png"); }
+/* 情绪符号：默认茶杯，设置切到 OC 时整组换图 */
+.feed-emoji[data-feed-emoji="😆"] { background-image: url("reactions/teacup/happy.png"); }
+.feed-emoji[data-feed-emoji="🥰"] { background-image: url("reactions/teacup/love.png"); }
+.feed-emoji[data-feed-emoji="🤩"] { background-image: url("reactions/teacup/starry.png"); }
+.feed-emoji[data-feed-emoji="🥹"] { background-image: url("reactions/teacup/moved.png"); }
+.feed-emoji[data-feed-emoji="😋"] { background-image: url("reactions/teacup/drool.png"); }
+.feed-emoji[data-feed-emoji="🤗"] { background-image: url("reactions/teacup/cuddle.png"); }
+.feed-emoji[data-feed-emoji="🙄"] { background-image: url("reactions/teacup/eyeroll.png"); }
+.feed-emoji[data-feed-emoji="😒"] { background-image: url("reactions/teacup/pout.png"); }
+.feed-emoji[data-feed-emoji="😑"] { background-image: url("reactions/teacup/speechless.png"); }
+.feed-emoji[data-feed-emoji="💔"] { background-image: url("reactions/teacup/cracked.png"); }
+.feed-emoji[data-feed-emoji="😤"] { background-image: url("reactions/teacup/grumpy.png"); }
+.feed-emoji[data-feed-emoji="😅"] { background-image: url("reactions/teacup/sweat.png"); }
+:root[data-feed-theme="oc"] .feed-emoji[data-feed-emoji="😆"] { background-image: url("reactions/oc/happy.png"); }
+:root[data-feed-theme="oc"] .feed-emoji[data-feed-emoji="🥰"] { background-image: url("reactions/oc/love.png"); }
+:root[data-feed-theme="oc"] .feed-emoji[data-feed-emoji="🤩"] { background-image: url("reactions/oc/starry.png"); }
+:root[data-feed-theme="oc"] .feed-emoji[data-feed-emoji="🥹"] { background-image: url("reactions/oc/moved.png"); }
+:root[data-feed-theme="oc"] .feed-emoji[data-feed-emoji="😋"] { background-image: url("reactions/oc/drool.png"); }
+:root[data-feed-theme="oc"] .feed-emoji[data-feed-emoji="🤗"] { background-image: url("reactions/oc/cuddle.png"); }
+:root[data-feed-theme="oc"] .feed-emoji[data-feed-emoji="🙄"] { background-image: url("reactions/oc/eyeroll.png"); }
+:root[data-feed-theme="oc"] .feed-emoji[data-feed-emoji="😒"] { background-image: url("reactions/oc/pout.png"); }
+:root[data-feed-theme="oc"] .feed-emoji[data-feed-emoji="😑"] { background-image: url("reactions/oc/speechless.png"); }
+:root[data-feed-theme="oc"] .feed-emoji[data-feed-emoji="💔"] { background-image: url("reactions/oc/cracked.png"); }
+:root[data-feed-theme="oc"] .feed-emoji[data-feed-emoji="😤"] { background-image: url("reactions/oc/grumpy.png"); }
+:root[data-feed-theme="oc"] .feed-emoji[data-feed-emoji="😅"] { background-image: url("reactions/oc/sweat.png"); }
 .message-feed[hidden] { display: none; }
 /* ta 递过来的那份：靠右一点、底色更淡，跟用户投的那份一眼能分开 */
 .message-feed.from-partner {

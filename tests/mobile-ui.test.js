@@ -2038,7 +2038,12 @@ test("右键菜单：伙伴那条八枚投喂 + 复制/引用/收藏，自己那
   const menu = menuOf(h);
   assert.equal(menu.hidden, false);
   assert.equal(emojiRowOf(h).children.length, 8, "八枚投喂");
-  assert.deepEqual(emojiRowOf(h).children.map((button) => button.textContent), [...FEED_EMOJIS]);
+  const feedRows = allByClass(menuOf(h), "message-feed-emojis");
+  assert.deepEqual(feedRows.map((row) => row.children.map((button) => button.textContent)), [
+    [...FEED_EMOJIS].slice(0, 8),
+    [...FEED_EMOJIS].slice(8, 14),
+    [...FEED_EMOJIS].slice(14),
+  ], "投喂 / 心情 / 轻踩三排");
   assert.deepEqual(menuLabels(h), ["复制", "引用", "收藏"]);
 
   openMenuAt(h, 0); // 自己那条
