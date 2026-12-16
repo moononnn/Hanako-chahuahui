@@ -16,6 +16,7 @@ import fs from "node:fs";
 import { bootChahuahui } from "./helpers/app-harness.js";
 import { createStore } from "../lib/store.js";
 import { CHAT_SCENE } from "../lib/prompt.js";
+import { PARTNER_FEED_LIKE_MAX_PER_DAY } from "../lib/partner-feed.js";
 
 const AGENT = "nova";
 
@@ -89,7 +90,7 @@ test("模型没写标记就不贴，正文照说是干净的", async t => {
 });
 
 test("今天这份额度用完了：提示词里不再提，模型写了也不落", async t => {
-  const app = await boot(t, { liked: { day: new Date().toLocaleDateString("en-CA"), count: 2, lastAt: new Date().toISOString() } });
+  const app = await boot(t, { liked: { day: new Date().toLocaleDateString("en-CA"), count: PARTNER_FEED_LIKE_MAX_PER_DAY, lastAt: new Date().toISOString() } });
   const { prompt, userRow } = await sayAndReply(t, app, {
     text: "我又把那段代码重写了一遍",
     reply: "行啊你\n[投喂]",

@@ -4,6 +4,7 @@ import {
   FEED_ASSETS,
   FEED_SCAN_LIMIT,
   PARTNER_FEED_MAX_PER_DAY,
+  PARTNER_FEED_LIKE_MAX_PER_DAY,
   addPartnerFeed,
   buildFeedHint,
   detectFeedSignal,
@@ -315,10 +316,10 @@ test("回话时顺手点一下走另一本账，不跟沉默补位互相挤占",
   const silentUsedUp = { day: "2026-11-29", count: PARTNER_FEED_MAX_PER_DAY, lastAt: "2026-11-29T13:00:00.000Z" };
   assert.equal(gateFeed({ state: silentUsedUp, now }).ok, false);
   assert.equal(gateFeedLike({ state: null, now }).ok, true);
-  // 它自己也有上限与间隔
-  assert.equal(gateFeedLike({ state: { day: "2026-11-29", count: 2, lastAt: "2026-11-29T10:00:00.000Z" }, now }).ok, false);
-  assert.equal(gateFeedLike({ state: { day: "2026-11-29", count: 1, lastAt: "2026-11-29T13:00:00.000Z" }, now }).ok, false);
-  assert.equal(gateFeedLike({ state: { day: "2026-11-29", count: 1, lastAt: "2026-11-29T11:00:00.000Z" }, now }).ok, true);
+  // 它自己也有上限与间隔：一天四次、两次隔一小时
+  assert.equal(gateFeedLike({ state: { day: "2026-11-29", count: PARTNER_FEED_LIKE_MAX_PER_DAY, lastAt: "2026-11-29T10:00:00.000Z" }, now }).ok, false);
+  assert.equal(gateFeedLike({ state: { day: "2026-11-29", count: 1, lastAt: "2026-11-29T13:30:00.000Z" }, now }).ok, false);
+  assert.equal(gateFeedLike({ state: { day: "2026-11-29", count: 1, lastAt: "2026-11-29T12:30:00.000Z" }, now }).ok, true);
 });
 
 test("顺手点一下的标记摘干净，正文里的「投喂」两个字不动", () => {
@@ -335,5 +336,6 @@ test("顺手点一下的标记摘干净，正文里的「投喂」两个字不�
 test("顺手点一下的提示词写清这是动作不是话", () => {
   const hint = buildFeedHint();
   assert.match(hint, /\[投喂\]/);
-  assert.match(hint, /少见才值钱/);
+  assert.match(hint, /别每条都点/);
+  assert.match(hint, /日常小事/);
 });
