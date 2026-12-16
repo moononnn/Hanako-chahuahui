@@ -76,7 +76,7 @@ test("投喂接口收新情绪字符，也照旧收老食物八件；乱写的�
   assert.equal(bad.status, 400);
 });
 
-test("伙伴读到的正负都写成人话：心情带中文名，轻踩明说不认同、别硬顶", () => {
+test("伙伴读到的正负都写成人话：心情带中文名，轻踩明说不认同、别硬顶，且不夹在伙伴自己的回复里", () => {
   const rows = threadToMessages([
     {
       role: "assistant",
@@ -84,14 +84,18 @@ test("伙伴读到的正负都写成人话：心情带中文名，轻踩明说�
       at: "2026-12-15T12:00:00.000Z",
       feed: { items: [{ emoji: "😆", count: 1 }, { emoji: "🥹", count: 1 }, { emoji: "☕", count: 1 }, { emoji: "🙄", count: 2 }] },
     },
+    { role: "user", text: "你接着说吧", at: "2026-12-15T12:01:00.000Z" },
   ], 24, { userName: "用户" });
-  const text = rows[0].content[0].text;
-  assert.match(text, /用户给这条消息投喂了😆 🥹 ☕（开心、感动）/);
+  assert.doesNotMatch(rows[0].content[0].text, /投喂了|轻踩了/, "回复正文里不能混后台备注，模型会当成自己说过的话照抄");
+  const text = rows[1].content;
+  assert.match(text, /后台备注，不是她这轮说的话/);
+  assert.match(text, /用户给前面你那条消息投喂了😆 🥹 ☕（开心、感动）/);
   assert.doesNotMatch(text, /咖啡/, "食物不追加中文名");
   assert.match(text, /轻踩了🙄×2/);
   assert.match(text, /（翻白眼）/);
   assert.match(text, /不认同/);
   assert.match(text, /别硬顶/);
+  assert.match(text, /别把这条备注念出来/);
 });
 
 test("新增四枚在桌面、手机和图标表里都接齐：害羞/得意是心情，害怕/心虚是轻踩", () => {

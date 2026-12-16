@@ -263,15 +263,19 @@ test("她说「测一遍」就真去开：prompt 里写清了不许拿旧结果�
   assert.match(app, /canSubmitTest\(\) \? SUBMIT_TEST_TOOL_TEXT : ""/u);
 });
 
-test("聊天上下文会带入投喂，并明确这是回应但不强求展开话题", () => {
+test("聊天上下文会带入投喂，挂在下一句用户消息上而不是伙伴自己的历史回复里", () => {
   const rows = threadToMessages([
     { role: "assistant", text: "我刚想到一个小动作", at: "2026-09-15T15:22:00.000Z", feed: { emoji: "☕" } },
+    { role: "user", text: "嗯嗯", at: "2026-09-15T15:23:00.000Z" },
   ], 24, { userName: "用户" });
-  assert.match(rows[0].content[0].text, /用户给这条消息投喂了☕/);
-  assert.match(rows[0].content[0].text, /这是她的一个回应/);
-  assert.match(rows[0].content[0].text, /不代表她想继续展开/);
-  assert.equal(rows.length, 1);
-  assert.equal(rows[0].role, "assistant");
+  assert.doesNotMatch(rows[0].content[0].text, /投喂了|这是她的一个回应/, "不能夹在伙伴自己的历史回复里，免得被当自己的话复述");
+  assert.equal(rows.length, 2);
+  assert.equal(rows[1].role, "user");
+  assert.match(rows[1].content, /后台备注，不是她这轮说的话/);
+  assert.match(rows[1].content, /用户给前面你那条消息投喂了☕/);
+  assert.match(rows[1].content, /这是她的一个回应/);
+  assert.match(rows[1].content, /不代表她想继续展开/);
+  assert.match(rows[1].content, /嗯嗯/, "她自己这轮的话还在");
 });
 
 test("被问主动消息来由时，模型上下文保留可核对的跟进来源", () => {
