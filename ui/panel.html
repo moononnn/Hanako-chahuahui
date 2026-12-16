@@ -1585,6 +1585,8 @@
       musicIndex = index;
       musicTotal = musicQueue.tracks.length;
       if (musicQueue.source.listId) musicListId = musicQueue.source.listId;
+      // 队列来源换了，选择器上那张歌单的名字也得跟着换（一起听时它会指到 ta 的歌单）。
+      paintMusicTabs();
       paintMusicTracks();
     }
 
@@ -2700,8 +2702,14 @@
      * 改成「当前这张 + 下拉」：永远只占一行，多几首歌单也装得下。
      */
     function paintMusicTabs() {
-      const list = currentList();
-      if (el.musicPickerName) el.musicPickerName.textContent = list?.name ?? "还没有歌单";
+      // 当前这张不一定是她的：一起听时队列来源是 ta 的歌单，musicListId 就指到 ta 那儿了。
+      // currentList() 只认她自己的歌单（管理动作靠它把关），取名字不能走它，不然会误报「还没有歌单」。
+      const list = musicLists.find((one) => one.id === musicListId) ?? null;
+      if (el.musicPickerName) {
+        el.musicPickerName.textContent = list
+          ? (list.agentId ? `ta 的《${list.name}》` : list.name)
+          : "还没有歌单";
+      }
       if (el.musicPickerCount) el.musicPickerCount.textContent = list ? String(list.tracks.length) : "";
 
       el.musicTabs.innerHTML = "";
@@ -3329,12 +3337,14 @@
         return;
       }
 
+      // 一起听时这张可能是 ta 的歌单：拖顺序和移除都不该动到 ta 那儿。
+      const editable = !list.agentId;
       list.tracks.forEach((track) => {
         const row = document.createElement("div");
         row.className = `music-row${musicTrack && musicTrack.id === track.id ? " on" : ""}`;
         row.dataset.trackId = track.id;
         // 拖着排（2026-12-03）：她自己要的歌单顺序，不靠“新加的排最前”。
-        row.draggable = true;
+        row.draggable = editable;
         row.addEventListener("dragstart", (event) => {
           dragTrackId = track.id;
           row.classList.add("is-dragging");
@@ -3434,7 +3444,8 @@
           }
         };
 
-        act.append(play, del);
+        act.append(play);
+        if (editable) act.append(del);
         // 管理态才多一颗「复制到」：把这首抄进另一张歌单（2026-12-03）
         if (musicManageMode) {
           const copy = document.createElement("button");

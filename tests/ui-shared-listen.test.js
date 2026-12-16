@@ -70,6 +70,7 @@ function harness(names) {
     current: "nova",
     partners: [],
     musicLists: [],
+    musicListId: "",
     chatMusicTrack: null,
     lastTogetherPollAt: 0,
     calls: { refresh: 0, openPick: [], leave: 0, openStage: 0, status: [] },
@@ -78,7 +79,7 @@ function harness(names) {
   };
   const sandbox = { console, setTimeout, clearTimeout, Date };
   // 这些是模块级状态：函数里读写的都是同一份，必须走 getter，不能拷一份值。
-  for (const key of ["musicPlayback", "musicTrack", "musicQueue", "current", "partners", "musicLists", "chatMusicTrack", "lastTogetherPollAt"]) {
+  for (const key of ["musicPlayback", "musicTrack", "musicQueue", "current", "partners", "musicLists", "musicListId", "chatMusicTrack", "lastTogetherPollAt"]) {
     Object.defineProperty(sandbox, key, {
       get: () => state[key],
       set: (value) => { state[key] = value; },
@@ -418,4 +419,32 @@ test("伙伴邀请卡只摆真实曲目，不摆旧附言", () => {
   const state = row2.children[0].querySelector(".music-invite-state");
   assert.equal(state.dataset.inviteId, "inv-2", "状态节点带上场次身份，刷新时才不串场");
   assert.equal(state.textContent, "等 ta 回话…");
+});
+
+/* 一起听时队列来源是 ta 的歌单，选择器不能只认她自己的歌单（2026-12-16）。 */
+
+test("一起听时歌单选择器显示 ta 的歌单名，不报「还没有歌单」（2026-12-16）", () => {
+  const h = harness(["paintMusicTabs", "currentList"]);
+  h.state.musicLists = [
+    { id: "mine", name: "我喜欢的", agentId: "", tracks: [] },
+    { id: "theirs", name: "夜行的歌", agentId: "nova", tracks: [{ id: "t1" }, { id: "t2" }] },
+  ];
+  h.state.musicListId = "theirs";
+  h.api("paintMusicTabs")();
+  assert.equal(h.el.musicPickerName.textContent, "ta 的《夜行的歌》");
+  assert.equal(h.el.musicPickerCount.textContent, "2");
+  // 下拉菜单只列她自己的，不把 ta 的歌单当成可以切过去管的那张
+  assert.equal(h.el.musicTabs.children.length, 2, "她的歌单一行 + 新建歌单一行");
+
+  h.state.musicListId = "mine";
+  h.api("paintMusicTabs")();
+  assert.equal(h.el.musicPickerName.textContent, "我喜欢的");
+  assert.equal(h.el.musicPickerCount.textContent, "0");
+});
+
+test("队列换成 ta 的歌单：选择器跟着重画，ta 的歌单不让拖、不摆移除（2026-12-16）", () => {
+  assert.match(panel, /if \(musicQueue\.source\.listId\) musicListId = musicQueue\.source\.listId;\s*\n[^\n]*\n\s*paintMusicTabs\(\);\s*\n\s*paintMusicTracks\(\);/);
+  assert.match(panel, /const editable = !list\.agentId;/);
+  assert.match(panel, /row\.draggable = editable;/);
+  assert.match(panel, /act\.append\(play\);\s*\n\s*if \(editable\) act\.append\(del\);/);
 });

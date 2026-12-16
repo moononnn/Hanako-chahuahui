@@ -66,7 +66,9 @@ test("面板真的挂了拖动，也存了顺序", () => {
   const app = fs.readFileSync(new URL("../index.js", import.meta.url), "utf8");
   const css = fs.readFileSync(new URL("../ui/assets/panel.css", import.meta.url), "utf8");
 
-  assert.match(panel, /row\.draggable = true/);
+  // 拖拽只给她自己的歌单开（2026-12-16：ta 的歌单只看不翻）。
+  assert.match(panel, /row\.draggable = editable;/);
+  assert.match(panel, /const editable = !list\.agentId;/);
   assert.match(panel, /addEventListener\("dragstart"/);
   assert.match(panel, /addEventListener\("drop"/);
   assert.match(panel, /function reorderLocally\(list, fromId, toId, after\)/);
