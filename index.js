@@ -629,7 +629,7 @@ import {
 } from "./lib/host-image.js";
 import { normalizeImageTier, chatImagePrompt, parseChatImage, pickPhotoShare, pickPhotoOpportunity, pickPhotoMoment, pickReasonPhoto, pickSelfSticker, hasImagePromise, stripImagePromises, hasStickerPromise, photoSharePrompt, streetViewPhotoPrompt, shouldDegradePhotoShare, photoShareBlockers, imageSceneExclusions, IMAGE_TIERS, GLOBAL_IMAGE_LIMITS } from "./lib/chat-image.js";
 // 她按住说话的语音条（2026-12-07）：录音落盘 + 宿主转写，伙伴读到的是字。
-import { normalizeUserVoice, transcribeUserVoice } from "./lib/voice-input.js";
+import { normalizeUserVoice, transcribeUserVoice, tidyTranscript, TRANSCRIPT_TOLERANCE_TEXT } from "./lib/voice-input.js";
 // 今日穿搭（2026-11-26）：一天一套，跨天作废；只负责状态与提示词，不另开生图通道。
 import { readTodayLook, shouldShareOutfit, outfitPhotoPrompt, outfitConsistencyHint, apparelContextText } from "./lib/outfit.js";
 import { createImageQuota } from "./lib/image-quota.js";
@@ -16452,6 +16452,7 @@ export function apply(ctx) {
             renderPersona(persona, { userName: USER_NAME, nameFallback: true }),
             relationshipNote(effectiveRelationship(knowing), knowing.relationSeed),
             callSceneNote({ partnerName, userName: USER_NAME, initiatedBy: session.initiatedBy, note: session.note }),
+            TRANSCRIPT_TOLERANCE_TEXT,
             "像真的在讲电话：口语、短句，一到两句，最多六十个字；不分条、不写旁白或动作、不描述画面、不发链接、不念表情。",
             "听不清或不知道该说什么，就照实问一句，别硬接。",
             "电话里不能发一起听卡，也不要凭自己想法在挂断后补一张邀请。只有她在这通电话里明确开口要你邀她一起听歌、而你也答应了，才在道别那一轮句末加 [[INVITE_AFTER_CALL]]；没聊到听歌、只是闲聊别的事（壁纸、家务、今天忙什么），一律不加。她只是聊到某首歌、约改天、或者她说她来邀你，也不加。约定具体曲目就用《歌名》写清楚，没约定曲目才会邀你此刻正在放的；想取消约定用 [[CANCEL_INVITE]]。可以和挂断标记连用，别提前说已发。",
@@ -16794,12 +16795,13 @@ export function apply(ctx) {
        */
       async function transcribeHerVoice(hostCtx, filePath, bytes, format) {
         const config = normalizeTranscriptConfig(store.getGlobalSettings().voiceTranscript);
+        let result;
         if (config.source === "custom") {
           let data = bytes;
           if (!data) {
             try { data = fs.readFileSync(filePath); } catch { data = null; }
           }
-          const result = await transcribeWithCustomEndpoint({
+          result = await transcribeWithCustomEndpoint({
             fetchImpl: typeof hostCtx?.network?.fetch === "function" ? hostCtx.network.fetch.bind(hostCtx.network) : null,
             config,
             bytes: data,
@@ -16813,13 +16815,18 @@ export function apply(ctx) {
               kind: classifyTranscriptFailure(`${result.error ?? ""} ${result.message ?? ""}`),
             });
           }
-          return result;
+        } else {
+          result = await transcribeUserVoice(hostCtx, filePath, {
+            providerId: config.provider,
+            modelId: config.model,
+            language: config.language,
+          });
         }
-        return transcribeUserVoice(hostCtx, filePath, {
-          providerId: config.provider,
-          modelId: config.model,
-          language: config.language,
-        });
+        if (result?.ok) {
+          const tidy = tidyTranscript(result.text);
+          if (tidy) return { ...result, text: tidy };
+        }
+        return result;
       }
 
       // 第一段：收她的录音，只听这一件事。转成字就回，不在这里接话也不合成。

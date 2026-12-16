@@ -245,6 +245,8 @@ test('电话接话的提示词写清正在通话、这通是她打来的', async
   assert.match(prompt, /这通已经接通了/);
   assert.match(prompt, /这通电话是.+打给你（小花）的，你接了/);
   assert.match(prompt, /别喊她再打一通/);
+  assert.match(prompt, /同音错别字/);
+  assert.match(prompt, /按发音和上下文猜她的原意/);
 });
 
 test('ta 自己拨来的电话：提示词写清是它打去的，并带上接通时留的话', async t => {
@@ -270,6 +272,18 @@ test('ta 自己拨来的电话：提示词写清是它打去的，并带上接�
   assert.equal((await app.request('POST', '/call/end', { json: { agentId: AGENT, callId } })).body.saved, true);
   const receipt = reopenThread(app.dataDir, AGENT).find(row => row.kind === 'call');
   assert.equal(receipt.call.initiatedBy, 'partner', 'ta 打来的这通要记对方向');
+});
+
+test('电话转写先清碎标点：回包和通话记录都是整理后的句子', async t => {
+  const { app } = await boot(t, { asr: () => asrReady('我在。海南。里面跟。你。在。鼓捣呢？等弄好了之后给你看啊。') });
+  const callId = await startCall(app);
+  const heard = await listen(app, callId);
+  assert.equal(heard.body.ok, true, JSON.stringify(heard.body));
+  assert.equal(heard.body.transcript, '我在海南里面跟你在鼓捣呢？等弄好了之后给你看啊。');
+  await reply(app, callId, heard.body.turnId);
+  await app.request('POST', '/call/end', { json: { agentId: AGENT, callId } });
+  const receipt = reopenThread(app.dataDir, AGENT).find(row => row.kind === 'call');
+  assert.equal(receipt.call.turns[0].text, '我在海南里面跟你在鼓捣呢？等弄好了之后给你看啊。');
 });
 
 test('语音通话中途答应邀歌，下一轮按口头道别收尾，先归档后发卡', async t => {
