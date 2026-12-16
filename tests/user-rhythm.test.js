@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { analyzeUserRhythm, lateStartCue, userRhythmText } from "../lib/user-rhythm.js";
+import { analyzeUserRhythm, lateStartCue, timeRecallCue, userRhythmText } from "../lib/user-rhythm.js";
+import { recallMemoryEntries } from "../lib/memory.js";
 
 const row = (day, time, text = "早安哈~") => ({
   role: "user",
@@ -71,4 +72,23 @@ test("今天已经聊过就不重复报早间偏离", () => {
     row(21, "10:30", "我今天起晚了"),
   ];
   assert.equal(lateStartCue(messages, { now: new Date("2026-09-21T10:40:00+08:00") }), null);
+});
+
+test("早上检索带上起床线索：写过的起早习惯能被想起来（2026-12-17）", () => {
+  const morning = new Date("2026-12-17T07:30:00+08:00");
+  const noon = new Date("2026-12-17T15:00:00+08:00");
+  assert.match(timeRecallCue(morning), /起得早/);
+  assert.equal(timeRecallCue(noon), "");
+
+  const memory = {
+    longterm: [{
+      id: "lt_morning", kind: "fact", title: "每天起得早", text: "她每天都会起得很早。",
+      keys: ["每天", "起这么早"], sourceIds: ["m1"], at: "2026-12-15T23:39:04.972Z",
+      updatedAt: "2026-12-16T11:25:33.895Z", certainty: "held", note: "",
+    }],
+  };
+  // 她那句「你今天起的挺早嘛」跟条目本身对不上字，光靠原话想不起来
+  const said = "你今天起的挺早嘛 我这边不冷哇";
+  assert.deepEqual(recallMemoryEntries(memory, said), []);
+  assert.deepEqual(recallMemoryEntries(memory, `${said} ${timeRecallCue(morning)}`).map((row) => row.id), ["lt_morning"]);
 });

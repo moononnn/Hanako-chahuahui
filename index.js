@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 
 import { splitReply, stripTimeHeader } from "./lib/split.js";
 import { planTurn, DEFAULT_RHYTHM } from "./lib/rhythm.js";
-import { analyzeUserRhythm, userRhythmText } from "./lib/user-rhythm.js";
+import { analyzeUserRhythm, timeRecallCue, userRhythmText } from "./lib/user-rhythm.js";
 import { loadPersona, renderPersona, readPersonaUsage } from "./lib/persona.js";
 import { resolveUserDisplayName } from "./lib/host-user.js";
 import { isValidPartnerId } from "./lib/partner-id.js";
@@ -6871,7 +6871,7 @@ export function apply(ctx) {
     const photoStamp = threadStamp(agentId);
     const videoStamp = video || videoLoginNotice ? photoStamp : null;
     await loadUserName();
-    const memoryQuery = [reason?.kind === "interest" ? topic : "", reason?.text, hobby?.name, discovery?.text, seed?.title, video?.video?.title, news?.title, followup?.text, sceneEcho?.text, musicDropby?.track?.title, musicDropby?.track?.artists]
+    const memoryQuery = [reason?.kind === "interest" ? topic : "", reason?.text, hobby?.name, discovery?.text, seed?.title, video?.video?.title, news?.title, followup?.text, sceneEcho?.text, musicDropby?.track?.title, musicDropby?.track?.artists, timeRecallCue(new Date())]
       .filter((value) => typeof value === "string").join(" ");
     const memoryText = buildMemoryBlock(store.readMemory(agentId), { query: memoryQuery, sceneAware: true });
     // 主动开口也得是「ta 本人」在说话：跟面对面回复用同一份人格来源。
@@ -11638,12 +11638,15 @@ export function apply(ctx) {
     const partner = partners.find((row) => row.id === agentId);
     const memory = store.readMemory(agentId);
     const memoryQuery = windowed.filter((row) => !row.recalled).slice(-4).map((row) => row.text ?? "").join(" ");
-    const recalledEntries = recallMemoryEntries(memory, memoryQuery);
+    // 早上的检索多带一句跟起床有关的词（2026-12-17）：她说过好几回每天都这个点醒，
+    // 别又把她这个点来当成稀奇事问「今天怎么起这么早」。
+    const memoryRecallQuery = [memoryQuery, timeRecallCue(new Date())].filter(Boolean).join(" ");
+    const recalledEntries = recallMemoryEntries(memory, memoryRecallQuery);
     const recalledVideos = selectVideoShares(memory.videoSharing, memoryQuery, {
       recentMessageIds: windowed.slice(-4).filter((row) => row.role === "assistant" && !row.recalled).map((row) => row.id),
     });
     const feedbackEntries = [...recalledEntries, ...videoCognitions(recalledVideos)];
-    const memoryText = [buildMemoryBlock(memory, { query: memoryQuery, sceneAware: true }), videoRecallText(recalledVideos)].filter(Boolean).join("\n\n");
+    const memoryText = [buildMemoryBlock(memory, { query: memoryRecallQuery, sceneAware: true }), videoRecallText(recalledVideos)].filter(Boolean).join("\n\n");
     const feedbackStart = windowed.findLastIndex((row) => row.role === "assistant");
     const feedbackMessages = windowed.slice(feedbackStart + 1).filter((row) => row.role === "user" && !row.recalled).slice(-3);
     const feedbackPrompt = memoryFeedbackPrompt(feedbackEntries, feedbackMessages);
