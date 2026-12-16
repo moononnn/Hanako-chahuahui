@@ -82,6 +82,7 @@ import { registerPersonalityTool } from "./lib/personality-tool.js";
 import { FEED_EMOJIS, FEED_FOODS, FEED_MOODS, normalizeFeedEmotionTheme } from "./lib/reactions.js";
 import { registerListenTogetherTool } from "./lib/listen-together-tool.js";
 import { readCallAction, nextInvite, withdrawsInvite, promisedTrack, requestedSong, callSceneNote } from './lib/call-actions.js';
+import { callHangupGuidance } from './lib/call-hangup.js';
 import { TOGETHER_TOOL, TOGETHER_TOOL_NAME, createTogetherChatTool, asksMusicInvite, unconfirmedInvite } from "./lib/listen-together-chat.js";
 import { makeTogetherInviteId, togetherInviteId } from "./lib/listen-together-core.js";
 import { MUSIC_LOOKUP_TOOL, createMusicLookupTool } from "./lib/music-lookup-tool.js";
@@ -16432,6 +16433,7 @@ export function apply(ctx) {
       /** 电话里的那一句：只要口语、短、不分条，不描述画面也不发链接。 */
       async function draftCallReply(agentId, session) {
         const knowing = store.getKnowing(agentId);
+        const mood = store.getPartnerMood(agentId);
         const [persona, catalog, agentRef, partnerRows] = await Promise.all([
           getPersona(agentId), ctx.models.list(), agentDefaultModel(agentId), listPartners().catch(() => []),
         ]);
@@ -16456,7 +16458,7 @@ export function apply(ctx) {
             "像真的在讲电话：口语、短句，一到两句，最多六十个字；不分条、不写旁白或动作、不描述画面、不发链接、不念表情。",
             "听不清或不知道该说什么，就照实问一句，别硬接。",
             "电话里不能发一起听卡，也不要凭自己想法在挂断后补一张邀请。只有她在这通电话里明确开口要你邀她一起听歌、而你也答应了，才在道别那一轮句末加 [[INVITE_AFTER_CALL]]；没聊到听歌、只是闲聊别的事（壁纸、家务、今天忙什么），一律不加。她只是聊到某首歌、约改天、或者她说她来邀你，也不加。约定具体曲目就用《歌名》写清楚，没约定曲目才会邀你此刻正在放的；想取消约定用 [[CANCEL_INVITE]]。可以和挂断标记连用，别提前说已发。",
-            "不管谁打来的，你觉得聊完了、想去忙或不想继续，都可以主动结束电话。决定现在挂断时，先用自己的话道别，在最后加 [[END_CALL]]，说完就会挂断。还想聊、只是在问要不要挂或转述别人的话时不加。",
+            callHangupGuidance({ personality: knowing.personality, relationship: effectiveRelationship(knowing), mood }),
           ].filter(Boolean).join("\n\n"),
           messages: [...recent, ...said],
           catalog,

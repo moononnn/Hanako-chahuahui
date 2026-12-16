@@ -8,7 +8,7 @@ test('道别动作容忍尾标点；遗漏标记时只补明确、当下的伙�
     assert.equal(action.hangup, true, text);
     assert.ok(!action.text.includes('END_CALL'));
   }
-  for (const text of ['别挂','你先挂了吧？','我要不要先挂了？','我挂了你会不会生气','我挂了？','等下我挂了再聊','你说“我先挂了”','你刚刚说先挂了？','要是我挂了呢','我先不挂了','上次我挂了电话','电话里说「我先挂了」是什么意思','我挂了两件衣服']) assert.equal(readCallAction(text).hangup, false, text);
+  for (const text of ['别挂','你先挂了吧？','我要不要先挂了？','我挂了你会不会生气','我挂了？','等下我挂了再聊','你说“我先挂了”','你刚刚说先挂了？','要是我挂了呢','我先不挂了','上次我挂了电话','电话里说「我先挂了」是什么意思','我挂了两件衣服','那你先挂嘛，我等你','好，你先挂，我等你']) assert.equal(readCallAction(text).hangup, false, text);
 });
 
 test('邀歌约定可跨轮保留、撤回，不把提问、反向邀请或延期变成承诺', () => {

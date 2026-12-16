@@ -247,6 +247,9 @@ test('电话接话的提示词写清正在通话、这通是她打来的', async
   assert.match(prompt, /别喊她再打一通/);
   assert.match(prompt, /同音错别字/);
   assert.match(prompt, /按发音和上下文猜她的原意/);
+  assert.match(prompt, /挂电话的分寸/);
+  assert.match(prompt, /别每次她一说「那先挂了」/);
+  assert.match(prompt, /你先挂嘛，我等你/);
 });
 
 test('ta 自己拨来的电话：提示词写清是它打去的，并带上接通时留的话', async t => {
