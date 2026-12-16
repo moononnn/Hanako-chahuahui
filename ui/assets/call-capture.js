@@ -36,6 +36,32 @@ export const CALL_VAD = Object.freeze({
   minSegmentMs: 500,
 });
 
+/**
+ * 伙伴说话时的插话监听（2026-12-16）。
+ * 播放中麦克风不再整个关掉，而是留一个比正常开口更高的门槛：
+ * 连续响够 confirmMs 才认定是她在说话，立刻停播，并把她起音前 bufferMs 的声音一起接着收。
+ * 门槛留得高一点，是为了让扬声器漏回来的一点点回音不轻易把话截断。
+ */
+export const CALL_BARGEIN = Object.freeze({
+  startRms: 0.032,
+  keepRms: 0.016,
+  confirmMs: 180,
+  bufferMs: 900,
+});
+
+function pushBargeFrame(barge, frame, frameMs, sampleRate) {
+  barge.frames.push(frame);
+  barge.framesMs += frameMs;
+  while (barge.frames.length > 1 && barge.framesMs - frameMsOf(barge.frames[0], sampleRate) >= CALL_BARGEIN.bufferMs) {
+    barge.framesMs -= frameMsOf(barge.frames.shift(), sampleRate);
+  }
+  const level = frameRms(frame);
+  if (level >= CALL_BARGEIN.startRms) barge.speechMs += frameMs;
+  else if (barge.speechMs > 0 && level >= CALL_BARGEIN.keepRms) barge.speechMs += frameMs;
+  else barge.speechMs = Math.max(0, barge.speechMs - frameMs);
+  return barge.speechMs >= CALL_BARGEIN.confirmMs;
+}
+
 /** 一帧的均方根音量。纯函数，测试直接喂波形。 */
 export function frameRms(samples) {
   const length = Number(samples?.length) || 0;
@@ -295,6 +321,8 @@ export function createCallCapture(handlers = {}) {
     source: null,
     processor: null,
     sink: null,
+    /** 伙伴说话时的插话监听；不是 null 时保留一小段最近的声音，等确认她开口。 */
+    barge: null,
   };
 
   function teardown() {
@@ -315,6 +343,7 @@ export function createCallCapture(handlers = {}) {
     }
     stopStream(state.stream);
     state.stream = null;
+    state.barge = null;
     closeQuietly(context);
   }
 
@@ -417,13 +446,30 @@ export function createCallCapture(handlers = {}) {
     setTrackEnabled(!state.paused);
     processor.onaudioprocess = (event) => {
       if (state.closed) return;
-      if (segmenter.isPaused()) return; // 暂停时连拷贝都省了
       const input = event?.inputBuffer;
       if (!input) return;
       const channel = input.getChannelData(0);
       const frame = new Float32Array(channel.length);
       frame.set(channel);
-      const segment = segmenter.push(frame, context.sampleRate);
+      const rate = context.sampleRate;
+      if (state.barge) {
+        // 播放中的插话监听：先在小缓冲里等确认，确认前不往断句器里送。
+        const barge = state.barge;
+        const frameMs = (frame.length / rate) * 1000;
+        if (!pushBargeFrame(barge, frame, frameMs, rate)) return;
+        state.barge = null;
+        state.paused = false;
+        try { barge.onBargeIn?.(); } catch { /* 上层处理失败也照样接着收她的话 */ }
+        if (state.closed) return;
+        segmenter.setPaused(false);
+        for (const buffered of barge.frames) {
+          const segment = segmenter.push(buffered, rate);
+          if (segment && !state.closed) onSegment(segment);
+        }
+        return;
+      }
+      if (segmenter.isPaused()) return; // 暂停时连拷贝都省了
+      const segment = segmenter.push(frame, rate);
       if (!segment || state.closed) return;
       onSegment(segment);
     };
@@ -431,10 +477,29 @@ export function createCallCapture(handlers = {}) {
 
   function setPaused(value) {
     state.paused = Boolean(value);
+    state.barge = null;
     segmenter.setPaused(state.paused);
     // 不只是不收句：轨道本身也关掉，硬件那一路别再采（静音就是真静音）。
     setTrackEnabled(!state.paused);
     if (!state.paused) resumeIfSuspended();
+  }
+
+  /**
+   * 伙伴开始说话时打开插话监听，播完/出错时关掉。
+   * 打开时麦克风轨重新接上，但断句器仍保持暂停；只有确认她在说话，
+   * 才在 onBargeIn 里停播并把刚才缓冲的起音一起送进断句器。
+   */
+  function setBargeIn(enabled, onBargeIn = null) {
+    if (state.closed) return;
+    if (!enabled) {
+      state.barge = null;
+      if (state.stream) setTrackEnabled(!state.paused);
+      return;
+    }
+    if (!state.stream || !state.context) return;
+    state.barge = { frames: [], framesMs: 0, speechMs: 0, onBargeIn };
+    setTrackEnabled(true);
+    resumeIfSuspended();
   }
 
   function stop() {
@@ -447,7 +512,9 @@ export function createCallCapture(handlers = {}) {
     start,
     stop,
     setPaused,
+    setBargeIn,
     isPaused: () => state.paused,
+    isBargeIn: () => Boolean(state.barge),
     isRunning: () => Boolean(state.stream) && !state.closed,
     segmenter,
   };

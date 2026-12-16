@@ -19,6 +19,7 @@ import assert from "node:assert/strict";
 
 import {
   CALL_VAD,
+  CALL_BARGEIN,
   createCallCapture,
   createCallSegmenter,
   frameRms,
@@ -48,6 +49,7 @@ test('通话收尾：等播完再挂、手动挂断优先、语音失败保留�
         if (mode === 'noAudio') throw new Error('tts');
         return { audio: {} };
       },
+      armCallBargeIn: () => {},
       playCallAudio: async () => {
         if (mode === 'manual') live = { callId: 'new' };
         events.push('played');
@@ -315,6 +317,42 @@ function withFakeAudio(t, { getUserMedia, sampleRate = 16000, contextMode = "run
   return { processors, contexts, fakeStream, pushFrame };
 }
 
+test("播声音时也能插话：确认她开口就立刻回调停播，并把起音一起收进她那一句", async t => {
+  const stream = { current: null };
+  const env = withFakeAudio(t, {
+    getUserMedia: async () => {
+      stream.current = env.fakeStream();
+      return stream.current;
+    },
+  });
+  const segments = [];
+  const capture = createCallCapture({ onSegment: (segment) => segments.push(segment) });
+  await capture.start();
+  const frameSamples = 1024;
+  const feedLive = (samples) => {
+    for (let offset = 0; offset < samples.length; offset += frameSamples) {
+      const frame = Float32Array.from(samples.subarray(offset, Math.min(samples.length, offset + frameSamples)));
+      env.pushFrame(frame);
+    }
+  };
+  // 模拟伙伴开始说话：先暂停正常收句，再打开插话监听。
+  capture.setPaused(true);
+  assert.equal(stream.current.track.enabled, false);
+  let interrupted = 0;
+  capture.setBargeIn(true, () => { interrupted += 1; });
+  assert.equal(stream.current.track.enabled, true, "插话监听要把麦接上");
+  assert.equal(capture.isBargeIn(), true);
+  feedLive(silence(300));
+  assert.equal(interrupted, 0, "安静时不能误打断");
+  feedLive(tone(CALL_BARGEIN.confirmMs + 120, { amplitude: 0.25 }));
+  assert.equal(interrupted, 1, "她一开口就该立刻停播");
+  assert.equal(capture.isBargeIn(), false);
+  feedLive(silence(1000));
+  assert.equal(segments.length, 1, "插话那半句要从头收成她的一句");
+  assert.ok(segments[0].speechMs >= CALL_BARGEIN.confirmMs + 80, `起音不能被吞掉：${segments[0].speechMs}`);
+  capture.stop();
+});
+
 test("收音器：接上就收，断出来的句子交给上层，停掉后轨道与上下文都放掉", async t => {
   const stream = { current: null };
   const env = withFakeAudio(t, {
@@ -449,6 +487,9 @@ test("面板：接通就用 call-capture 播收音，三个接口按次序上字
   assert.match(block, /mimeType: "audio\/wav"/, "上传的是 wav");
   assert.match(block, /setPaused\(true\)/, "等请求/放声音前暂停收句");
   assert.match(block, /setPaused\(false\)/, "放完自动恢复收音");
+  assert.match(block, /armCallBargeIn\(session, turnSeq\)/, "回答响起来时打开插话监听");
+  assert.match(block, /capture\.setBargeIn\(true/, "麦克风在播放时留给插话监听");
+  assert.match(block, /session\.turnSeq \+= 1;\s*\n\s*session\.busy = false;\s*\n\s*stopCallPlayer\(session\)/, "插话要作废旧一轮并停播");
   assert.match(PANEL, /id="call-hold-text"[^>]*>静音</, "说话键改成静音");
   assert.match(block, /setCallHold\("继续听"/, "静音之后能恢复");
   assert.match(block, /capture\.stop\(\)/, "挂断要放掉收音器");

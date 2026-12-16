@@ -9460,7 +9460,7 @@
     // 安静时一句都不上传。她说一句 → 只把这一句发去听清（call/listen）→
     // 字幕一到就上屏 → 再要一句回话（call/reply）→ 字先上屏 →
     // 要合成（call/speak）→ 有声音就放，放完自动接着听。
-    // 等请求、放声音的时候暂停收句：伙伴从扬声器里出来的声音不能又录回去。
+    // 等请求时暂停收句；放声音时打开插话监听（门槛更高），她一开口就停播，把她的话收成新的一轮。
     //
     // 通话是会话制的：挂断、切伙伴、页面收起都会把这一场的 session 作废，
     // 每个 await 回来先核对 session，对不上就整段丢掉，不往新界面写。
@@ -9522,6 +9522,24 @@
       if (!entry) return;
       session.player = null;
       try { entry.settle(); } catch { /* 已经收过尾了 */ }
+    }
+
+    /**
+     * 伙伴说话时的插话监听（2026-12-16）：放声音的时候麦克风不再整个关掉，
+     * 听到她开口就立刻停播，并把当前这一轮作废，让她的话从头被收成新的一轮。
+     */
+    function armCallBargeIn(session, turnSeq) {
+      const capture = session?.capture;
+      if (!capture || session.muted) return false;
+      capture.setBargeIn(true, () => {
+        if (!callLiving(session) || session.turnSeq !== turnSeq) return;
+        session.turnSeq += 1;
+        session.busy = false;
+        stopCallPlayer(session);
+        setCallCaption("");
+        setCallState("在听你说话", "listening");
+      });
+      return true;
     }
 
     function playCallAudio(session, audio) {
@@ -9597,7 +9615,7 @@
      * 以前 greeting 是当一条系统小字「啪」地挂上去的，没有声音，一接起来就出戏。
      * 现在它跟对话里那些回话走同一条路：合成 → 播 → 字幕跟着声音出来 → 播完落进聊天流。
      */
-    async function playCallOpening(session, preset = {}) {
+    async function playCallOpening(session, preset = {}, openingSeq = null) {
       if (!callLiving(session)) return;
       const line = String(preset?.greeting ?? "").trim();
       const turnId = String(preset?.greetingTurnId ?? "");
@@ -9619,8 +9637,14 @@
       if (spoken?.audio) {
         setCallCaption(line);
         setCallState("正在说话", "speaking");
+        if (openingSeq !== null) armCallBargeIn(session, openingSeq);
         await playCallAudio(session, spoken.audio);
+        if (openingSeq !== null) session.capture?.setBargeIn(false);
         if (!callLiving(session)) return;
+        if (openingSeq !== null && session.turnSeq !== openingSeq) {
+          setCallCaption(""); // 开场白被她打断了，不算说完
+          return;
+        }
         setCallCaption("");
         callNote("ta", line);
       } else {
@@ -9697,7 +9721,9 @@
         if (spoken?.audio) {
           setCallCaption(replyText);
           setCallState("正在说话", "speaking");
+          armCallBargeIn(session, turnSeq);
           played = await playCallAudio(session, spoken.audio);
+          session.capture?.setBargeIn(false);
           if (stale()) return;
           setCallCaption("");
           callNote("ta", replyText);
@@ -9796,11 +9822,18 @@
             if (call !== session) return;
             if (el.callTimer) el.callTimer.textContent = callClock(Date.now() - session.startedAt);
           }, 1000);
-          // 接通之后先把 ta 的第一句放出来（语音 → 字幕 → 气泡），听完才开麦。
-          await playCallOpening(session, preset);
-          if (!callLiving(session)) return;
-          setCallState("在听你说话", "listening");
+          // 接通之后先把 ta 的第一句放出来（语音 → 字幕 → 气泡），放的时候也能插话。
+          const openingSeq = ++session.turnSeq;
+          session.busy = true;
           await startCallListening(session);
+          if (!callLiving(session)) return;
+          session.capture?.setPaused(true);
+          await playCallOpening(session, preset, openingSeq);
+          if (!callLiving(session)) return;
+          if (session.turnSeq === openingSeq) {
+            session.busy = false;
+            resumeListening(session);
+          }
           return;
         }
         // 她拨出去（2026-12-14）：先让那边响着。接不接、几秒接由 ta 当下的状态决定，
@@ -9836,11 +9869,18 @@
           if (call !== session) return;
           if (el.callTimer) el.callTimer.textContent = callClock(Date.now() - session.startedAt);
         }, 1000);
-        // 接通了：ta 先开口（语音 + 字幕），听完才开麦听她。
-        await playCallOpening(session, started);
+        // 接通了：ta 先开口（语音 + 字幕），放的时候也能插话。
+        const openingSeq = ++session.turnSeq;
+        session.busy = true;
+        await startCallListening(session);
         if (!callLiving(session)) return;
-        setCallState("在听你说话", "listening");
-        await startCallListening(session); // 接通就自动开麦，不用按键
+        session.capture?.setPaused(true);
+        await playCallOpening(session, started, openingSeq);
+        if (!callLiving(session)) return;
+        if (session.turnSeq === openingSeq) {
+          session.busy = false;
+          resumeListening(session);
+        }
       } catch (error) {
         if (call !== session) return;
         const message = String(error?.message || "这会儿打不通");
@@ -9873,6 +9913,9 @@
       if (!session.busy) {
         session.capture.setPaused(false);
         setCallState("在听你说话", "listening");
+      } else if (session.player) {
+        // 播到一半取消静音：把这句的插话监听接上。
+        armCallBargeIn(session, session.turnSeq);
       }
     }
 
