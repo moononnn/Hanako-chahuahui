@@ -16641,7 +16641,6 @@ export function apply(ctx) {
         const lastUser = [...store.getThread(agentId).messages].reverse().find((m) => m?.role === "user" && !m.recalled) ?? null;
         const gapMinutes = lastUser?.at ? (Date.now() - Date.parse(lastUser.at)) / 60000 : null;
         const spec = callAnswerSpec({
-          lastUserLine: lastUser?.text ?? "",
           lastTalkMinutes: Number.isFinite(gapMinutes) ? gapMinutes : null,
           busy: dial.busy,
           sleeping: dial.sleeping,

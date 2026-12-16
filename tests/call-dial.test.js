@@ -81,11 +81,19 @@ test("拒接：响两三声就挂，比响到底短得多；连着拨就不挂�
   assert.equal(redial.refuse, false);
 });
 
-test("接起来那句开场白的材料：深夜和忙都写得进去", () => {
-  const spec = callAnswerSpec({ now: new Date("2026-12-15T02:30:00+08:00"), busy: "heavy", lastUserLine: "我先睡了", lastTalkMinutes: 12 });
+test("接起来那句开场白的材料：深夜和忙都写得进去，不把旧聊天递进去当话头", () => {
+  const spec = callAnswerSpec({
+    now: new Date("2026-12-15T02:30:00+08:00"),
+    busy: "heavy",
+    lastUserLine: "你喜欢嘛？喜欢的话我们就去加点动效，然后就上架去！",
+    lastTalkMinutes: 50,
+  });
   assert.match(spec.userText, /凌晨/u);
   assert.match(spec.userText, /忙/u);
-  assert.match(spec.userText, /我先睡了/u);
+  assert.match(spec.userText, /最近一次说话是\s*50 分钟前/u);
+  assert.doesNotMatch(spec.userText, /你喜欢嘛|加点动效/u, "旧聊天那句不递进去，免得 ta 接起电话就答旧问题");
+  assert.match(spec.systemPrompt, /不是在接着聊天窗口往下回话/u);
+  assert.match(spec.systemPrompt, /别直接回答聊天里上一句旧话/u);
   assert.match(spec.systemPrompt, /二十字以内/u);
   // 睡着那条要压过忙：被吵醒的人不会先想工作。
   const asleep = callAnswerSpec({ now: new Date("2026-12-15T02:30:00+08:00"), sleeping: true, busy: "heavy" });

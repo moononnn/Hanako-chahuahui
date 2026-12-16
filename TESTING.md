@@ -15,7 +15,7 @@
 
 - 来处：她说“我想我这边也能跟伙伴一样，打电话不是秒接，而是根据伙伴的当前状态、熟悉程度啥的决定接不接、啥时候接”。后面又追加两条：要能直接拒接；聊天里那句“喂，是我”是啥。
 - 原来的：`/call/start` 建场即返回，开场白写死一句「接通了，我在听，你说吧」，点下去就是秒接。
-- 改：拆成两段。`POST /call/dial` 只回答接不接、几秒接（`lib/call-dial.js` 的 `planIncomingCall`：关系等级、工作忙档、睡眠、心情、性格暖度、刚聊完、连拨都算进去，最多响 22 秒）；`POST /call/answer` 才建会话并让 ta 现编开场白（`callAnswerSpec` 带时刻、忙/睡、刚聊完那句）。桌面通话页先“正在呼叫…”，等到点再进去；没接就把原因说成人话、停两秒多自己收。旧的 `/call/start` 留着当直连入口给测试与兜底。
+- 改：拆成两段。`POST /call/dial` 只回答接不接、几秒接（`lib/call-dial.js` 的 `planIncomingCall`：关系等级、工作忙档、睡眠、心情、性格暖度、刚聊完、连拨都算进去，最多响 22 秒）；`POST /call/answer` 才建会话并让 ta 现编开场白（`callAnswerSpec` 带时刻、忙/睡、隔了多久（不递聊天里上一句原话，免得接起电话就答旧问题，2026-12-16 修））。桌面通话页先“正在呼叫…”，等到点再进去；没接就把原因说成人话、停两秒多自己收。旧的 `/call/start` 留着当直连入口给测试与兜底。
 - “喂，是我”那句：是 ta 拨出去时写的 note（`appendCallInvite` 的 text），来电过期时 `appendCallInviteResult` 另落了一条“来电没人接”，原来那条没改，于是留下一个孤零零的开场句。修法：结果直接 patch 同一条（text + state），接通的就标 accepted；渲染层 ringing 只写“想给你打个电话”。
 - 拒接：`planIncomingCall` 在“不接”里再分一道 refuse：睡着 35%、忙 heavy 15%、情绪差 12%、刚认识 6%、其余 2%；连拨时一律不挂。拒接响 2.2～4.5 秒就挂，跟响满 22 秒在听感上能分开。
 - 验证：`node --test tests/call-dial.test.js tests/call-dial-routes.test.js tests/call.test.js tests/call-invite.test.js tests/call-chat.test.js tests/ui.test.js tests/chat-tool-table.test.js tests/settings-round-ui.test.js` → 261/261。路由层验了“熟到能接时 dial 给编号、answer 才出 callId 与开场白、同一编号第二次 409、只拨不接不落通话记录”与“拒接后聊天里只剩一条且 state=rejected、原话不留在聊天里”。
