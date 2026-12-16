@@ -19,7 +19,9 @@ import {
   normalizePartnerFeed,
   parseFeedMarker,
   pickFeedAsset,
+  pickPartnerReaction,
 } from "../lib/partner-feed.js";
+import { FEED_EMOJIS, FEED_MOODS } from "../lib/reactions.js";
 
 const at = (iso) => new Date(iso).toISOString();
 
@@ -316,15 +318,18 @@ test("回话时顺手点一下走另一本账，不跟沉默补位互相挤占",
   const silentUsedUp = { day: "2026-11-29", count: PARTNER_FEED_MAX_PER_DAY, lastAt: "2026-11-29T13:00:00.000Z" };
   assert.equal(gateFeed({ state: silentUsedUp, now }).ok, false);
   assert.equal(gateFeedLike({ state: null, now }).ok, true);
-  // 它自己也有上限与间隔：一天四次、两次隔一小时
+  // 它自己也有上限与间隔：一天十次、两次隔半小时
+  assert.equal(PARTNER_FEED_LIKE_MAX_PER_DAY, 10);
   assert.equal(gateFeedLike({ state: { day: "2026-11-29", count: PARTNER_FEED_LIKE_MAX_PER_DAY, lastAt: "2026-11-29T10:00:00.000Z" }, now }).ok, false);
-  assert.equal(gateFeedLike({ state: { day: "2026-11-29", count: 1, lastAt: "2026-11-29T13:30:00.000Z" }, now }).ok, false);
-  assert.equal(gateFeedLike({ state: { day: "2026-11-29", count: 1, lastAt: "2026-11-29T12:30:00.000Z" }, now }).ok, true);
+  assert.equal(gateFeedLike({ state: { day: "2026-11-29", count: 1, lastAt: "2026-11-29T13:40:00.000Z" }, now }).ok, false);
+  assert.equal(gateFeedLike({ state: { day: "2026-11-29", count: 1, lastAt: "2026-11-29T13:00:00.000Z" }, now }).ok, true);
 });
 
-test("顺手点一下的标记摘干净，正文里的「投喂」两个字不动", () => {
+test("顺手点一下的标记摘干净，挑中的 emoji 留下来；正文里的「投喂」两个字不动", () => {
   assert.deepEqual(parseFeedMarker("这句真好\n[投喂]"), { found: true, text: "这句真好" });
-  assert.equal(parseFeedMarker("[投喂:🍵]\n说得好").text, "说得好");
+  assert.deepEqual(parseFeedMarker("[投喂:🍵]\n说得好"), { found: true, text: "说得好", emoji: "🍵" });
+  assert.deepEqual(parseFeedMarker("[投喂:🙄]\n你吹牛"), { found: true, text: "你吹牛", emoji: "🙄" });
+  assert.deepEqual(parseFeedMarker("[投喂:不在菜单]\n嗯"), { found: true, text: "嗯" });
   assert.equal(parseFeedMarker("【投喂】").found, true);
   assert.equal(parseFeedMarker("这句真好").found, false);
   // 没带括号的「投喂」是正文，不能当协议摘掉
@@ -333,9 +338,30 @@ test("顺手点一下的标记摘干净，正文里的「投喂」两个字不�
   assert.equal(parseFeedMarker("第一句\n\n[投喂]\n\n最后一句").text, "第一句\n\n最后一句");
 });
 
-test("顺手点一下的提示词写清这是动作不是话", () => {
+test("顺手点一下的提示词写清这是动作不是话，投喂/夸/踩三排都能挑", () => {
   const hint = buildFeedHint();
-  assert.match(hint, /\[投喂\]/);
+  assert.match(hint, /\[投喂:😆\]/);
   assert.match(hint, /别每条都点/);
   assert.match(hint, /日常小事/);
+  assert.match(hint, /轻踩：/);
+  assert.match(hint, /完全可以轻踩/);
+  for (const emoji of ["☕", "😆", "🥹", "🙄", "😨", "😬"]) assert.ok(hint.includes(emoji), `提示词缺 ${emoji}`);
+});
+
+test("伙伴挑回应只从二十四枚里选，能避开最近的，也能只挑投喂/夸", () => {
+  const seen = new Set();
+  for (let i = 0; i < 24; i += 1) {
+    const picked = pickPartnerReaction({ agentId: "nova", recent: [], rnd: () => i / 24 });
+    assert.ok(FEED_EMOJIS.includes(picked));
+    seen.add(picked);
+  }
+  assert.equal(seen.size, 24);
+  const negative = FEED_MOODS.filter((row) => row.tone === "negative").map((row) => row.emoji);
+  for (let i = 0; i < 24; i += 1) {
+    const picked = pickPartnerReaction({ agentId: "nova", recent: [], rnd: () => i / 24, allowNegative: false });
+    assert.ok(!negative.includes(picked), "没说能踩时不能挑轻踩");
+  }
+  const first = pickPartnerReaction({ agentId: "nova", recent: [], rnd: () => 0 });
+  const moved = pickPartnerReaction({ agentId: "nova", recent: [first], rnd: () => 0 });
+  assert.notEqual(moved, first, "最近用过的先避开");
 });

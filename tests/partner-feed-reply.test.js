@@ -17,6 +17,7 @@ import { bootChahuahui } from "./helpers/app-harness.js";
 import { createStore } from "../lib/store.js";
 import { CHAT_SCENE } from "../lib/prompt.js";
 import { PARTNER_FEED_LIKE_MAX_PER_DAY } from "../lib/partner-feed.js";
+import { FEED_EMOJIS, FEED_MOODS } from "../lib/reactions.js";
 
 const AGENT = "nova";
 
@@ -60,22 +61,36 @@ async function sayAndReply(t, app, { text, reply }) {
   return { prompt, messages, userRow };
 }
 
-test("她说的话里有点东西：回话时顺手点一下，落在她那一条上", async t => {
+test("她说的话里有点东西：回话时顺手点一下，模型挑的轻踩也照落", async t => {
   const app = await boot(t);
   const { prompt, messages, userRow } = await sayAndReply(t, app, {
     text: "我把那个拖了三个月的插件终于发出去了",
-    reply: "发出去就轻松了吧\n[投喂]",
+    reply: "发出去就轻松了吧\n[投喂:🙄]",
   });
   assert.match(prompt, /【顺手点一下】/, "今天还有额度，这段该给她");
+  assert.match(prompt, /轻踩：.*🙄/, "提示词里要把轻踩给出来");
   assert.ok(userRow, "她那句话该在记录里");
   const items = userRow.partnerFeed?.items ?? [];
   assert.equal(items.length, 1, "她那条上该挂一样东西");
   assert.equal(items[0].kind, "liked");
-  assert.ok(items[0].emoji);
+  assert.equal(items[0].emoji, "🙄", "模型挑的轻踩要照落，不是强塞回投喂/夸");
   // 协议残片不能发到气泡里
   const replyRow = messages.filter((row) => row.role === "assistant").at(-1);
   assert.doesNotMatch(String(replyRow?.text ?? ""), /投喂/);
   assert.match(String(replyRow?.text ?? ""), /发出去就轻松了吧/);
+});
+
+test("模型没写 emoji 或写了菜单外的，就本地兜底投喂/夸，不乱踩", async t => {
+  const app = await boot(t);
+  const { userRow } = await sayAndReply(t, app, {
+    text: "今天路过一家新开的烘焙店",
+    reply: "记得带一块回来\n[投喂:🍕]",
+  });
+  const items = userRow.partnerFeed?.items ?? [];
+  assert.equal(items.length, 1);
+  assert.equal(items[0].kind, "liked");
+  assert.ok([...FEED_EMOJIS].includes(items[0].emoji), "兜底也只能用菜单里的");
+  assert.notEqual(FEED_MOODS.find((row) => row.emoji === items[0].emoji)?.tone, "negative", "兜底不挑轻踩");
 });
 
 test("模型没写标记就不贴，正文照说是干净的", async t => {

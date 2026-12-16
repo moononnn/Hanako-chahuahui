@@ -1465,6 +1465,10 @@ body.slot-embedded .chat.has-bg .composer::before {
   opacity: .9;
   cursor: help;
 }
+.message-feed.from-partner.has-negative {
+  border-color: #f1d9d9;
+  background: rgba(255, 247, 246, .7);
+}
 /* 被点起来的那条：气泡轻轻欠一下身，动作看着是从它身上出来的 */
 .row.actions-open .bubble {
   transform: scale(1.015);

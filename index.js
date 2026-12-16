@@ -153,7 +153,7 @@ import {
   isFeedableTarget,
   noteFeed,
   parseFeedMarker,
-  pickFeedAsset,
+  pickPartnerReaction,
 } from "./lib/partner-feed.js";
 import { parseFactsResult } from "./lib/facts.js";
 import { buildLongtermSpec, parseLongtermResult, memoryFeedbackPrompt, extractMemoryFeedback, longtermBlock, rankByOverlap } from "./lib/longterm.js";
@@ -8297,10 +8297,10 @@ export function apply(ctx) {
         continue;
       }
 
-      const emoji = pickFeedAsset({
-        assetText: assets,
+      const emoji = pickPartnerReaction({
         agentId,
         recent: feedState?.recent ?? [],
+        allowNegative: false,
       });
       if (!emoji) continue;
 
@@ -8325,7 +8325,7 @@ export function apply(ctx) {
    * 所以不设「已经回过就别点」那道门——那句话本来就被回过了，这正是它要覆盖的场景。
    * 两条共用同一套硬规矩：只挂她真读过、没撤回、还没被点过的那句。
    */
-  function commitFeedLike(agentId, messageId) {
+  function commitFeedLike(agentId, messageId, emojiHint = "") {
     if (!messageId) return null;
     const now = new Date();
     // 这一轮本来就是照着她这句话回的，读水位理应盖到这儿。
@@ -8342,13 +8342,10 @@ export function apply(ctx) {
       diagnostics({ event: "feed.like.skip", agentId, reason: gate.reason, messageId });
       return null;
     }
-    const knowing = store.getKnowing(agentId);
-    const assets = feedAssetText({
-      hobbies: knowing.hobbies,
-      palette: knowing.palette,
-      topics: store.getTopicBook(agentId)?.topics ?? [],
-    });
-    const emoji = pickFeedAsset({ assetText: assets, agentId, recent: state?.recent ?? [] });
+    // 模型写的 [投喂:🙄] 里的 emoji 在列表里就用它；没写或写歪了退回投喂/夸，不乱踩。
+    const emoji = FEED_EMOJIS.includes(String(emojiHint ?? "").trim())
+      ? String(emojiHint).trim()
+      : pickPartnerReaction({ agentId, recent: state?.recent ?? [], allowNegative: false });
     if (!emoji) return null;
     const nextFeed = addPartnerFeed(target.partnerFeed, emoji, {
       at: now.toISOString(),
@@ -12953,7 +12950,7 @@ export function apply(ctx) {
     }
     // 顺手点一下：她这句里有我接住的东西，回完话顺手在她那条上点一下。
     // 改稿重发的旧轮不重复点；额度、已读、同一条不重复都由 commitFeedLike 挡。
-    if (feedMarker.found && !replaceMessageId) commitFeedLike(agentId, replyTargetId);
+    if (feedMarker.found && !replaceMessageId) commitFeedLike(agentId, replyTargetId, feedMarker.emoji);
     commitPlay(stored.id);
     if (memoryFeedback.updates.length) {
       store.commitMemoryFeedback(agentId, memoryFeedback.updates, stored.id);
