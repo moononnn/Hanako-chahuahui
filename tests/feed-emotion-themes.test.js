@@ -16,12 +16,12 @@ import { threadToMessages } from "../lib/prompt.js";
 const HERE = new URL("..", import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1");
 const read = (rel) => fs.readFileSync(path.join(HERE, rel), "utf8");
 
-test("图标素材齐了：食物八枚，茶杯与 OC 各十二枚，都在分享包里", () => {
+test("图标素材齐了：食物八枚，茶杯与 OC 各十六枚，都在分享包里", () => {
   assert.equal(FEED_FOODS.length, 8);
-  assert.equal(FEED_MOODS.length, 12);
-  assert.equal(FEED_MOODS.filter((row) => row.tone === "positive").length, 6);
-  assert.equal(FEED_MOODS.filter((row) => row.tone === "negative").length, 6);
-  assert.equal(FEED_EMOJIS.length, 20);
+  assert.equal(FEED_MOODS.length, 16);
+  assert.equal(FEED_MOODS.filter((row) => row.tone === "positive").length, 8);
+  assert.equal(FEED_MOODS.filter((row) => row.tone === "negative").length, 8);
+  assert.equal(FEED_EMOJIS.length, 24);
   for (const row of FEED_FOODS) {
     assert.ok(fs.existsSync(path.join(HERE, "ui/assets/reactions/food", `${row.key}.png`)), `缺食物图标 ${row.key}`);
   }
@@ -41,7 +41,7 @@ test("设置：默认茶杯，可切 OC；设置、伙伴、手机三条回包�
   const firstPartners = await app.request("GET", "/partners");
   assert.equal(firstPartners.body.feedEmotionTheme, "teacup");
   assert.equal(firstPartners.body.feedFoods.length, 8);
-  assert.equal(firstPartners.body.feedMoods.length, 12);
+  assert.equal(firstPartners.body.feedMoods.length, 16);
 
   const saved = await app.request("PUT", "/settings/global", { json: { feedEmotionTheme: "oc" } });
   assert.equal(saved.status, 200, JSON.stringify(saved.body));
@@ -92,6 +92,29 @@ test("伙伴读到的正负都写成人话：心情带中文名，轻踩明说�
   assert.match(text, /（翻白眼）/);
   assert.match(text, /不认同/);
   assert.match(text, /别硬顶/);
+});
+
+test("新增四枚在桌面、手机和图标表里都接齐：害羞/得意是心情，害怕/心虚是轻踩", () => {
+  const panel = read("ui/panel.html");
+  const mobile = read("ui/assets/mobile-client.js");
+  const css = read("ui/assets/panel.css");
+  const promptSource = read("lib/prompt.js");
+  for (const [emoji, key, label, tone] of [
+    ["😳", "shy", "害羞", "positive"],
+    ["😏", "proud", "得意", "positive"],
+    ["😨", "scared", "害怕", "negative"],
+    ["😬", "guilty", "心虚", "negative"],
+  ]) {
+    const row = new RegExp(`emoji: "${emoji}", key: "${key}", tone: "${tone}", label: "${label}"`);
+    assert.match(panel, row, `桌面缺 ${label}`);
+    assert.match(mobile, row, `手机缺 ${label}`);
+    assert.ok(css.includes(`.feed-emoji[data-feed-emoji="${emoji}"] { background-image: url("reactions/teacup/${key}.png"); }`), `缺茶杯 CSS ${label}`);
+    assert.ok(css.includes(`:root[data-feed-theme="oc"] .feed-emoji[data-feed-emoji="${emoji}"] { background-image: url("reactions/oc/${key}.png"); }`), `缺小圆子 CSS ${label}`);
+  }
+  assert.match(promptSource, /心情八枚附上中文名/);
+  const s = FEED_MOODS.map((row) => `${row.emoji}:${row.tone}:${row.label}`);
+  assert.ok(s.includes("😳:positive:害羞") && s.includes("😏:positive:得意"));
+  assert.ok(s.includes("😨:negative:害怕") && s.includes("😬:negative:心虚"));
 });
 
 test("桌面、手机、设置页：三排菜单 + 情绪图标切换入口都接好", () => {

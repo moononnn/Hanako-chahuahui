@@ -653,7 +653,7 @@ export function stickerIdOf(text) {
 // ─────────────────── 消息菜单：投喂 / 复制 / 引用 / 收藏（纯逻辑）───────────────────
 
 /**
- * 投喂菜单：食物八件固定，情绪符号正面六枚 + 轻踩六枚，跟桌面 panel.html 同一份。
+ * 投喂菜单：食物八件固定，情绪符号正面八枚 + 轻踩八枚，跟桌面 panel.html 同一份。
  * 手机这一份导出给测试直接比，不用去 parse 页面。
  */
 export const FEED_FOODS = Object.freeze([
@@ -669,12 +669,16 @@ export const FEED_MOODS = Object.freeze([
   { emoji: "🥹", key: "moved", tone: "positive", label: "感动" },
   { emoji: "😋", key: "drool", tone: "positive", label: "馋" },
   { emoji: "🤗", key: "cuddle", tone: "positive", label: "贴贴" },
+  { emoji: "😳", key: "shy", tone: "positive", label: "害羞" },
+  { emoji: "😏", key: "proud", tone: "positive", label: "得意" },
   { emoji: "🙄", key: "eyeroll", tone: "negative", label: "翻白眼" },
   { emoji: "😒", key: "pout", tone: "negative", label: "撇嘴" },
   { emoji: "😑", key: "speechless", tone: "negative", label: "无语" },
   { emoji: "💔", key: "cracked", tone: "negative", label: "裂开" },
   { emoji: "😤", key: "grumpy", tone: "negative", label: "气鼓鼓" },
   { emoji: "😅", key: "sweat", tone: "negative", label: "冒汗" },
+  { emoji: "😨", key: "scared", tone: "negative", label: "害怕" },
+  { emoji: "😬", key: "guilty", tone: "negative", label: "心虚" },
 ]);
 export const FEED_EMOJIS = Object.freeze([...FEED_FOODS, ...FEED_MOODS].map((row) => row.emoji));
 export function feedEmojiKnown(emoji) {

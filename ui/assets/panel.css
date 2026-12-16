@@ -1428,24 +1428,32 @@ body.slot-embedded .chat.has-bg .composer::before {
 .feed-emoji[data-feed-emoji="🥹"] { background-image: url("reactions/teacup/moved.png"); }
 .feed-emoji[data-feed-emoji="😋"] { background-image: url("reactions/teacup/drool.png"); }
 .feed-emoji[data-feed-emoji="🤗"] { background-image: url("reactions/teacup/cuddle.png"); }
+.feed-emoji[data-feed-emoji="😳"] { background-image: url("reactions/teacup/shy.png"); }
+.feed-emoji[data-feed-emoji="😏"] { background-image: url("reactions/teacup/proud.png"); }
 .feed-emoji[data-feed-emoji="🙄"] { background-image: url("reactions/teacup/eyeroll.png"); }
 .feed-emoji[data-feed-emoji="😒"] { background-image: url("reactions/teacup/pout.png"); }
 .feed-emoji[data-feed-emoji="😑"] { background-image: url("reactions/teacup/speechless.png"); }
 .feed-emoji[data-feed-emoji="💔"] { background-image: url("reactions/teacup/cracked.png"); }
 .feed-emoji[data-feed-emoji="😤"] { background-image: url("reactions/teacup/grumpy.png"); }
 .feed-emoji[data-feed-emoji="😅"] { background-image: url("reactions/teacup/sweat.png"); }
+.feed-emoji[data-feed-emoji="😨"] { background-image: url("reactions/teacup/scared.png"); }
+.feed-emoji[data-feed-emoji="😬"] { background-image: url("reactions/teacup/guilty.png"); }
 :root[data-feed-theme="oc"] .feed-emoji[data-feed-emoji="😆"] { background-image: url("reactions/oc/happy.png"); }
 :root[data-feed-theme="oc"] .feed-emoji[data-feed-emoji="🥰"] { background-image: url("reactions/oc/love.png"); }
 :root[data-feed-theme="oc"] .feed-emoji[data-feed-emoji="🤩"] { background-image: url("reactions/oc/starry.png"); }
 :root[data-feed-theme="oc"] .feed-emoji[data-feed-emoji="🥹"] { background-image: url("reactions/oc/moved.png"); }
 :root[data-feed-theme="oc"] .feed-emoji[data-feed-emoji="😋"] { background-image: url("reactions/oc/drool.png"); }
 :root[data-feed-theme="oc"] .feed-emoji[data-feed-emoji="🤗"] { background-image: url("reactions/oc/cuddle.png"); }
+:root[data-feed-theme="oc"] .feed-emoji[data-feed-emoji="😳"] { background-image: url("reactions/oc/shy.png"); }
+:root[data-feed-theme="oc"] .feed-emoji[data-feed-emoji="😏"] { background-image: url("reactions/oc/proud.png"); }
 :root[data-feed-theme="oc"] .feed-emoji[data-feed-emoji="🙄"] { background-image: url("reactions/oc/eyeroll.png"); }
 :root[data-feed-theme="oc"] .feed-emoji[data-feed-emoji="😒"] { background-image: url("reactions/oc/pout.png"); }
 :root[data-feed-theme="oc"] .feed-emoji[data-feed-emoji="😑"] { background-image: url("reactions/oc/speechless.png"); }
 :root[data-feed-theme="oc"] .feed-emoji[data-feed-emoji="💔"] { background-image: url("reactions/oc/cracked.png"); }
 :root[data-feed-theme="oc"] .feed-emoji[data-feed-emoji="😤"] { background-image: url("reactions/oc/grumpy.png"); }
 :root[data-feed-theme="oc"] .feed-emoji[data-feed-emoji="😅"] { background-image: url("reactions/oc/sweat.png"); }
+:root[data-feed-theme="oc"] .feed-emoji[data-feed-emoji="😨"] { background-image: url("reactions/oc/scared.png"); }
+:root[data-feed-theme="oc"] .feed-emoji[data-feed-emoji="😬"] { background-image: url("reactions/oc/guilty.png"); }
 .message-feed[hidden] { display: none; }
 /* ta 递过来的那份：靠右一点、底色更淡，跟用户投的那份一眼能分开 */
 .message-feed.from-partner {
