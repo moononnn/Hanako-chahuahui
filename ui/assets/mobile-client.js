@@ -91,6 +91,8 @@ export const BADGE_VISUALS = Object.freeze({
   waking: { tone: "waking", icon: "waking" },
   awaiting: { tone: "awaiting", icon: "awaiting" },
   quiet: { tone: "quiet", icon: "quiet" },
+  listening: { tone: "listening", icon: "listening" },
+  together: { tone: "together", icon: "together" },
   custom: { tone: "custom", icon: "custom" },
 });
 
@@ -107,6 +109,8 @@ export const BADGE_ICON_PATHS = Object.freeze({
   waking: ["M6 15a6 6 0 0 1 12 0", "M12 4v3M5.5 7.5l2 2M18.5 7.5l-2 2", "M4 17h16"],
   awaiting: ["M4.5 6.5h15v9h-9l-4 3v-3h-2z", "M9 11h.01M12 11h.01M15 11h.01"],
   quiet: ["M12 19s-7-4.2-7-9a3.5 3.5 0 0 1 6-2.5A3.5 3.5 0 0 1 19 10c0 4.8-7 9-7 9z"],
+  listening: ["M9 18V5l12-2v13", "M6 15a3 3 0 1 0 0 6a3 3 0 0 0 0-6Z", "M18 13a3 3 0 1 0 0 6a3 3 0 0 0 0-6Z"],
+  together: ["M4.5 14.5v-2.5a7.5 7.5 0 0 1 15 0v2.5", "M4.5 14.5h2.2a1.3 1.3 0 0 1 1.3 1.3v3.4a1.3 1.3 0 0 1-1.3 1.3H6a1.5 1.5 0 0 1-1.5-1.5z", "M19.5 14.5h-2.2a1.3 1.3 0 0 0-1.3 1.3v3.4a1.3 1.3 0 0 0 1.3 1.3H18a1.5 1.5 0 0 0 1.5-1.5z"],
   custom: ["m12 3 1.4 5.6L19 10l-5.6 1.4L12 17l-1.4-5.6L5 10l5.6-1.4z", "M19 16v4M17 18h4"],
 });
 

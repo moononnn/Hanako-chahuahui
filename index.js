@@ -460,7 +460,7 @@ import { sharedPlayBook, sharedPlayPrompt, extractSharedPlay, applySharedPlay, f
 import { NATIVE_IMAGE_BODY_ROWS, NATIVE_IMAGE_BYTES_PER_TURN, NATIVE_IMAGE_PER_TURN, MARK_RE, hasNativeImageMark, rewriteNativeImageMarks } from "./lib/native-vision.js";
 import { normalizeRetentionDays, planCleanup, summarizeStorage } from "./lib/image-retention.js";
 import { canAnswerPoke } from "./lib/poke.js";
-import { DEFAULT_BADGE, badgeGuide, badgeText, normalizeBadge, parseBadgeMarker, sameBadge } from "./lib/badges.js";
+import { DEFAULT_BADGE, badgeGuide, badgeText, musicBadge, normalizeBadge, parseBadgeMarker, resolvePartnerBadge, sameBadge } from "./lib/badges.js";
 import {
   classifyVisionFailure,
   globalVisionConfig,
@@ -1387,7 +1387,7 @@ export function apply(ctx) {
    * 后台推的「刚聊完」「有新消息」「忙自己的」用户读不出来源，只当它在抽风；
    * 那一栏又不能空着，所以给一个不撒谎的默认值。
    */
-  function partnerBadgeFor(agentId, { thread = null, settings = null } = {}) {
+  function partnerBadgeFor(agentId, { thread = null, settings = null, playing = undefined } = {}) {
     const view = thread ?? store.getThread(agentId);
     const partnerSettings = settings ?? store.getPartnerSettings(agentId);
     const lastMessage = view.messages[view.messages.length - 1] ?? null;
@@ -1398,9 +1398,17 @@ export function apply(ctx) {
       && item?.kind !== "poke"
     ));
     const sleeping = Boolean(dozingNow(new Date(), partnerSettings.sleep).dozing);
-    const badge = sleeping
-      ? normalizeBadge({ type: "common", id: "sleeping" })
-      : normalizeBadge(partnerSettings.badge) ?? normalizeBadge(DEFAULT_BADGE);
+    // 听歌是系统按事实摊的（2026-12-17）：睡着 > 一起听 > 自己挑的非默认牌子 > 听歌中 > 默认在线。
+    // 两块听歌徽章都不带歌名；ta 自己挂的「有点闷」这类不让听歌顶掉。
+    const own = normalizeBadge(partnerSettings.badge);
+    const chosen = own && !(own.type === "common" && own.id === "online") ? own : null;
+    const together = musicPlayback.get()?.together;
+    const joined = Boolean(together && together.state === "joined" && together.agentId === agentId);
+    // 只有真用得上听歌徽章时才去刷 ta 那份听歌状态，不白翻。
+    const hearing = !sleeping && !joined && !chosen
+      ? (playing === undefined ? partnerPlayingFor(agentId) : playing)
+      : false;
+    const badge = resolvePartnerBadge({ own, sleeping, joined, listening: Boolean(hearing) });
     return { badge, unread, lastMessage, hasHistory };
   }
 
@@ -15624,7 +15632,8 @@ export function apply(ctx) {
             const settings = store.getPartnerSettings(row.id);
             // 徽章算法抽成 partnerBadgeFor（手机那两条读路径用同一份），行为不变：
             // 她自己设过的先用她的，否则按睡眠/忙/未读/手机在不在手/最近聊过做兜底。
-            const { badge, unread, lastMessage: last } = partnerBadgeFor(row.id, { thread, settings });
+            const playing = partnerPlayingFor(row.id);
+            const { badge, unread, lastMessage: last } = partnerBadgeFor(row.id, { thread, settings, playing });
             const vision = globalVisionConfig(globalSettings.vision);
             return {
               ...row,
@@ -15634,7 +15643,7 @@ export function apply(ctx) {
               // 背景元数据跟着轮询下发：她在设置页换完图，聊天窗最迟一轮就自己跟上
               background: settings.background,
               // ta 这会儿在听什么（2026-12-04）：聊天标题旁那一块靠它。分别听，不是一起听。
-              playing: partnerPlayingFor(row.id),
+              playing,
               imageCapability: {
                 // 两条路都算数：自己的聊天模型能看图，或者配好的识图模型测过了。
                 allowed: Boolean((vision.model && vision.status === "verified") || nativeVisionIds.has(row.id)),

@@ -429,6 +429,8 @@ body.slot-embedded .slot-band-title {
 .state-badge--waking, .state-pin--waking { --badge-bg: #fff2c9; --badge-line: #e5c871; --badge-ink: #8b6b1f; }
 .state-badge--awaiting, .state-pin--awaiting { --badge-bg: #fde7ee; --badge-line: #e8a9bd; --badge-ink: #a65370; }
 .state-badge--quiet, .state-pin--quiet { --badge-bg: #e3f2f0; --badge-line: #9dceca; --badge-ink: #347875; }
+.state-badge--listening, .state-pin--listening { --badge-bg: #e8f1fb; --badge-line: #a6c6e4; --badge-ink: #3c6a92; }
+.state-badge--together, .state-pin--together { --badge-bg: #def2ea; --badge-line: #8cc9ae; --badge-ink: #2e7456; }
 .state-badge--custom, .state-pin--custom { --badge-bg: #f0e8f7; --badge-line: #cbb1dc; --badge-ink: #76518b; }
 .state-pin {
   position: absolute;

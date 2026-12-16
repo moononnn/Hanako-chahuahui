@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { COMMON_BADGES, DEFAULT_BADGE, badgeGuide, badgeText, normalizeBadge, parseBadgeMarker, sameBadge } from "../lib/badges.js";
+import { COMMON_BADGES, DEFAULT_BADGE, MUSIC_BADGES, badgeGuide, badgeText, musicBadge, normalizeBadge, parseBadgeMarker, resolvePartnerBadge, sameBadge } from "../lib/badges.js";
 
 test("常见状态徽章只接受白名单，并保留统一形状", () => {
   assert.equal(COMMON_BADGES.some((row) => row.id === "sleeping"), true);
@@ -171,4 +171,28 @@ test("同一块牌子不重算佩戴起点，换了一块才重算", () => {
   assert.equal(sameBadge(a, { type: "common", id: "online" }), false);
   assert.equal(sameBadge({ type: "custom", title: "夜行猫" }, { type: "custom", title: "夜行猫" }), true);
   assert.equal(sameBadge(null, null), true);
+});
+
+test("听歌徽章按事实摊：睡着 > 一起听 > 自己挑的牌子 > 听歌中 > 在线（2026-12-17）", () => {
+  assert.equal(musicBadge("listening").label, "听歌中");
+  assert.equal(musicBadge("together").label, "一起听");
+  assert.equal(badgeText(musicBadge("listening")), "听歌中");
+  assert.equal(badgeText(musicBadge("together")), "一起听");
+  for (const key of ["listening", "together"]) {
+    const badge = MUSIC_BADGES[key];
+    assert.equal(badge.description.includes("《"), false, "两块听歌徽章都不带歌名");
+    assert.equal(COMMON_BADGES.some((row) => row.id === key), false, "不让模型自己写这两块");
+    assert.equal(normalizeBadge({ type: "common", id: key }), null);
+  }
+  assert.equal(parseBadgeMarker("在听歌 [徽章:听歌中]").badge, null, "模型写不出这两块");
+
+  assert.equal(resolvePartnerBadge({ listening: true }).id, "listening");
+  assert.equal(resolvePartnerBadge({ listening: true, own: { type: "common", id: "online" } }).id, "listening",
+    "存着的「在线」跟默认占位一个意思，听歌时照样让位");
+  assert.equal(resolvePartnerBadge({ listening: true, own: { type: "common", id: "blue" } }).id, "blue",
+    "自己挑的牌子不被听歌顶掉");
+  assert.equal(resolvePartnerBadge({ listening: true, joined: true, own: { type: "common", id: "blue" } }).id, "together",
+    "一起听压过自挂的牌子");
+  assert.equal(resolvePartnerBadge({ joined: true, sleeping: true }).id, "sleeping", "睡着最大");
+  assert.equal(resolvePartnerBadge({}).id, "online");
 });

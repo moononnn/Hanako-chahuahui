@@ -4,6 +4,7 @@ import path from "node:path";
 import test from "node:test";
 
 import { bootChahuahui } from "./helpers/app-harness.js";
+import { createMusicLists } from "../lib/music-lists.js";
 import { getMobileAccess } from "../lib/mobile-access.js";
 import { MOBILE_PAGE_CAP, pullLimit } from "../ui/assets/mobile-client.js";
 import { ACTION_VOICE } from "../lib/actions.js";
@@ -1387,6 +1388,71 @@ test("徽章：睡着给睡眠那枚（哪怕 ta 自己戴着「在线」）；�
   assert.equal(emptyPage.badge?.id, "online", "没挂牌子就摊默认的在线，不空着");
   const emptyList = await empty.access.dispatch("mobile.partners.list", {});
   assert.equal(emptyList.find((row) => row.id === PARTNER).badge?.id, "online");
+});
+
+test("听歌徽章：单听是「听歌中」，一起听是「一起听」，都不带歌名（2026-12-17）", async () => {
+  const now = Date.now();
+  const listening = await boot({
+    seed: (store, ctx) => {
+      store.appendMessage(PARTNER, { role: "user", text: "在吗" });
+      // 实机上 ta 的徽章表里存着一块「在线」（跟默认占位一个意思），听歌时也得让位。
+      store.setPartnerSettings(PARTNER, { badge: { type: "common", id: "online" } });
+      const dir = path.join(ctx.dataDir, "v2");
+      fs.mkdirSync(dir, { recursive: true });
+      // 听歌源只在歌单里还有歌时才算数（ta 的歌单空了就不在听）。
+      const list = createMusicLists(ctx.dataDir).createWithTracks({
+        agentId: PARTNER, name: "夜里的歌", tracks: [{ id: "12345", title: "旅行的意义", artists: "陈绮贞" }],
+      });
+      fs.writeFileSync(path.join(dir, "partner-playing.json"), JSON.stringify({
+        agents: {
+          [PARTNER]: {
+            mode: "listening",
+            track: list.tracks[0],
+            since: new Date(now - 60000).toISOString(),
+            endsAt: new Date(now + 600000).toISOString(),
+            sessionEndsAt: new Date(now + 3600000).toISOString(),
+            loop: false,
+            loopPlays: 0,
+          },
+        },
+      }), "utf8");
+    },
+  });
+  const listed = await listening.request("GET", "/partners");
+  const row = listed.body.partners.find((item) => item.id === PARTNER);
+  assert.equal(row.badge?.id, "listening");
+  assert.equal(row.badge?.label, "听歌中");
+  assert.equal(JSON.stringify(row.badge).includes("旅行的意义"), false, "徽章不带歌名");
+  assert.equal(row.playing?.title, "旅行的意义", "ta 在听哪首照旧随 /partners 下发");
+  const page = await listening.access.dispatch("mobile.thread.get", { agentId: PARTNER, limit: 10 });
+  assert.equal(page.badge?.id, "listening");
+  const mobileList = await listening.access.dispatch("mobile.partners.list", {});
+  assert.equal(mobileList.find((item) => item.id === PARTNER)?.badge?.id, "listening");
+
+  // 自己挑的非默认牌子不听歌让位：还是那块「有点闷」
+  const own = await boot({
+    seed: (store, ctx) => {
+      store.appendMessage(PARTNER, { role: "user", text: "在吗" });
+      store.setPartnerSettings(PARTNER, { badge: { type: "common", id: "blue" } });
+      const dir = path.join(ctx.dataDir, "v2");
+      fs.mkdirSync(dir, { recursive: true });
+      const list = createMusicLists(ctx.dataDir).createWithTracks({
+        agentId: PARTNER, name: "夜里的歌", tracks: [{ id: "12345", title: "旅行的意义", artists: "陈绮贞" }],
+      });
+      const far = new Date(Date.now() + 3600000).toISOString();
+      fs.writeFileSync(path.join(dir, "partner-playing.json"), JSON.stringify({
+        agents: {
+          [PARTNER]: {
+            mode: "listening", track: list.tracks[0], since: new Date().toISOString(),
+            endsAt: far, sessionEndsAt: far, loop: false, loopPlays: 0,
+          },
+        },
+      }), "utf8");
+    },
+  });
+  const ownListed = await own.request("GET", "/partners");
+  const ownRow = ownListed.body.partners.find((item) => item.id === PARTNER);
+  assert.equal(ownRow.badge?.id, "blue", "自己挑的牌子不被听歌顶掉");
 });
 
 test("徽章进指纹：换一枚就换指纹，读徽章不写任何状态", async () => {

@@ -2934,7 +2934,7 @@ test("歌词只给一起听的那一场；分别听、路过搭话各走各的�
   assert.match(panelCss, /\.chat-music-text\.is-marquee/, "文字放不下得能滚");
   assert.match(panel, /setMarqueeText\(el\.chatMusicText/, "滚起来用现成那一套");
   assert.match(panel, /function playingTitleText\(/, "投稿标题的方括号噪音得先去掉");
-  assert.match(app, /playing: partnerPlayingFor\(row\.id\)/, "ta 在听什么要随 /partners 下发");
+  assert.match(app, /const playing = partnerPlayingFor\(row\.id\);/, "ta 在听什么要随 /partners 下发");
   // 伙伴得知道自己当前在听什么（2026-12-04），不然“我也在听”是凭空编的
   assert.match(app, /function selfMusicContextText\(agentId\)/);
   assert.match(app, /musicSelfText: selfMusicContextText\(agentId\)/);
