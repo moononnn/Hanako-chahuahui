@@ -2662,12 +2662,13 @@ export function startMobileClient(doc = document, { analyzeBackground = analyzeB
       : [];
     if (!items.length) return "";
     const text = formatMessageFeed({ items });
+    const partnerName = String(state.agent?.name ?? "").trim() || "ta";
     const hasNegative = items.some((item) => feedMoodTone(item.emoji) === "negative");
     const feed = doc.createElement("div");
     feed.className = "message-feed from-partner";
     if (hasNegative) feed.classList.add("has-negative");
-    feed.setAttribute("aria-label", hasNegative ? `ta 轻踩了${text}，有点嫌弃或不同意` : `ta 给你贴了${text}`);
-    feed.title = hasNegative ? "ta 轻踩了一下，嫌弃或不同意" : "ta 给你贴了一下：看到了或觉得不错";
+    feed.setAttribute("aria-label", hasNegative ? `${partnerName} 轻踩了${text}，有点嫌弃或不同意` : `${partnerName} 给你贴了${text}`);
+    feed.title = hasNegative ? `${partnerName} 轻踩了一下，嫌弃或不同意` : `${partnerName} 给你贴了一下：看到了或觉得不错`;
     for (const item of items) {
       const unit = doc.createElement("span");
       unit.className = "message-feed-item";

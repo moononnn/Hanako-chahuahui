@@ -2397,6 +2397,8 @@ test("伙伴投喂挂件：只要已读、且在她回话之前递的", async (t
   const widget = allByClass(h.el("msgs"), "message-feed from-partner")[0];
   assert.ok(widget, "已读 + 递过的要画");
   assert.equal(findByClass(widget, "message-feed-emoji").textContent, "🍵");
+  assert.equal(widget.title, "阿岚 给你贴了一下：看到了或觉得不错", "手机端提示也读取当前伙伴名字");
+  assert.match(widget.attrs["aria-label"], /^阿岚 给你贴了/);
 
   // 未读：不许挂（等于替 ta 说了她还没说的话）
   h.net.threads.set("A", { messages: [msg({ ...fed, readAt: null })], total: 1, hasMore: false });

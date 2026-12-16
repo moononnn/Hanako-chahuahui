@@ -5867,15 +5867,31 @@
       feedHoverPreview.hidden = true;
       feedHoverPreview.classList.remove("is-below");
     }
-    function showFeedPreview(button, item, group) {
-      if (!button || messageFeedMenu.hidden) return;
+    function currentPartnerName() {
+      const name = String(partners.find((one) => one.id === current)?.name ?? "").trim();
+      return name || "ta";
+    }
+    function feedGroupOf(emoji) {
+      const mood = feedMoodMeta(emoji);
+      if (mood) return { key: mood.tone === "negative" ? "negative" : "positive" };
+      return { key: "food" };
+    }
+    function bindFeedPreview(node, item, group, text = "") {
+      if (!node) return;
+      node.addEventListener("mouseenter", () => showFeedPreview(node, item, group, text));
+      node.addEventListener("mouseleave", hideFeedPreview);
+    }
+    function showFeedPreview(button, item, group, text = "") {
+      if (!button || !item) return;
+      const negative = group?.key === "negative" || item?.tone === "negative";
       feedHoverPreview.replaceChildren();
-      feedHoverPreview.className = `feed-hover-preview${group.key === "negative" ? " is-negative" : ""}`;
+      feedHoverPreview.className = `feed-hover-preview${negative ? " is-negative" : ""}`;
       const icon = feedEmojiNode(item.emoji);
       icon.classList.add("feed-preview-icon");
       const label = document.createElement("div");
       label.className = "feed-hover-preview-label";
-      label.textContent = `${group.key === "negative" ? "轻踩" : "心情"} · ${item.label}`;
+      const groupName = group?.key === "food" ? "投喂" : (negative ? "轻踩" : "心情");
+      label.textContent = String(text || "").trim() || `${groupName} · ${item.label || feedEmojiLabel(item.emoji)}`;
       feedHoverPreview.append(icon, label);
       feedHoverPreview.hidden = false;
       const rect = button.getBoundingClientRect();
@@ -5937,6 +5953,7 @@
         const unit = document.createElement("span");
         unit.className = "message-feed-item";
         unit.appendChild(feedEmojiNode(item.emoji));
+        bindFeedPreview(unit, { emoji: item.emoji, label: feedEmojiLabel(item.emoji) }, feedGroupOf(item.emoji));
         if (item.count > 1) {
           const count = document.createElement("span");
           count.className = "message-feed-count";
@@ -5980,15 +5997,19 @@
       }
       const text = formatMessageFeed({ items });
       const hasNegative = items.some((item) => feedMoodMeta(item.emoji)?.tone === "negative");
+      const partnerName = currentPartnerName();
+      const description = hasNegative
+        ? `${partnerName} 轻踩了一下，嫌弃或不同意`
+        : `${partnerName} 给你贴了一下：看到了或觉得不错`;
       const feed = document.createElement("div");
       feed.className = "message-feed from-partner";
       if (hasNegative) feed.classList.add("has-negative");
-      feed.setAttribute("aria-label", hasNegative ? `ta 轻踩了${text}，有点嫌弃或不同意` : `ta 给你贴了${text}`);
-      feed.dataset.tip = hasNegative ? "ta 轻踩了一下，嫌弃或不同意" : "ta 给你贴了一下：看到了或觉得不错";
+      feed.setAttribute("aria-label", hasNegative ? `${partnerName} 轻踩了${text}，有点嫌弃或不同意` : `${partnerName} 给你贴了${text}`);
       for (const item of items) {
         const unit = document.createElement("span");
         unit.className = "message-feed-item";
         unit.appendChild(feedEmojiNode(item.emoji));
+        bindFeedPreview(unit, { emoji: item.emoji, label: feedEmojiLabel(item.emoji) }, feedGroupOf(item.emoji), description);
         if (item.count > 1) {
           const count = document.createElement("span");
           count.className = "message-feed-count";

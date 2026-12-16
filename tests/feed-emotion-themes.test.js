@@ -128,6 +128,10 @@ test("桌面、手机、设置页：三排菜单 + 情绪图标切换入口都�
   assert.match(panel, /message-feed-group-label/);
   assert.match(panel, /feed-hover-preview/);
   assert.match(panel, /showFeedPreview\(button, item, group\)/);
+  assert.match(panel, /function currentPartnerName\(\)/);
+  assert.match(panel, /bindFeedPreview\(unit, \{ emoji: item\.emoji, label: feedEmojiLabel\(item\.emoji\) \}, feedGroupOf\(item\.emoji\)/);
+  assert.match(panel, /`\$\{partnerName\} 给你贴了一下：看到了或觉得不错`/);
+  assert.doesNotMatch(panel, /feed\.dataset\.tip = hasNegative/, "挂件自带放大预览，不再叠旧文字提示");
   assert.match(css, /\.feed-hover-preview \.feed-preview-icon\.feed-emoji\.has-icon \{ width: 66px; height: 66px; \}/);
   assert.match(panel, /applyFeedEmotionTheme\(data\.feedEmotionTheme\)/);
   assert.match(mobile, /FEED_MOODS/);
