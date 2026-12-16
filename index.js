@@ -153,8 +153,10 @@ import {
   gateFeed,
   gateFeedLike,
   isFeedableTarget,
+  looksHeavyForFeed,
   noteFeed,
   noteFeedMomentum,
+  normalizeFeedMomentum,
   parseFeedMarker,
   pickPartnerReaction,
 } from "./lib/partner-feed.js";
@@ -8328,7 +8330,7 @@ export function apply(ctx) {
    * 所以不设「已经回过就别点」那道门——那句话本来就被回过了，这正是它要覆盖的场景。
    * 两条共用同一套硬规矩：只挂她真读过、没撤回、还没被点过的那句。
    */
-  function commitFeedLike(agentId, messageId, emojiHint = "", { momentum = null } = {}) {
+  function commitFeedLike(agentId, messageId, emojiHint = "", { momentum = null, auto = false } = {}) {
     if (!messageId) return null;
     const now = new Date();
     // 这一轮本来就是照着她这句话回的，读水位理应盖到这儿。
@@ -8351,19 +8353,30 @@ export function apply(ctx) {
     }
     // 模型写的 [投喂:🙄] 里的 emoji 在列表里就用它；没写或写歪了退回投喂/夸，不乱踩。
     // 只有正被她轻踩、处于较劲状态时，兜底才允许挑轻踩。
+    // 来劲/较劲的自动回礼：暖的挑投喂/正面心情，较劲的挑轻踩，绝不跨边。
+    const tone = auto && momentum ? (momentum.tilt === "spiky" ? "negative" : "positive") : "";
     const emoji = FEED_EMOJIS.includes(String(emojiHint ?? "").trim())
       ? String(emojiHint).trim()
-      : pickPartnerReaction({ agentId, recent: state?.recent ?? [], allowNegative: momentum?.tilt === "spiky" });
+      : tone
+        ? pickPartnerReaction({ agentId, recent: state?.recent ?? [], tone })
+        : pickPartnerReaction({ agentId, recent: state?.recent ?? [], allowNegative: momentum?.tilt === "spiky" });
     if (!emoji) return null;
     const nextFeed = addPartnerFeed(target.partnerFeed, emoji, {
       at: now.toISOString(),
       kind: "liked",
-      reason: "她说的话里有我接住的东西",
+      reason: auto ? "她刚夸/踩了我，我顺手回她一下" : "她说的话里有我接住的东西",
     });
     const updated = store.patchMessage(agentId, messageId, { partnerFeed: nextFeed });
     if (!updated) return null;
     store.setProactiveState(agentId, { partnerFeedLiked: noteFeed({ ...(state ?? {}), lastEmoji: emoji }, now) });
-    diagnostics({ event: "feed.liked", agentId, emoji, messageId });
+    if (momentum) {
+      // 这股劲已经回过一次（模型写的或自动补的都算），后面只靠提示词更积极，不再自动贴。
+      const latest = normalizeFeedMomentum(store.getProactiveState(agentId).partnerFeedMomentum);
+      if (latest && latest.at === momentum.at) {
+        store.setProactiveState(agentId, { partnerFeedMomentum: { ...latest, servedAt: now.toISOString() } });
+      }
+    }
+    diagnostics({ event: auto ? "feed.momentum.auto" : "feed.liked", agentId, emoji, messageId });
     return emoji;
   }
 
@@ -12967,7 +12980,13 @@ export function apply(ctx) {
     }
     // 顺手点一下：她这句里有我接住的东西，回完话顺手在她那条上点一下。
     // 改稿重发的旧轮不重复点；额度、已读、同一条不重复都由 commitFeedLike 挡。
-    if (feedMarker.found && !replaceMessageId) commitFeedLike(agentId, replyTargetId, feedMarker.emoji, { momentum: feedMomentum });
+    if (feedMarker.found && !replaceMessageId) {
+      commitFeedLike(agentId, replyTargetId, feedMarker.emoji, { momentum: feedMomentum });
+    } else if (!replaceMessageId && feedMomentum && !feedMomentum.servedAt
+      && !looksHeavyForFeed(feedLikeTarget?.text ?? "")) {
+      // 她点了一堆回应、模型却忘了伸手：这股劲还没回过，替 ta 补一个（暖→投喂/夸，较劲→轻踩）。
+      commitFeedLike(agentId, replyTargetId, "", { momentum: feedMomentum, auto: true });
+    }
     commitPlay(stored.id);
     if (memoryFeedback.updates.length) {
       store.commitMemoryFeedback(agentId, memoryFeedback.updates, stored.id);

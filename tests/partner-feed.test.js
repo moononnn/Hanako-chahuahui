@@ -18,6 +18,7 @@ import {
   hitInterest,
   isFeedableTarget,
   lifeDay,
+  looksHeavyForFeed,
   normalizeFeedMomentum,
   noteFeed,
   noteFeedMomentum,
@@ -364,13 +365,28 @@ test("来劲/较劲时顺手点一下的间隔放宽到八分钟，日上限不�
 test("劲头写进提示词：夸来劲更愿意贴，踩较劲更愿意轻踩回去", () => {
   const warm = buildFeedHint({ tilt: "warm" });
   assert.match(warm, /来劲/);
-  assert.match(warm, /更愿意顺手给她点一下/);
+  assert.match(warm, /至少挑一条合适的话顺手给她点一下/);
+  assert.match(warm, /回一个正面心情最自然/);
   const spiky = buildFeedHint({ tilt: "spiky" });
   assert.match(spiky, /较着劲/);
-  assert.match(spiky, /更愿意挑一枚轻踩回去/);
+  assert.match(spiky, /至少挑一条合适的话轻踩回去/);
   assert.match(spiky, /她真难受或认真说事时收住/);
   const plain = buildFeedHint();
   assert.doesNotMatch(plain, /来劲|较着劲/);
+});
+
+test("自动回礼只挑本边：暖挑投喂/正面，较劲只挑轻踩；重话不自动", () => {
+  const negative = FEED_MOODS.filter((row) => row.tone === "negative").map((row) => row.emoji);
+  for (let i = 0; i < 24; i += 1) {
+    const warmPick = pickPartnerReaction({ agentId: "nova", recent: [], tone: "positive", rnd: () => i / 24 });
+    assert.ok(FEED_EMOJIS.includes(warmPick) && !negative.includes(warmPick), `暖回礼挑了 ${warmPick}`);
+    const spikyPick = pickPartnerReaction({ agentId: "nova", recent: [], tone: "negative", rnd: () => i / 24 });
+    assert.ok(negative.includes(spikyPick), `较劲回礼要挑轻踩，挑到了 ${spikyPick}`);
+  }
+  assert.equal(looksHeavyForFeed("今天好难受，想哭"), true);
+  assert.equal(looksHeavyForFeed("嘿嘿，好可爱哇我家宝宝！"), false);
+  const warm = noteFeedMomentum("🍰", new Date("2026-12-16T10:00:00.000Z"));
+  assert.equal(activeFeedMomentum({ ...warm, servedAt: "2026-12-16T10:01:00.000Z" }, { now: new Date("2026-12-16T10:02:00.000Z"), messages: [] })?.servedAt, "2026-12-16T10:01:00.000Z");
 });
 
 test("顺手点一下的标记摘干净，挑中的 emoji 留下来；正文里的「投喂」两个字不动", () => {

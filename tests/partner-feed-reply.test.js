@@ -133,7 +133,7 @@ test("她夸完 ta，接下来几轮更来劲：间隔放宽到八分钟内的�
   const after = await sayAndReply(t, app, { text: "你看我新买的杯子", reply: "这只挺乖\n[投喂:😆]" });
   assert.match(after.prompt, /【顺手点一下】/, "来劲时十二分钟前点过也放行");
   assert.match(after.prompt, /来劲/);
-  assert.match(after.prompt, /更愿意顺手给她点一下/);
+  assert.match(after.prompt, /至少挑一条合适的话顺手给她点一下/);
   const items = after.userRow.partnerFeed?.items ?? [];
   assert.equal(items.length, 1);
   assert.equal(items[0].emoji, "😆");
@@ -149,8 +149,46 @@ test("她轻踩完 ta，ta 也较劲：接下来几轮更愿意轻轻踩回去",
   assert.equal(fed.body.action, "added");
   const after = await sayAndReply(t, app, { text: "哼，我就吹牛怎么了", reply: "你可真行\n[投喂:🙄]" });
   assert.match(after.prompt, /较着劲/);
-  assert.match(after.prompt, /更愿意挑一枚轻踩回去/);
+  assert.match(after.prompt, /至少挑一条合适的话轻踩回去/);
   const items = after.userRow.partnerFeed?.items ?? [];
   assert.equal(items.length, 1);
   assert.equal(items[0].emoji, "🙄");
+});
+
+test("她夸完 ta，模型没写标记也会在下一轮补一个正面回应，且只补一次", async t => {
+  const app = await boot(t);
+  const first = await sayAndReply(t, app, { text: "今天做了件小事", reply: "说来听听" });
+  const target = first.messages.filter((row) => row.role === "assistant").at(-1);
+  const fed = await app.request("POST", `/thread/${AGENT}/feed/${target.id}`, { json: { emoji: "🍰" } });
+  assert.equal(fed.status, 200);
+  const after = await sayAndReply(t, app, { text: "嘿嘿，好可爱哇我家宝宝！", reply: "你家宝宝 这两个字听着就舒坦" });
+  assert.match(after.prompt, /来劲/);
+  const items = after.userRow.partnerFeed?.items ?? [];
+  assert.equal(items.length, 1, "模型忘了写标记也要自动回一个");
+  assert.equal(items[0].kind, "liked");
+  const negative = FEED_MOODS.filter((row) => row.tone === "negative").map((row) => row.emoji);
+  assert.ok(FEED_EMOJIS.includes(items[0].emoji) && !negative.includes(items[0].emoji), "暖回礼只能挑投喂或正面心情");
+  const after2 = await sayAndReply(t, app, { text: "那我再夸你一句", reply: "别夸了别夸了" });
+  assert.equal(after2.userRow.partnerFeed ?? null, null, "同一股劲不自动贴第二次");
+});
+
+test("她轻踩完 ta，模型没写标记也会自动轻轻踩回去；她真难受时不乱贴", async t => {
+  const app = await boot(t);
+  const first = await sayAndReply(t, app, { text: "今天做了件小事", reply: "说来听听" });
+  const target = first.messages.filter((row) => row.role === "assistant").at(-1);
+  await app.request("POST", `/thread/${AGENT}/feed/${target.id}`, { json: { emoji: "🙄" } });
+  const after = await sayAndReply(t, app, { text: "哼，我就吹牛怎么了", reply: "你可真行" });
+  assert.match(after.prompt, /较着劲/);
+  const items = after.userRow.partnerFeed?.items ?? [];
+  assert.equal(items.length, 1, "较劲时模型没写标记也补一下轻踩");
+  const negative = FEED_MOODS.filter((row) => row.tone === "negative").map((row) => row.emoji);
+  assert.ok(negative.includes(items[0].emoji), "较劲自动回礼只能挑轻踩");
+
+  // 换一股新的劲，但她紧接着说难受：自动回礼收住。
+  const secondApp = await boot(t);
+  const first2 = await sayAndReply(t, secondApp, { text: "今天做了件小事", reply: "说来听听" });
+  const target2 = first2.messages.filter((row) => row.role === "assistant").at(-1);
+  await secondApp.request("POST", `/thread/${AGENT}/feed/${target2.id}`, { json: { emoji: "🍰" } });
+  const heavy = await sayAndReply(t, secondApp, { text: "我今天真的好难受，想哭", reply: "先别硬撑，我在" });
+  assert.equal(heavy.userRow.partnerFeed ?? null, null, "她难受时不往她的话上自动贴");
 });
