@@ -16,6 +16,7 @@ import vm from "node:vm";
 import {
   addFeed,
   addFeedByPiece,
+  toggleFeedForPiece,
   normalizeFeedByPiece,
   feedItemsByPiece,
   sumFeedByPiece,
@@ -35,14 +36,28 @@ function functionSource(source, name) {
 
 /* ── lib/feed.js：分片账本 ─────────────────────────────── */
 
-test("同一 emoji 落在两片上是 1/1，再喂第一片是 2/1，总账是 3", () => {
-  let pieces = addFeedByPiece(null, 0, "🍰", "2026-12-05T12:00:00.000Z");
-  pieces = addFeedByPiece(pieces, 1, "🍰", "2026-12-05T12:01:00.000Z");
-  pieces = addFeedByPiece(pieces, 0, "🍰", "2026-12-05T12:02:00.000Z");
+test("分片各片单选：同一 emoji 可落两片，再点第一片是取消，总账跟着减", () => {
+  let state = toggleFeedForPiece(null, null, 0, "🍰", "2026-12-05T12:00:00.000Z");
+  assert.equal(state.action, "added");
+  assert.equal(feedItemsByPiece(state.pieces, 0)[0].count, 1);
+  assert.equal(state.feed.items.find((row) => row.emoji === "🍰").count, 1);
 
-  assert.equal(feedItemsByPiece(pieces, 0)[0].count, 2);
-  assert.equal(feedItemsByPiece(pieces, 1)[0].count, 1);
-  assert.deepEqual(sumFeedByPiece(pieces).map((row) => ({ ...row })), [{ emoji: "🍰", count: 3 }]);
+  state = toggleFeedForPiece(state.feed, state.pieces, 1, "🍰", "2026-12-05T12:01:00.000Z");
+  assert.equal(state.action, "added");
+  assert.equal(feedItemsByPiece(state.pieces, 1)[0].count, 1);
+  assert.equal(state.feed.items.find((row) => row.emoji === "🍰").count, 2);
+
+  state = toggleFeedForPiece(state.feed, state.pieces, 0, "🍰", "2026-12-05T12:02:00.000Z");
+  assert.equal(state.action, "removed");
+  assert.equal(feedItemsByPiece(state.pieces, 0).length, 0, "再点就取消这一片");
+  assert.equal(feedItemsByPiece(state.pieces, 1)[0].count, 1, "另一片还在");
+  assert.equal(state.feed.items.find((row) => row.emoji === "🍰").count, 1);
+
+  state = toggleFeedForPiece(state.feed, state.pieces, 1, "🍰", "2026-12-05T12:03:00.000Z");
+  assert.equal(state.action, "removed");
+  assert.deepEqual(state.feed.items, [], "两片都取消，总账干净");
+  assert.deepEqual(state.pieces, {});
+  assert.deepEqual(sumFeedByPiece(state.pieces), []);
 });
 
 test("分片账不碰总账；没分给任何片的旧尾巴单独算得出来", () => {
@@ -72,7 +87,7 @@ test("分片键只认非负整数；坏键不进来", () => {
 
 const PARTNER = "nova";
 
-test("两片同文也各归各；再喂第一片 2/1；刷新后身份不变", async () => {
+test("两片同文也各归各；再点同一片取消；刷新后身份不变", async () => {
   let messageId = "";
   const app = await bootChahuahui({
     seed: (store) => {
@@ -93,23 +108,35 @@ test("两片同文也各归各；再喂第一片 2/1；刷新后身份不变", a
     json: { emoji: "🍰", pieceIndex: 1 },
   });
   assert.equal(second.status, 200, JSON.stringify(second.body));
+  assert.equal(second.body.action, "added");
   assert.equal(second.body.feedByPiece["1"].items[0].count, 1, "同文的第二片另算");
+  assert.equal(second.body.feed.items.find((row) => row.emoji === "🍰").count, 2, "两片各一份");
 
   const again = await app.request("POST", `/thread/${PARTNER}/feed/${messageId}`, {
     json: { emoji: "🍰", pieceIndex: 0 },
   });
   assert.equal(again.status, 200, JSON.stringify(again.body));
-  assert.equal(again.body.feed.items.find((row) => row.emoji === "🍰").count, 3);
-  assert.equal(again.body.feedByPiece["0"].items[0].count, 2, "第一片 2 份");
+  assert.equal(again.body.action, "removed", "同一片再点就是取消");
+  assert.equal(again.body.feed.items.find((row) => row.emoji === "🍰").count, 1, "总账只剩第二片那份");
+  assert.equal(again.body.feedByPiece["0"], undefined, "第一片取消了");
   assert.equal(again.body.feedByPiece["1"].items[0].count, 1, "第二片仍 1 份");
 
-  // 刷新：换一个真 App 实例读同一份账本，片号与分数一模一样
+  // 刷新：换一个真 App 实例读同一份账本，片号与份数一模一样
   const reloaded = await bootChahuahui({ dataDir: app.dataDir });
   const page = await reloaded.request("GET", `/thread/${PARTNER}?limit=50`);
   const row = page.body.messages.find((one) => one.id === messageId);
-  assert.equal(row.feed.items.find((one) => one.emoji === "🍰").count, 3);
-  assert.equal(row.feedByPiece["0"].items[0].count, 2);
+  assert.equal(row.feed.items.find((one) => one.emoji === "🍰").count, 1);
+  assert.equal(row.feedByPiece["0"], undefined);
   assert.equal(row.feedByPiece["1"].items[0].count, 1);
+
+  // 第二片也再点一次就全清了
+  const off = await reloaded.request("POST", `/thread/${PARTNER}/feed/${messageId}`, {
+    json: { emoji: "🍰", pieceIndex: 1 },
+  });
+  assert.equal(off.status, 200, JSON.stringify(off.body));
+  assert.equal(off.body.action, "removed");
+  assert.deepEqual(off.body.feed.items, []);
+  assert.deepEqual(off.body.feedByPiece, {});
 });
 
 test("片号必须真的在这条消息里；老调用不带片号只进总账", async () => {
@@ -264,6 +291,23 @@ test("右键具体某一片：片号跟着那一行走，投喂请求带上它",
   const event = { button: 2, preventDefault() {}, stopPropagation() {}, target: null };
   row.handlers.contextmenu(event);
   assert.equal(opened.length, 1);
+});
+
+test("旧账只记总账、没有分片的那款，按片再点也能取消", async () => {
+  let target = null;
+  const app = await bootChahuahui({
+    seed: (store) => {
+      target = store.appendMessage(PARTNER, { role: "assistant", text: "两句", bubbles: ["一", "二"] });
+      store.patchMessage(PARTNER, target.id, { feed: { items: [{ emoji: "🍰", count: 2, at: "2026-12-05T12:00:00.000Z" }] } });
+    },
+  });
+  const off = await app.request("POST", `/thread/${PARTNER}/feed/${target.id}`, {
+    json: { emoji: "🍰", pieceIndex: 0 },
+  });
+  assert.equal(off.status, 200, JSON.stringify(off.body));
+  assert.equal(off.body.action, "removed", "旧的只记总账也应该再点取消，而不是又加一份");
+  assert.deepEqual(off.body.feed.items, []);
+  assert.deepEqual(off.body.feedByPiece, {});
 });
 
 test("旧账只在最后一片挂总账；分片之后旧尾巴只剩没分掉的那部分", () => {

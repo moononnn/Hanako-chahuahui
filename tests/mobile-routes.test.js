@@ -662,7 +662,7 @@ test("名单预览不泄漏已撤回的原文：撤回只说撤回，硬撤回�
   assert.match(after.last.preview, /撤回了一条消息/);
 });
 
-test("投喂：只给伙伴还在的那条累加，只回安全的 feed，账本里那份结构不跟着出去", async () => {
+test("投喂：只给伙伴还在的那条开关回应，只回安全的 feed，账本里那份结构不跟着出去", async () => {
   const made = [];
   const { access, store } = await boot({
     seed: (store) => {
@@ -671,21 +671,27 @@ test("投喂：只给伙伴还在的那条累加，只回安全的 feed，账本
   });
 
   const first = await access.dispatch("mobile.message.feed", { agentId: PARTNER, messageId: made[0].id, emoji: "🍰" });
-  assert.deepEqual(Object.keys(first), ["feed"], "只回 feed，不把整条消息倒回来");
+  assert.deepEqual(Object.keys(first), ["feed", "action"], "只回 feed 与开关动作，不把整条消息倒回来");
+  assert.equal(first.action, "added");
   assert.equal(first.feed.items.find((item) => item.emoji === "🍰").count, 1);
 
   const again = await access.dispatch("mobile.message.feed", { agentId: PARTNER, messageId: made[0].id, emoji: "🍰" });
-  assert.equal(again.feed.items.find((item) => item.emoji === "🍰").count, 2, "同一个 emoji 要累加");
+  assert.equal(again.action, "removed", "同一个 emoji 再点要取消");
+  assert.equal(again.feed, null, "取消后没有回应，投影就是空");
 
   const another = await access.dispatch("mobile.message.feed", { agentId: PARTNER, messageId: made[0].id, emoji: "☕" });
-  assert.deepEqual(another.feed.items.map((item) => item.emoji).sort(), ["☕", "🍰"].sort());
-  for (const item of another.feed.items) {
+  const reAdd = await access.dispatch("mobile.message.feed", { agentId: PARTNER, messageId: made[0].id, emoji: "🍰" });
+  assert.equal(reAdd.action, "added");
+  assert.deepEqual(reAdd.feed.items.map((item) => item.emoji).sort(), ["☕", "🍰"].sort());
+  assert.deepEqual(reAdd.feed.items.map((item) => item.count), [1, 1], "每款只记一份，不累加复数");
+  for (const item of reAdd.feed.items) {
     for (const key of Object.keys(item)) assert.ok(["emoji", "count", "at"].includes(key), `feed item 不该带 ${key}`);
   }
 
   // 真的落进账本了（不是只回了包）
   const saved = store.getThread(PARTNER).messages.find((row) => row.id === made[0].id);
-  assert.equal(saved.feed.items.find((item) => item.emoji === "🍰").count, 2);
+  assert.equal(saved.feed.items.length, 2);
+  assert.ok(saved.feed.items.every((item) => item.count === 1));
 
   // 她递的小东西：账本里带 kind/reason，投影只留 emoji/次数/时间
   store.patchMessage(PARTNER, made[0].id, {

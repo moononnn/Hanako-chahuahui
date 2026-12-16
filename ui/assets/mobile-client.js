@@ -2352,7 +2352,9 @@ export function startMobileClient(doc = document, { analyzeBackground = analyzeB
           const button = doc.createElement("button");
           button.type = "button";
           button.setAttribute("aria-label", `${group.hint}：${item.label}`);
-          button.className = already.has(item.emoji) ? "is-selected" : "";
+          const selected = already.has(item.emoji);
+          button.className = selected ? "is-selected" : "";
+          button.setAttribute("aria-pressed", selected ? "true" : "false");
           button.disabled = actionBusy.has(`feed:${menuAgent}:${message.id}`);
           button.append(feedEmojiSpan(item.emoji));
           button.addEventListener("click", () => void feedMessage(message, item.emoji));
@@ -2418,13 +2420,14 @@ export function startMobileClient(doc = document, { analyzeBackground = analyzeB
       if (state.agent?.id !== agentId || tracker.generation() !== generation) return;
       if (!targetAlive(agentId, messageId)) return;
       const target = state.thread.messages.find((row) => row?.id === messageId);
-      if (data?.feed) {
-        // 只认宿主回的那份账：结果不明时绝不自己 +1，否则刷新后凭空多出一杯
-        target.feed = data.feed;
+      if (data?.feed || data?.action === "removed") {
+        // 只认宿主回的那份账：结果不明时绝不自己 +1，否则刷新后凭空多出一杯；
+        // 取消后没有 feed 对象（null），手机这边归成空账，挂件才会跟着撤掉。
+        target.feed = data.feed ?? { items: [] };
         paintFeed(feedCols.get(messageId) || null, target);
         state.signature = signatureOf(state.thread.messages);
       }
-      setStatus(`已投喂 ${emoji}`);
+      setStatus(data?.action === "removed" ? `已取消 ${emoji}` : `已投喂 ${emoji}`);
     } catch (error) {
       if (state.agent?.id !== agentId || tracker.generation() !== generation) return;
       if (isCanceled(error)) return;

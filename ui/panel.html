@@ -6013,7 +6013,7 @@
           else delete selectedMessage.feedByPiece;
           renderMessageFeed(row.querySelector(".msg-col"), selectedMessage);
         }
-        if (current === agentId && viewSeq === threadViewSeq) setStatus(`已投喂 ${emoji}`);
+        if (current === agentId && viewSeq === threadViewSeq) setStatus(data.action === "removed" ? `已取消 ${emoji}` : `已投喂 ${emoji}`);
       } catch (error) {
         if (current === agentId && viewSeq === threadViewSeq) setStatus(error.message || "这次投喂没放上");
       }
@@ -6169,7 +6169,9 @@
           const button = document.createElement("button");
           button.type = "button";
           button.setAttribute("aria-label", `${group.hint}：${item.label}`);
-          button.className = fedHere.some((row) => row.emoji === item.emoji) ? "is-selected" : "";
+          const selected = fedHere.some((row) => row.emoji === item.emoji);
+          button.className = selected ? "is-selected" : "";
+          button.setAttribute("aria-pressed", selected ? "true" : "false");
           button.appendChild(feedEmojiNode(item.emoji));
           if (group.key !== "food") {
             button.addEventListener("mouseenter", () => showFeedPreview(button, item, group));

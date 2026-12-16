@@ -1024,7 +1024,7 @@ function makeNet() {
     fetch: fetchStub,
     ok(data) { waits.get("turn.send")?.resolve(respond({ ok: true, data: data ?? { messageId: "m1" } })); },
     fail(error) { waits.get("turn.send")?.reject(error); },
-    feedOk(feed) { feeds.at(-1)?.gate.resolve(respond({ ok: true, data: { feed } })); },
+    feedOk(feed, action = "added") { feeds.at(-1)?.gate.resolve(respond({ ok: true, data: { feed, action } })); },
     feedFail(status = 500, message = "这次投喂没放上") {
       feeds.at(-1)?.gate.resolve(respond({ ok: false, error: { message } }, status));
     },
@@ -2041,8 +2041,8 @@ test("右键菜单：伙伴那条八枚投喂 + 复制/引用/收藏，自己那
   const feedRows = allByClass(menuOf(h), "message-feed-emojis");
   assert.deepEqual(feedRows.map((row) => row.children.map((button) => button.textContent)), [
     [...FEED_EMOJIS].slice(0, 8),
-    [...FEED_EMOJIS].slice(8, 14),
-    [...FEED_EMOJIS].slice(14),
+    [...FEED_EMOJIS].slice(8, 16),
+    [...FEED_EMOJIS].slice(16),
   ], "投喂 / 心情 / 轻踩三排");
   assert.deepEqual(menuLabels(h), ["复制", "引用", "收藏"]);
 
@@ -2152,7 +2152,7 @@ test("菜单摆位：贴右边缘夹回视口，下方放不下翻到上面", as
   await h.client.closeChat();
 });
 
-test("投喂：POST message.feed，回来的份数落在挂件上；在途再点不发第二份", async (t) => {
+test("投喂：POST message.feed，回来的挂件落在消息上；在途再点不发第二份", async (t) => {
   const h = await openMenuThread(t);
   const menu = menuOf(h);
   openMenuAt(h, 1);
@@ -2185,8 +2185,26 @@ test("投喂：POST message.feed，回来的份数落在挂件上；在途再点
   assert.ok(widget, "自己这侧要画出投喂挂件");
   assert.equal(widget.className, "message-feed");
   assert.equal(findByClass(widget, "message-feed-emoji").textContent, "☕");
-  assert.equal(findByClass(widget, "message-feed-count").textContent, "2份");
+  assert.equal(findByClass(widget, "message-feed-count").textContent, "2份", "旧账的份数照旧能显示");
   assert.equal(String(h.el("state").textContent), "已投喂 ☕");
+  await h.client.closeChat();
+});
+
+test("回应开关：已选中的那格带 aria-pressed，再点回 removed 就取消并撤掉挂件", async (t) => {
+  const thread = menuThread();
+  thread.messages[1] = msg({ id: "m2", seq: 2, role: "assistant", text: "在呢", bubbles: ["在呢", "刚睡醒"], feed: { items: [{ emoji: "☕", count: 1, at: "2026-10-30T10:00:00.000Z" }] } });
+  const h = await openMenuThread(t, thread);
+  openMenuAt(h, 1);
+  const coffee = emojiRowOf(h).children[0];
+  assert.equal(coffee.classList.contains("is-selected"), true, "已经喂过的那格要亮着");
+  assert.equal(coffee.attrs["aria-pressed"], "true");
+  coffee.click();
+  await tick(2);
+  assert.equal(h.net.feeds.at(-1).body.emoji, "☕");
+  h.net.feedOk({ items: [] }, "removed");
+  await tick(5);
+  assert.equal(String(h.el("state").textContent), "已取消 ☕");
+  assert.equal(findByClass(h.el("msgs"), "message-feed"), null, "取消后挂件也要撤掉");
   await h.client.closeChat();
 });
 

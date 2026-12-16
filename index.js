@@ -141,7 +141,7 @@ import { boundMaterialRows, dailySpec, dailyRevisionSpec, isProfileIdentitySafe,
 import { buildWorkfeedText, normalizeWorkEvent, recentWorkActivity, relatedWorkfeedText } from "./lib/workfeed.js";
 import { SELF_APPEARANCE_FILE, normalizeAppearance, selfAppearancePrompt, selfAppearanceVisionHint } from "./lib/self-appearance.js";
 import { createWorkBusy, noteWorkBusyEnd, noteWorkBusyStart, workBusyDelay, workBusyJustFinished, workBusyLevel, workBusyPrompt, workBusyRecentlyActive } from "./lib/work-busy.js";
-import { addFeed, addFeedByPiece, normalizeFeed, normalizeFeedByPiece } from "./lib/feed.js";
+import { toggleFeed, toggleFeedForPiece, removeEmojiFromPieces, normalizeFeed, normalizeFeedByPiece } from "./lib/feed.js";
 import {
   addPartnerFeed,
   buildFeedHint,
@@ -15846,21 +15846,30 @@ export function apply(ctx) {
           }
           pieceIndex = wanted;
         }
-        const nextFeed = addFeed(message.feed, emoji);
+        // 同一款回应是开关：再点一下取消，不再叠成「×2」复数。
+        const toggled = pieceIndex !== null
+          ? toggleFeedForPiece(message.feed, message.feedByPiece, pieceIndex, emoji)
+          : toggleFeed(message.feed, emoji);
+        const nextFeed = toggled.feed;
         const patch = { feed: nextFeed };
         if (pieceIndex !== null) {
-          patch.feedByPiece = addFeedByPiece(message.feedByPiece, pieceIndex, emoji);
+          patch.feedByPiece = toggled.pieces;
+        } else if (toggled.action === "removed" && message.feedByPiece) {
+          // 老调用不带片号：取消时把分片里的同一款也清掉，别留下没总账的旧挂件。
+          patch.feedByPiece = removeEmojiFromPieces(message.feedByPiece, emoji);
         }
         const updated = store.patchMessage(agentId, messageId, patch);
         store.markRead(agentId, { throughId: messageId });
         diagnostics({
           event: "thread.feed", agentId, messageId, emoji,
-          pieceIndex, count: nextFeed.items.find((row) => row.emoji === emoji)?.count ?? 1,
+          pieceIndex, action: toggled.action,
+          count: nextFeed.items.find((row) => row.emoji === emoji)?.count ?? 0,
         });
         return c.json({
           ok: true,
           message: updated,
           feed: nextFeed,
+          action: toggled.action,
           ...(pieceIndex !== null ? { feedByPiece: normalizeFeedByPiece(updated?.feedByPiece) } : {}),
         });
       });
@@ -20901,7 +20910,7 @@ export function apply(ctx) {
             `/thread/${encodeURIComponent(agentId)}/feed/${encodeURIComponent(messageId)}`,
             { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(feedBody) },
           );
-          return { feed: mobileFeedSnapshot(data.feed) };
+          return { feed: mobileFeedSnapshot(data.feed), action: data.action === "removed" ? "removed" : "added" };
         }
         if (op === "mobile.message.favorite") {
           const agentId = String(payload?.agentId ?? "").trim();
