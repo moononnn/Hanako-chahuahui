@@ -1,37 +1,6 @@
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
-import { execFile } from "node:child_process";
 import { fileURLToPath } from "node:url";
-
-/**
- * 用本机 PowerShell 7 把一张图放进系统剪贴板（2026-12-16）。
- * iframe 里 navigator.clipboard.write 在宿主里被拒，但服务器进程允许起子进程；
- * 窗口隐藏，不留黑框；复制完临时文件由调用方清掉。
- */
-function copyFileToSystemClipboard(filePath) {
-  if (process.platform !== "win32") return Promise.reject(new Error("系统剪贴板图片只支持 Windows"));
-  const script = [
-    "Add-Type -AssemblyName System.Windows.Forms",
-    "Add-Type -AssemblyName System.Drawing",
-    "$img = [System.Drawing.Image]::FromFile($env:HANA_CLIPBOARD_IMAGE)",
-    "try { [System.Windows.Forms.Clipboard]::SetDataObject($img, $true) } finally { $img.Dispose() }",
-  ].join("; ");
-  return new Promise((resolve, reject) => {
-    execFile("pwsh", ["-NoProfile", "-NonInteractive", "-STA", "-Command", script], {
-      windowsHide: true,
-      timeout: 15_000,
-      maxBuffer: 256 * 1024,
-      env: { ...process.env, HANA_CLIPBOARD_IMAGE: filePath },
-    }, (error, stdout, stderr) => {
-      if (error) {
-        const detail = String(stderr || stdout || "").trim();
-        return reject(new Error(detail || error.message || "系统剪贴板写不进去"));
-      }
-      resolve();
-    });
-  });
-}
 
 import { splitReply, stripTimeHeader } from "./lib/split.js";
 import { planTurn, DEFAULT_RHYTHM } from "./lib/rhythm.js";
@@ -19044,76 +19013,6 @@ export function apply(ctx) {
           }
           return c.json({ ok: true });
         } catch (error) {
-          return c.json({ ok: false, error: describeError(error) }, 500);
-        }
-      });
-
-      // 系统剪贴板图片（2026-12-16）：应用 iframe 里浏览器拒绝写图片剪贴板时，
-      // 由本机子进程用 Windows 剪贴板落一张真图，不依赖 iframe 权限。
-      app.post("/clipboard/image", async (c) => {
-        try {
-          const body = await c.req.json();
-          const agentId = String(body?.agentId ?? "").trim();
-          if (!isValidPartnerId(agentId)) return c.json({ ok: false, error: { message: "伙伴编号不合法" } }, 400);
-          const stickerId = String(body?.stickerId ?? "").trim();
-          const attachmentId = String(body?.attachmentId ?? "").trim();
-          if (stickerId && !/^[A-Za-z0-9_-]{1,120}$/.test(stickerId)) return c.json({ ok: false, error: { message: "表情包编号不合法" } }, 400);
-          if (attachmentId && !/^[A-Za-z0-9_-]{1,120}$/.test(attachmentId)) return c.json({ ok: false, error: { message: "图片编号不合法" } }, 400);
-          if (!stickerId && !attachmentId) return c.json({ ok: false, error: { message: "缺少要复制的图片" } }, 400);
-          let bytes = null;
-          let contentType = "image/png";
-          if (attachmentId) {
-            const old = readAttachment(attachmentId, agentId);
-            if (old?.data?.length) {
-              bytes = old.data;
-              contentType = old.mimeType || contentType;
-            }
-          }
-          if (!bytes && stickerId) {
-            if (/^img_[A-Za-z0-9_-]{1,120}$/.test(stickerId) && !isPendingShareDraft(agentId, stickerId)) {
-              const old = readAttachment(stickerId, agentId);
-              if (old?.data?.length) {
-                bytes = old.data;
-                contentType = old.mimeType || contentType;
-              }
-            }
-            if (!bytes) {
-              const own = readOwnSticker(ctx.dataDir, stickerId);
-              if (own) {
-                bytes = own.bytes;
-                contentType = own.contentType || contentType;
-              }
-            }
-            if (!bytes) {
-              const index = await readCatalog(ctx);
-              const catalog = index ? buildCatalog(index, agentId) : null;
-              const row = catalog?.byId.get(stickerId);
-              if (row?.file) {
-                const found = await readStickerBytes(ctx, row.file, guessedHanaHome);
-                if (found) {
-                  bytes = found.bytes;
-                  contentType = found.contentType || contentType;
-                }
-              }
-            }
-          }
-          if (!bytes?.length) return c.json({ ok: false, error: { message: "没有这张图" } }, 404);
-          const dir = fs.mkdtempSync(path.join(os.tmpdir(), "chahuahui-clipboard-"));
-          const filePath = path.join(dir, "image");
-          try {
-            fs.writeFileSync(filePath, bytes);
-            if (typeof ctx.writeClipboardImage === "function") {
-              await ctx.writeClipboardImage({ filePath, contentType, bytes });
-            } else {
-              await copyFileToSystemClipboard(filePath);
-            }
-          } finally {
-            try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* 临时文件清不掉不挡已复制 */ }
-          }
-          diagnostics({ event: "clipboard.image", agentId, stickerId: stickerId || null, attachmentId: attachmentId || null, bytes: bytes.length, contentType });
-          return c.json({ ok: true });
-        } catch (error) {
-          diagnostics({ event: "clipboard.image.failed", error: describeError(error) });
           return c.json({ ok: false, error: describeError(error) }, 500);
         }
       });

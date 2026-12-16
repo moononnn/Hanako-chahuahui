@@ -2536,44 +2536,6 @@ export function startMobileClient(doc = document, { analyzeBackground = analyzeB
     return stickerIdOf(String(message?.text ?? ""));
   }
 
-  async function blobAsPng(blob) {
-    const type = String(blob?.type || "").split(";")[0].trim().toLowerCase();
-    if (type === "image/png") return blob;
-    const ImgCtor = globalThis.Image;
-    if (!ImgCtor || typeof URL === "undefined" || typeof URL.createObjectURL !== "function") throw new Error("转不了 PNG");
-    const url = URL.createObjectURL(blob);
-    try {
-      const img = new ImgCtor();
-      await new Promise((resolve, reject) => {
-        img.onload = resolve;
-        img.onerror = () => reject(new Error("图像读不出来"));
-        img.src = url;
-      });
-      const w = img.naturalWidth || img.width;
-      const h = img.naturalHeight || img.height;
-      if (!w || !h) throw new Error("图像尺寸不对");
-      const canvas = doc.createElement("canvas");
-      canvas.width = w;
-      canvas.height = h;
-      canvas.getContext("2d").drawImage(img, 0, 0);
-      const png = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
-      if (!png) throw new Error("转不了 PNG");
-      return png;
-    } finally {
-      URL.revokeObjectURL(url);
-    }
-  }
-
-  async function writeClipboardImage(blob) {
-    const clipboard = globalThis.navigator?.clipboard;
-    const ItemCtor = globalThis.ClipboardItem
-      || (typeof ClipboardItem === "function" ? ClipboardItem : null);
-    if (!clipboard?.write || !ItemCtor) throw new Error("no-image-clipboard");
-    const png = await blobAsPng(blob);
-    await clipboard.write([new ItemCtor({ "image/png": png })]);
-    return "navigator-image";
-  }
-
   async function copyMessage(message) {
     const agentId = menuAgent;
     const generation = menuGeneration;
@@ -2583,19 +2545,37 @@ export function startMobileClient(doc = document, { analyzeBackground = analyzeB
     const text = messageCopyText(message);
     closeMenu();
     if (stickerId) {
-      try {
-        // 表情包复制的是图本身，不能把账上的「[表情]」占位字塞进剪贴板。
-        const res = await fetch(`/sticker?agentId=${encodeURIComponent(agentId)}&id=${encodeURIComponent(stickerId)}`);
-        if (!res.ok) throw new Error("取不到原图");
-        const blob = await res.blob();
-        if (!blob || !Number(blob.size)) throw new Error("图还没加载出来");
-        await writeClipboardImage(blob);
-        if (!stillMine()) return;
-        setStatus("表情包复制好了");
-      } catch {
-        if (!stillMine()) return;
-        setStatus("手机这页没复制成图片，长按图片保存吧");
+      // 表情包复制进输入框待发区（跟选表情包/选图同一条路），可以接着打字一起发。
+      if (/^img_/u.test(stickerId)) {
+        try {
+          const res = await fetch(`/sticker?agentId=${encodeURIComponent(agentId)}&id=${encodeURIComponent(stickerId)}`);
+          if (!res.ok) throw new Error("取不到原图");
+          const blob = await res.blob();
+          if (!blob || !Number(blob.size)) throw new Error("图还没加载出来");
+          const mimeType = String(blob.type || "image/png").split(";")[0].trim() || "image/png";
+          const ext = mimeType === "image/jpeg" ? "jpg" : mimeType === "image/gif" ? "gif" : mimeType === "image/webp" ? "webp" : "png";
+          let file;
+          try {
+            file = new File([blob], `表情包.${ext}`, { type: mimeType });
+          } catch {
+            blob.name = `表情包.${ext}`;
+            file = blob;
+          }
+          if (!stillMine()) return;
+          await pickImage(file);
+          if (!stillMine()) return;
+          setStatus("表情包已放好，可以接着打字一起发");
+        } catch {
+          if (stillMine()) setStatus("这张图还没加载出来，等一下再试");
+        }
+        return;
       }
+      state.draftSticker = { id: stickerId, name: message?.attachment?.name || "表情包" };
+      showStickerDraft();
+      touchDraft();
+      refreshSendButton();
+      setStatus("表情已放好，可以接着打字一起发");
+      input?.focus?.({ preventScroll: true });
       return;
     }
     if (!text) {

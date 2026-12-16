@@ -2777,16 +2777,14 @@ test("复制要真的进剪贴板：先走宿主那条，一层不行就往下�
   assert.match(panel, /await writeClipboard\(text\);\s*\n\s*closeMessageFeed\(\);\s*\n\s*setStatus\("复制好了"\)/);
 });
 
-test("复制表情包复制的是图，不是「[表情包]」三个字（2026-12-16）", () => {
-  assert.match(panel, /async function writeClipboardImage\(blob\)/);
-  assert.match(panel, /new ClipboardItem\(\{ "image\/png": png \}\)/);
-  assert.match(panel, /const stickerId = stickerIdOf\(picked\)[\s\S]{0,520}?if \(stickerId\) return copyImageElement\(img, stickerId, "表情包", \{ agentId: current, stickerId \}\)/);
-  assert.match(panel, /async function copyImageElement\(img, fallbackId = "", label = "图片", target = null\)/);
-  assert.match(panel, /await api\("POST", "clipboard\/image", \{[\s\S]{0,360}?\}, \{ timeoutMs: 20000 \}\)/, "先交给宿主把图放进系统剪贴板，别只靠 iframe 的浏览器权限");
-  assert.match(panel, /await writeClipboardImage\(blob\)/);
-  assert.match(panel, /setStatus\(`\$\{label\}复制好了`\)/);
-  assert.match(panel, /setStatus\(`\$\{label\}没复制进剪贴板，可以选「另存为图片」`\)/);
-  assert.match(panel, /stickerMenuButton\("复制图片", \(\) => void copyImageElement\(sticker, stickerId, "表情包", \{ agentId, stickerId \}\)\)/, "右键表情图菜单也要能复制图片");
+test("复制表情包放进输入框待发区，可以接着打字一起发（2026-12-16）", () => {
+  assert.match(panel, /function stageCopiedSticker\(stickerId, name = "表情包"\)/);
+  assert.match(panel, /pendingSticker = \{ id: stickerId, name: name \|\| "表情包" \};/);
+  assert.match(panel, /renderPendingSticker\(\);\s*\n\s*setStatus\("表情包已放好，可以继续打字一起发"\);\s*\n\s*el\.input\.focus\(\)/);
+  assert.match(panel, /if \(stickerId\) \{[\s\S]{0,300}?if \(\/\^img_\/u\.test\(stickerId\)\) return stageCopiedImage\(img, stickerId, name\);\s*\n\s*return stageCopiedSticker\(stickerId, name\)/);
+  assert.match(panel, /await chooseImageFile\(file\)/, "附件图也放进待发送区，跟正文一起发");
+  assert.doesNotMatch(panel, /clipboard\/image|ClipboardItem/, "不再依赖写不进图片的剪贴板");
+  assert.match(panel, /stickerMenuButton\("复制到输入框", \(\) => \{[\s\S]{0,260}?stageCopiedSticker\(stickerId/, "右键表情图菜单也能放进输入框");
   assert.match(panel, /menuActionButton\("复制", \(\) => void copyMessage\(message, selectedText, img\)\)/, "消息菜单的复制要把图节点传进去");
 });
 

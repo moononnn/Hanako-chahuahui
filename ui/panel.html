@@ -4227,12 +4227,12 @@
       event.preventDefault();
       event.stopPropagation();
       const owner = String(img?.dataset?.attachmentOwner || current || "").trim();
-      const copyTarget = attachmentId
-        ? { agentId: owner || current, attachmentId }
-        : { agentId: owner || current, stickerId };
       const request = ++imageCollectMenuRequest;
       const buttons = [];
-      buttons.push(stickerMenuButton("复制图片", () => void copyImageElement(img, stickerId, "图片", copyTarget)));
+      buttons.push(stickerMenuButton("复制到输入框", () => {
+        if (!attachmentId && stickerId && !/^img_/u.test(stickerId)) return stageCopiedSticker(stickerId, img?.alt || "表情包");
+        void stageCopiedImage(img, attachmentId || stickerId, img?.alt || "图片");
+      }));
       if (collectId) buttons.push(stickerMenuButton("收进表情包", () => void collectChatImage(owner, collectId)));
       buttons.push(stickerMenuButton("另存为图片", () => void saveChatImageAs(img, stickerId || collectId)));
       imageCollectMenu.replaceChildren(...buttons);
@@ -6083,41 +6083,6 @@
       throw new Error(failures.join(",") || "no-clipboard-path");
     }
 
-    /**
-     * 复制图片到剪贴板（2026-12-16）：复制表情包不能再往剪贴板里塞「[表情包]」三个字。
-     * 浏览器支持就直接写 PNG；不支持就退到选区复制，把图按图片放进剪贴板。
-     */
-    async function blobAsPng(blob) {
-      const type = String(blob?.type || "").split(";")[0].trim().toLowerCase();
-      if (type === "image/png") return blob;
-      const url = URL.createObjectURL(blob);
-      try {
-        const img = new Image();
-        await new Promise((resolve, reject) => {
-          img.onload = resolve;
-          img.onerror = () => reject(new Error("图像读不出来"));
-          img.src = url;
-        });
-        const w = img.naturalWidth || img.width;
-        const h = img.naturalHeight || img.height;
-        if (!w || !h) throw new Error("图像尺寸不对");
-        const canvas = document.createElement("canvas");
-        canvas.width = w;
-        canvas.height = h;
-        canvas.getContext("2d").drawImage(img, 0, 0);
-        const png = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
-        if (!png) throw new Error("转不了 PNG");
-        return png;
-      } finally {
-        URL.revokeObjectURL(url);
-      }
-    }
-    async function writeClipboardImage(blob) {
-      if (typeof ClipboardItem !== "function" || !navigator.clipboard?.write) throw new Error("no-image-clipboard");
-      const png = await blobAsPng(blob);
-      await navigator.clipboard.write([new ClipboardItem({ "image/png": png })]);
-      return "navigator-image";
-    }
     async function imageBlobFrom(img, stickerId = "") {
       const src = String(img?.currentSrc || img?.src || "");
       if (src) {
@@ -6140,38 +6105,50 @@
         return blob.size > 0 ? blob : null;
       } catch { return null; }
     }
-    async function copyImageElement(img, fallbackId = "", label = "图片", target = null) {
+    /** 表情包复制：直接放进输入框上面的待发送区，可以接着打字，按发送一起走。 */
+    function stageCopiedSticker(stickerId, name = "表情包") {
       closeMessageFeed();
       closeImageCollectMenu();
-      // 先走宿主进程的系统剪贴板（iframe 里浏览器常把图片剪贴板拦掉），再退浏览器。
-      if (target?.agentId) {
-        try {
-          await api("POST", "clipboard/image", {
-            agentId: target.agentId,
-            ...(target.attachmentId ? { attachmentId: target.attachmentId } : {}),
-            ...(target.stickerId ? { stickerId: target.stickerId } : {}),
-          }, { timeoutMs: 20000 });
-          setStatus(`${label}复制好了`);
-          return;
-        } catch { /* 后端没写成再试浏览器 */ }
-      }
+      if (!current) return setStatus("先选一位伙伴");
+      if (busy) return setStatus("上一条还在发送，等它发完再放进去");
+      pendingSticker = { id: stickerId, name: name || "表情包" };
+      renderPendingSticker();
+      setStatus("表情包已放好，可以继续打字一起发");
+      el.input.focus();
+    }
+    /** 图片（自制表情/附件图）复制：走已有的待发送图片区，发送时跟正文一起走。 */
+    async function stageCopiedImage(img, fallbackId = "", name = "图片") {
+      closeMessageFeed();
+      closeImageCollectMenu();
+      if (!current) return setStatus("先选一位伙伴");
+      if (busy) return setStatus("上一条还在发送，等它发完再放进去");
       const blob = await imageBlobFrom(img, fallbackId);
-      if (!blob) return setStatus("这张图还没加载出来，等一下再复制吧");
+      if (!blob) return setStatus("这张图还没加载出来，等一下再试");
+      const mimeType = String(blob.type || "image/png").split(";")[0].trim() || "image/png";
+      const ext = mimeType === "image/jpeg" ? "jpg" : mimeType === "image/gif" ? "gif" : mimeType === "image/webp" ? "webp" : "png";
+      const base = String(name || "图片").replace(/\.[A-Za-z0-9]+$/u, "").replace(/[\\/:*?"<>|]/g, "_").trim().slice(0, 60) || "图片";
+      let file;
       try {
-        await writeClipboardImage(blob);
-        setStatus(`${label}复制好了`);
+        file = new File([blob], `${base}.${ext}`, { type: mimeType });
       } catch {
-        setStatus(`${label}没复制进剪贴板，可以选「另存为图片」`);
+        blob.name = `${base}.${ext}`;
+        file = blob;
       }
+      await chooseImageFile(file);
     }
     async function copyMessage(message, selectedText = "", img = null) {
       const picked = String(selectedText ?? "").trim();
-      // 表情气泡存的是哨兵串；复制出去的是图本身，不能把「[表情包]」三个字塞进剪贴板。
+      // 表情包：复制进输入框待发送区（跟选表情包/选图同一套），不再依赖写不进图片的剪贴板。
       const stickerId = stickerIdOf(picked) || (!picked ? (
         (Array.isArray(message?.bubbles) ? message.bubbles.map((piece) => stickerIdOf(String(piece ?? ""))).find(Boolean) : "")
         || stickerIdOf(String(message?.text ?? ""))
       ) : "");
-      if (stickerId) return copyImageElement(img, stickerId, "表情包", { agentId: current, stickerId });
+      if (stickerId) {
+        closeMessageFeed();
+        const name = message?.attachment?.name || img?.alt || "表情包";
+        if (/^img_/u.test(stickerId)) return stageCopiedImage(img, stickerId, name);
+        return stageCopiedSticker(stickerId, name);
+      }
       const text = messageCopyText(message, selectedText);
       if (!text) return setStatus("这条消息没有可复制的文字");
       try {
@@ -6772,7 +6749,10 @@
         const agentId = current;
         const stickerId = sticker.dataset.chatSticker;
         imageCollectMenu.replaceChildren(
-          stickerMenuButton("复制图片", () => void copyImageElement(sticker, stickerId, "表情包", { agentId, stickerId })),
+          stickerMenuButton("复制到输入框", () => {
+            if (/^img_/u.test(stickerId)) return void stageCopiedImage(sticker, stickerId, sticker.alt || "表情包");
+            stageCopiedSticker(stickerId, sticker.alt || "表情包");
+          }),
           // 伙伴发来的表情：自制的那几张本质就是一张附件图，右键就能顺手收进表情包应用（2026-11-27）。
           // 图库里本来就有的那几张不在附件里，收了会报“不在了”，不会弄脏图库。
           stickerMenuButton("收进表情包", () => void collectChatImage(agentId, stickerId)),
