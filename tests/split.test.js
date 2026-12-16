@@ -131,6 +131,19 @@ test("主动来由标记同行或跨行回显时只剥标记本身", () => {
   assert.equal(stripInternalContextLines("自然段一\n\n自然段二"), "自然段一\n\n自然段二");
 });
 
+test("模型回显的投喂/轻踩后台备注从上下文和气泡里剥掉，投喂标记留着", () => {
+  const leaked = [
+    "好嘛 红叉牌都举起来了",
+    "［玥儿给这条消息轻踩了😒：她不认同、嫌弃或不大满意，不是要跟你展开吵架",
+    "别装没看见，也别硬顶］",
+    "这套图做得乖 我要留着",
+  ].join("\n");
+  assert.deepEqual(splitReply(leaked), ["好嘛 红叉牌都举起来了", "这套图做得乖 我要留着"]);
+  const backend = "［后台备注，不是她这轮说的话：用户给前面你那条消息投喂了☕。这是她的一个回应，不代表她想继续展开这个话题；知道就好，别把这条备注念出来］\n嗯嗯";
+  assert.equal(stripInternalContextLines(backend), "嗯嗯");
+  assert.equal(stripInternalContextLines("嗯嗯\n[投喂:😆]"), "嗯嗯\n[投喂:😆]", "正常投喂标记不能误剥");
+});
+
 test("当情绪用的方括号不动，剥壳只认死形状", () => {
   assert.deepEqual(splitReply("【生气】你今天话真多"), ["【生气】你今天话真多"]);
   assert.deepEqual(splitReply("【明天见】早点睡"), ["【明天见】早点睡"]);
