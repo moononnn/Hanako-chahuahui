@@ -4227,9 +4227,12 @@
       event.preventDefault();
       event.stopPropagation();
       const owner = String(img?.dataset?.attachmentOwner || current || "").trim();
+      const copyTarget = attachmentId
+        ? { agentId: owner || current, attachmentId }
+        : { agentId: owner || current, stickerId };
       const request = ++imageCollectMenuRequest;
       const buttons = [];
-      buttons.push(stickerMenuButton("复制图片", () => void copyImageElement(img, stickerId)));
+      buttons.push(stickerMenuButton("复制图片", () => void copyImageElement(img, stickerId, "图片", copyTarget)));
       if (collectId) buttons.push(stickerMenuButton("收进表情包", () => void collectChatImage(owner, collectId)));
       buttons.push(stickerMenuButton("另存为图片", () => void saveChatImageAs(img, stickerId || collectId)));
       imageCollectMenu.replaceChildren(...buttons);
@@ -6110,47 +6113,10 @@
       }
     }
     async function writeClipboardImage(blob) {
-      const failures = [];
-      try {
-        if (typeof ClipboardItem === "function" && navigator.clipboard?.write) {
-          const png = await blobAsPng(blob);
-          await navigator.clipboard.write([new ClipboardItem({ "image/png": png })]);
-          return "navigator-image";
-        }
-      } catch (error) { failures.push(error?.name || "image-failed"); }
-      try {
-        const holder = document.createElement("div");
-        holder.setAttribute("contenteditable", "true");
-        holder.style.position = "fixed";
-        holder.style.left = "-9999px";
-        holder.style.top = "0";
-        const pic = document.createElement("img");
-        const url = URL.createObjectURL(blob);
-        pic.src = url;
-        holder.appendChild(pic);
-        document.body.appendChild(holder);
-        try {
-          await new Promise((resolve) => {
-            if (pic.complete) return resolve();
-            pic.onload = resolve;
-            pic.onerror = resolve;
-            setTimeout(resolve, 1500);
-          });
-          const range = document.createRange();
-          range.selectNode(pic);
-          const selection = window.getSelection();
-          selection.removeAllRanges();
-          selection.addRange(range);
-          const copied = document.execCommand("copy");
-          selection.removeAllRanges();
-          if (copied) return "selection-image";
-        } finally {
-          holder.remove();
-          URL.revokeObjectURL(url);
-        }
-        failures.push("selection-not-copied");
-      } catch (error) { failures.push(error?.name || "selection-failed"); }
-      throw new Error(failures.join(",") || "no-image-clipboard");
+      if (typeof ClipboardItem !== "function" || !navigator.clipboard?.write) throw new Error("no-image-clipboard");
+      const png = await blobAsPng(blob);
+      await navigator.clipboard.write([new ClipboardItem({ "image/png": png })]);
+      return "navigator-image";
     }
     async function imageBlobFrom(img, stickerId = "") {
       const src = String(img?.currentSrc || img?.src || "");
@@ -6174,9 +6140,21 @@
         return blob.size > 0 ? blob : null;
       } catch { return null; }
     }
-    async function copyImageElement(img, fallbackId = "", label = "图片") {
+    async function copyImageElement(img, fallbackId = "", label = "图片", target = null) {
       closeMessageFeed();
       closeImageCollectMenu();
+      // 先走宿主进程的系统剪贴板（iframe 里浏览器常把图片剪贴板拦掉），再退浏览器。
+      if (target?.agentId) {
+        try {
+          await api("POST", "clipboard/image", {
+            agentId: target.agentId,
+            ...(target.attachmentId ? { attachmentId: target.attachmentId } : {}),
+            ...(target.stickerId ? { stickerId: target.stickerId } : {}),
+          }, { timeoutMs: 20000 });
+          setStatus(`${label}复制好了`);
+          return;
+        } catch { /* 后端没写成再试浏览器 */ }
+      }
       const blob = await imageBlobFrom(img, fallbackId);
       if (!blob) return setStatus("这张图还没加载出来，等一下再复制吧");
       try {
@@ -6193,7 +6171,7 @@
         (Array.isArray(message?.bubbles) ? message.bubbles.map((piece) => stickerIdOf(String(piece ?? ""))).find(Boolean) : "")
         || stickerIdOf(String(message?.text ?? ""))
       ) : "");
-      if (stickerId) return copyImageElement(img, stickerId, "表情包");
+      if (stickerId) return copyImageElement(img, stickerId, "表情包", { agentId: current, stickerId });
       const text = messageCopyText(message, selectedText);
       if (!text) return setStatus("这条消息没有可复制的文字");
       try {
@@ -6794,7 +6772,7 @@
         const agentId = current;
         const stickerId = sticker.dataset.chatSticker;
         imageCollectMenu.replaceChildren(
-          stickerMenuButton("复制图片", () => void copyImageElement(sticker, stickerId, "表情包")),
+          stickerMenuButton("复制图片", () => void copyImageElement(sticker, stickerId, "表情包", { agentId, stickerId })),
           // 伙伴发来的表情：自制的那几张本质就是一张附件图，右键就能顺手收进表情包应用（2026-11-27）。
           // 图库里本来就有的那几张不在附件里，收了会报“不在了”，不会弄脏图库。
           stickerMenuButton("收进表情包", () => void collectChatImage(agentId, stickerId)),

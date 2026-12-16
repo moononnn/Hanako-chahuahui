@@ -2780,12 +2780,13 @@ test("复制要真的进剪贴板：先走宿主那条，一层不行就往下�
 test("复制表情包复制的是图，不是「[表情包]」三个字（2026-12-16）", () => {
   assert.match(panel, /async function writeClipboardImage\(blob\)/);
   assert.match(panel, /new ClipboardItem\(\{ "image\/png": png \}\)/);
-  assert.match(panel, /const stickerId = stickerIdOf\(picked\)[\s\S]{0,520}?if \(stickerId\) return copyImageElement\(img, stickerId, "表情包"\)/);
-  assert.match(panel, /async function copyImageElement\(img, fallbackId = "", label = "图片"\)/);
+  assert.match(panel, /const stickerId = stickerIdOf\(picked\)[\s\S]{0,520}?if \(stickerId\) return copyImageElement\(img, stickerId, "表情包", \{ agentId: current, stickerId \}\)/);
+  assert.match(panel, /async function copyImageElement\(img, fallbackId = "", label = "图片", target = null\)/);
+  assert.match(panel, /await api\("POST", "clipboard\/image", \{[\s\S]{0,360}?\}, \{ timeoutMs: 20000 \}\)/, "先交给宿主把图放进系统剪贴板，别只靠 iframe 的浏览器权限");
   assert.match(panel, /await writeClipboardImage\(blob\)/);
   assert.match(panel, /setStatus\(`\$\{label\}复制好了`\)/);
   assert.match(panel, /setStatus\(`\$\{label\}没复制进剪贴板，可以选「另存为图片」`\)/);
-  assert.match(panel, /stickerMenuButton\("复制图片", \(\) => void copyImageElement\(sticker, stickerId, "表情包"\)\)/, "右键表情图菜单也要能复制图片");
+  assert.match(panel, /stickerMenuButton\("复制图片", \(\) => void copyImageElement\(sticker, stickerId, "表情包", \{ agentId, stickerId \}\)\)/, "右键表情图菜单也要能复制图片");
   assert.match(panel, /menuActionButton\("复制", \(\) => void copyMessage\(message, selectedText, img\)\)/, "消息菜单的复制要把图节点传进去");
 });
 
