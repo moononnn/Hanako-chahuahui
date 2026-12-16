@@ -277,6 +277,7 @@ function panelHarness(names) {
     drawnPieces: new Map(),
     transcriptOpen: new Map(),
     partnerFeedNodes: new Map(), userCols: new Map(), tickNodes: new Map(), pendingDrafts: new Map(),
+    draftSaveTimer: null, draftWriteChain: Promise.resolve(), applyingComposerDraft: false,
     actionEmoji: new Map(), liveDots: null, autoScrollAllowed: true, renderingAll: false, prepending: false, prependAnchor: null,
     olderTouched: false, topTipAtTop: false, topTipTimer: null, topTipDelay: null,
     lastRenderedConversationAt: null, paintedWithAvatars: null, showMessageAvatars: false,
@@ -296,13 +297,16 @@ function panelHarness(names) {
     mountAttachmentImage: (...args) => mounts.push(args),
     paintStateBadge: (...args) => states.push(args), paintStatePin: (...args) => states.push(args),
     paintAvatar: (...args) => paints.push(args), openPartner: (id) => opened.push(id),
-    api: (method, path) => { const r = deferred(); requests.push({ path, ...r }); return r.promise; },
+    api: (method, path) => {
+      if (method === "GET" && String(path).endsWith("/draft")) return Promise.resolve({ draft: null });
+      const r = deferred(); requests.push({ path, ...r }); return r.promise;
+    },
     loadPartners: () => { const r = deferred(); requests.push({ path: "partners", ...r }); return r.promise; },
     setStatus: (text) => statuses.push(text), syncChatBackground: () => {}, reportRead: () => {},
     savePartnerOrder: async () => {},
   });
   // 打开聊天时会顺手画一下听歌那条（2026-12-04）：这张只验加载流程，画法本身在 ui.test.js 里验。
-  for (const n of ["rememberComposerDraft", "clearPendingQuote", "autosizeInput", "closeMessageActions", "foldAfterPick", "closeAppearance", "clearPendingImage", "clearPendingSticker", "renderStickerTabs", "closeEmojiDrawer", "clearChatBackground", "reconcilePendingImage", "resetWaitCup", "paintChatMusic"]) context[n] = () => {};
+  for (const n of ["rememberComposerDraft", "clearPendingQuote", "autosizeInput", "closeMessageActions", "foldAfterPick", "closeAppearance", "clearPendingImage", "clearPendingSticker", "renderStickerTabs", "closeEmojiDrawer", "clearChatBackground", "reconcilePendingImage", "resetWaitCup", "paintChatMusic", "composerDraftSnapshot", "saveComposerDraftFor", "applyComposerDraft", "scheduleComposerDraftSave", "touchComposerDraft", "flushComposerDraftKeepalive"]) context[n] = () => {};
   const actual = names.map((n) => functionSource(panel, n)).join("\n");
   vm.runInContext(actual, context);
   return { context, root, el, binds, mounts, states, paints, opened, statuses, requests };

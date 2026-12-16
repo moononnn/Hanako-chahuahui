@@ -379,7 +379,7 @@ test("消息操作与投喂入口分开：操作悬停，投喂右键", () => {
   assert.match(panel, /renderMessageFeed\(lastRow\.querySelector\("\.msg-col"\), m\)/, "投喂挂在原消息下面");
   assert.match(panel, /pendingQuote: document\.getElementById\("pending-quote"\)/);
   assert.match(panel, /function quoteMessage\(message, selectedText = ""\)/);
-  assert.match(panel, /pendingQuote = \{ messageId: message\.id, text \}/);
+  assert.match(panel, /showPendingQuote\(\{ messageId: message\.id, text/);
   // 引的是自制表情（2026-12-14 她截图）：内部哨兵串不能当头字摆出来，得换成一句人话 + 那张图。
   // 关键是它可能在那条消息的分段气泡里，不在整条正文上——传进来的 selectedText 就是那一段。
   assert.match(panel, /if \(stickerIdOf\(picked\)\) return "\[表情包\]"/, "分段气泡里的表情也不露哨兵串");

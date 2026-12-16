@@ -633,6 +633,11 @@
     let busy = false;
     // 请求被后端拒绝或失败时先把原话寄存在对应伙伴名下，切回来还能接着发。
     const pendingDrafts = new Map();
+    /** 输入框草稿的同步队列：同一时间只落一笔，切人/重载前也能把最后一笔送出去。 */
+    let draftSaveTimer = null;
+    let draftWriteChain = Promise.resolve();
+    let draftDirty = false;
+    let applyingComposerDraft = false;
     let inputOwner = null;
     let inputRevision = 0;
     let pendingImage = null;
@@ -4723,6 +4728,7 @@
       if (!current || !row?.id || busy) return;
       pendingSticker = { id: row.id, name: row.description || row.emotion?.[0] || "表情包" };
       renderPendingSticker();
+      touchComposerDraft();
       closeEmojiDrawer();
       setStatus("表情包已放好，可以继续输入文字");
       el.input.focus();
@@ -5428,8 +5434,44 @@
       pendingQuote = null;
       el.pendingQuote.hidden = true;
       el.pendingQuoteText.textContent = "";
+      el.pendingQuoteBody?.classList.toggle("is-sticker", false);
       if (el.pendingQuoteThumb) { el.pendingQuoteThumb.hidden = true; el.pendingQuoteThumb.removeAttribute("src"); }
       // 引用条收起，那颗「回到底部」落回原来的高度（2026-12-14）。
+      updateJumpBottom();
+    }
+
+    function showPendingQuote(quote) {
+      if (!quote?.messageId) { clearPendingQuote(); return; }
+      const quoteStickerId = String(quote.stickerId ?? "");
+      pendingQuote = {
+        messageId: String(quote.messageId),
+        text: String(quote.text ?? ""),
+        ...(quoteStickerId ? { stickerId: quoteStickerId } : {}),
+      };
+      // 引的是自制表情：不把那串内部标记露给她，直接摆那张图（2026-12-14）。
+      // 表情可能在那条消息的分段气泡里（selectedText 就是那一段），所以两处都认。
+      // 只摆图的时候不写「表情包」三个字（2026-12-14 她要的）：图自己就是内容；
+      // 发送出去那一侧仍带着这句，后端和模型看得到被引的是什么。
+      el.pendingQuoteText.textContent = quoteStickerId ? "" : pendingQuote.text.replace(/\s+/g, " ").slice(0, 180);
+      el.pendingQuoteBody?.classList.toggle("is-sticker", Boolean(quoteStickerId));
+      if (el.pendingQuoteThumb) {
+        el.pendingQuoteThumb.hidden = true;
+        el.pendingQuoteThumb.removeAttribute("src");
+        if (quoteStickerId) {
+          const target = pendingQuote;
+          // 用原图，不用缩略图（2026-12-14 她问的）：缩略图那条路后端一律输出静态 PNG，
+          // GIF 引用过来就不动了。引用条只有一张，多驮一点比不动强。
+          void loadStickerImage(quoteStickerId, { agentId: current }).then((url) => {
+            if (!url || pendingQuote !== target || el.pendingQuote.hidden) return;
+            el.pendingQuoteThumb.src = url;
+            el.pendingQuoteThumb.hidden = false;
+            // 图一撑开，引用条就变高了：按钮跟着抬到条子上面（2026-12-14）。
+            updateJumpBottom();
+          });
+        }
+      }
+      el.pendingQuote.hidden = false;
+      // 引用条撑开了：「回到底部」抬到条子上面去，不被它盖住（2026-12-14）。
       updateJumpBottom();
     }
 
@@ -6147,6 +6189,7 @@
       renderPendingSticker();
       setStatus("表情包已放好，可以继续打字一起发");
       el.input.focus();
+      touchComposerDraft();
     }
     /** 图片（自制表情/附件图）复制：走已有的待发送图片区，发送时跟正文一起走。 */
     async function stageCopiedImage(img, fallbackId = "", name = "图片") {
@@ -6195,33 +6238,11 @@
     function quoteMessage(message, selectedText = "") {
       const text = messageCopyText(message, selectedText);
       if (!text || !current) return;
-      pendingQuote = { messageId: message.id, text };
       // 引的是自制表情：不把那串内部标记露给她，直接摆那张图（2026-12-14）。
-      // 表情可能在那条消息的分段气泡里（selectedText 就是那一段），所以两处都认。
       const quoteStickerId = stickerIdOf(String(selectedText ?? "")) || stickerIdOf(String(message?.text ?? ""));
-      // 只摆图的时候不写「表情包」三个字（2026-12-14 她要的）：图自己就是内容；
-      // 发送出去那一侧仍带着这句，后端和模型看得到被引的是什么。
-      el.pendingQuoteText.textContent = quoteStickerId ? "" : text.replace(/\s+/g, " ").slice(0, 180);
-      el.pendingQuoteBody?.classList.toggle("is-sticker", Boolean(quoteStickerId));
-      if (el.pendingQuoteThumb) {
-        el.pendingQuoteThumb.hidden = true;
-        el.pendingQuoteThumb.removeAttribute("src");
-        if (quoteStickerId) {
-          // 用原图，不用缩略图（2026-12-14 她问的）：缩略图那条路后端一律输出静态 PNG，
-          // GIF 引用过来就不动了。引用条只有一张，多驮一点比不动强。
-          void loadStickerImage(quoteStickerId, { agentId: current }).then((url) => {
-            if (!url || pendingQuote?.messageId !== message.id || el.pendingQuote.hidden) return;
-            el.pendingQuoteThumb.src = url;
-            el.pendingQuoteThumb.hidden = false;
-            // 图一撑开，引用条就变高了：按钮跟着抬到条子上面（2026-12-14）。
-            updateJumpBottom();
-          });
-        }
-      }
-      el.pendingQuote.hidden = false;
-      // 引用条撑开了：「回到底部」抬到条子上面去，不被它盖住（2026-12-14）。
-      updateJumpBottom();
+      showPendingQuote({ messageId: message.id, text, ...(quoteStickerId ? { stickerId: quoteStickerId } : {}) });
       closeMessageFeed();
+      touchComposerDraft();
       el.input.focus();
     }
     async function toggleFavorite(agentId, messageId, viewSeq = threadViewSeq) {
@@ -8860,24 +8881,151 @@
       pendingDrafts.set(inputOwner, { text: el.input.value.trim(), revision: inputRevision });
     }
 
+    function draftImageToDataUrl(image) {
+      const data = String(image?.data ?? "");
+      if (/^data:/i.test(data)) return data;
+      return `data:${String(image?.mimeType || "image/png")};base64,${data}`;
+    }
+
+    function draftImageForStorage(image) {
+      const name = String(image?.name || "图片");
+      const fallbackMime = String(image?.mimeType || "image/png");
+      const data = String(image?.data ?? "");
+      const match = /^data:([^;,]+)?;base64,([\s\S]+)$/i.exec(data);
+      return {
+        name,
+        mimeType: match ? (String(match[1] || fallbackMime)) : fallbackMime,
+        data: (match ? match[2] : data).replace(/\s+/g, ""),
+      };
+    }
+
+    function composerDraftSnapshot() {
+      const text = String(el.input.value ?? "");
+      const draft = {};
+      if (text.trim()) draft.text = text;
+      if (pendingImage?.data) {
+        draft.image = draftImageForStorage(pendingImage);
+        if (pendingImage.clientMessageId) draft.clientMessageId = String(pendingImage.clientMessageId);
+      }
+      if (pendingSticker?.id) {
+        draft.sticker = { id: String(pendingSticker.id), name: String(pendingSticker.name || "表情包") };
+      }
+      if (pendingQuote?.messageId && pendingQuote?.text) {
+        draft.quote = {
+          messageId: String(pendingQuote.messageId),
+          text: String(pendingQuote.text),
+          ...(pendingQuote.stickerId ? { stickerId: String(pendingQuote.stickerId) } : {}),
+        };
+      }
+      return draft;
+    }
+
+    function applyComposerDraft(saved) {
+      if (!saved || typeof saved !== "object") return false;
+      applyingComposerDraft = true;
+      try {
+        el.input.value = typeof saved.text === "string" ? saved.text : "";
+        autosizeInput();
+        clearPendingImage();
+        clearPendingSticker();
+        pendingQuote = null;
+        clearPendingQuote();
+        if (saved.image?.data) {
+          pendingImage = {
+            name: String(saved.image.name || "图片"),
+            mimeType: String(saved.image.mimeType || "image/png"),
+            data: draftImageToDataUrl(saved.image),
+            clientMessageId: /^[A-Za-z0-9_-]{1,120}$/.test(String(saved.clientMessageId ?? ""))
+              ? String(saved.clientMessageId)
+              : `img_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`,
+          };
+          renderPendingImage();
+        }
+        if (saved.sticker?.id) {
+          pendingSticker = { id: String(saved.sticker.id), name: String(saved.sticker.name || "表情包") };
+          renderPendingSticker();
+        }
+        if (saved.quote?.messageId && saved.quote?.text) showPendingQuote(saved.quote);
+        inputOwner = current;
+        inputRevision += 1;
+        draftDirty = false;
+        updateJumpBottom();
+        return true;
+      } finally {
+        applyingComposerDraft = false;
+      }
+    }
+
+    function saveComposerDraftFor(agentId, draft, { keepalive = false } = {}) {
+      if (!agentId) return Promise.resolve();
+      const write = () => api("POST", `thread/${encodeURIComponent(agentId)}/draft`, { draft: draft ?? null }, {
+        timeoutMs: 15000,
+        keepalive,
+      }).catch(() => {});
+      const next = draftWriteChain.then(write, write);
+      draftWriteChain = next.catch(() => {});
+      return next;
+    }
+
+    function scheduleComposerDraftSave(agentId = current) {
+      if (!agentId || applyingComposerDraft) return;
+      draftDirty = true;
+      if (draftSaveTimer) clearTimeout(draftSaveTimer);
+      draftSaveTimer = setTimeout(() => {
+        draftSaveTimer = null;
+        if (agentId !== current || applyingComposerDraft) return;
+        const draft = composerDraftSnapshot();
+        draftDirty = false;
+        void saveComposerDraftFor(agentId, draft);
+      }, 450);
+    }
+
+    function touchComposerDraft(owner = current) {
+      if (!owner || owner !== current) return;
+      inputOwner = owner;
+      inputRevision += 1;
+      scheduleComposerDraftSave(owner);
+    }
+
+    function flushComposerDraftKeepalive() {
+      if (!current || applyingComposerDraft) return;
+      if (!draftDirty && !draftSaveTimer) return;
+      if (draftSaveTimer) { clearTimeout(draftSaveTimer); draftSaveTimer = null; }
+      draftDirty = false;
+      const draft = composerDraftSnapshot();
+      void api("POST", `thread/${encodeURIComponent(current)}/draft`, { draft }, {
+        timeoutMs: 8000,
+        keepalive: true,
+      }).catch(() => {});
+    }
+
     async function openPartner(agentId) {
       // 点当前伙伴只收起列表，不重拉线程、不清输入框，也不打断正在进行的回复。
       if (current === agentId) {
         foldAfterPick();
         return;
       }
+      const openSeq = ++openPartnerSeq;
+      const viewSeq = ++threadViewSeq;
+      closeMessageActions();
+      // 离开前把这间房写到一半的草稿落盘（字、待发图、表情包、引用都在里面）。
+      const previousOwner = current;
+      rememberComposerDraft();
+      if (previousOwner) {
+        if (draftSaveTimer) { clearTimeout(draftSaveTimer); draftSaveTimer = null; }
+        draftDirty = false;
+        const leavingDraft = composerDraftSnapshot();
+        void saveComposerDraftFor(previousOwner, leavingDraft);
+      }
       // 通话中切了人：先把这一场收掉（麦、播放器都放下），不把旧通话带到新伙伴头上。
       if (call && call.agentId !== agentId) void closeCall({ hangup: true });
-      rememberComposerDraft();
       inputOwner = agentId;
       inputRevision += 1;
+      const draftLoadRevision = inputRevision;
       el.input.value = "";
       clearPendingQuote();
       autosizeInput();
-      const openSeq = ++openPartnerSeq;
-      const viewSeq = ++threadViewSeq;
       ++imageChoiceSeq;
-      closeMessageActions();
       // 还没完成初步认识的伙伴进不了聊天窗，先一起聊一遍。故意拦的：性格得自己过一道手。
       if (obPending?.has(agentId)) {
         const target = partners.find((p) => p.id === agentId) ?? { id: agentId, name: agentId };
@@ -8943,6 +9091,9 @@
       }
       voiceStates.clear();
       transcriptOpen.clear();
+      const draftRequest = api("GET", `thread/${encodeURIComponent(agentId)}/draft`)
+        .then((res) => res?.draft ?? null)
+        .catch(() => null);
       try {
         const data = await api("GET", `thread/${agentId}?limit=${THREAD_PAGE_SIZE}`);
         if (openSeq !== openPartnerSeq || current !== agentId || viewSeq !== threadViewSeq) return;
@@ -8951,6 +9102,10 @@
         renderAll(currentMessages);
         // 一页没填满屏幕就接着往前补（短消息、大屏幕会遇到）
         void fillOlderUntilScrollable(agentId, viewSeq);
+        const savedDraft = await draftRequest;
+        if (savedDraft && inputOwner === agentId && inputRevision === draftLoadRevision) {
+          applyComposerDraft(savedDraft);
+        }
         const draft = pendingDrafts.get(agentId);
         if (draft && inputOwner === agentId) {
           el.input.value = draft.text;
@@ -9040,6 +9195,7 @@
       if (!requestId || !Array.isArray(messages)) return;
       if (messages.some((message) => message?.role === "user" && message.clientMessageId === requestId)) {
         clearPendingImage();
+        if (current) scheduleComposerDraftSave(current);
       }
     }
 
@@ -9346,6 +9502,7 @@
         }
         const draft = pendingDrafts.get(agentId);
         if (!draft || draft.revision <= inputVersion) pendingDrafts.delete(agentId);
+        if (current === agentId) scheduleComposerDraftSave(agentId);
         // 消息一旦被后端接收，发送门立刻打开；伙伴的回复由轮询慢慢补进来。
         // 这样她可以在 ta 打字或排期时继续说，不需要等上一轮演完。
         if (current !== agentId || turnSeq !== threadViewSeq) return;
@@ -9391,6 +9548,7 @@
             autosizeInput();
             setStatus(`没送出去，原话给你留着：${error.message}`);
           }
+          if (current === agentId) scheduleComposerDraftSave(agentId);
         } else if (current === agentId && turnSeq === threadViewSeq) {
           setStatus(`消息已经送达，但回复状态暂时取不到：${error.message}`);
         }
@@ -10151,8 +10309,13 @@
       if (event?.persisted || !call) return;
       void closeCall({ hangup: true, keepalive: true });
     });
+    window.addEventListener("pagehide", () => { flushComposerDraftKeepalive(); });
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "hidden") flushComposerDraftKeepalive();
+    });
     el.pendingQuoteClear.addEventListener("click", () => {
       clearPendingQuote();
+      touchComposerDraft();
       setStatus("已取消引用");
     });
     function clearImagePickFeedback() {
@@ -10203,6 +10366,7 @@
           clientMessageId: `img_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`,
         };
         renderPendingImage();
+        touchComposerDraft();
         clearImagePickFeedback();
         setStatus("图片已放好，按发送交给 ta");
       } catch (error) {
@@ -10228,10 +10392,12 @@
     el.pendingImageView.addEventListener("click", () => showImageLightbox(pendingImage?.data, pendingImage?.name || "待发送图片"));
     el.pendingImageRemove.addEventListener("click", () => {
       clearPendingImage();
+      touchComposerDraft();
       setStatus("已取消这张图片");
     });
     el.pendingStickerRemove.addEventListener("click", () => {
       clearPendingSticker();
+      touchComposerDraft();
       setStatus("已取消这张表情包");
     });
     el.imageLightboxClose.addEventListener("click", closeImageLightbox);
@@ -10343,6 +10509,7 @@
       const draft = pendingDrafts.get(inputOwner);
       if (draft && el.input.value.trim() !== draft.text) pendingDrafts.delete(inputOwner);
       autosizeInput();
+      scheduleComposerDraftSave(inputOwner);
     });
     // ──────────────────────── 认识 ta ────────────────────────
     //

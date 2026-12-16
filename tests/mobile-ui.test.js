@@ -956,6 +956,7 @@ function makeNet() {
   const calls = [];
   const waits = new Map();
   const threads = new Map();
+  const drafts = new Map();
   // 投喂/收藏：默认挂住，由用例自己放行（要测在途与晚回包）
   const feeds = [];
   const favorites = [];
@@ -999,6 +1000,18 @@ function makeNet() {
       favorites.push({ body: init.body ? JSON.parse(init.body) : null, gate });
       return gate.promise;
     }
+    if (path.includes("draft.get")) {
+      const agentId = decodeURIComponent((path.match(/agentId=([^&]+)/) ?? [])[1] ?? "");
+      return Promise.resolve(respond({ ok: true, data: { draft: drafts.get(agentId) ?? null } }));
+    }
+    if (path.includes("draft.save")) {
+      let body = null;
+      try { body = JSON.parse(init.body || "null"); } catch { body = null; }
+      const agentId = String(body?.agentId ?? "");
+      if (body?.draft) drafts.set(agentId, body.draft);
+      else drafts.delete(agentId);
+      return Promise.resolve(respond({ ok: true, data: { draft: body?.draft ?? null } }));
+    }
     if (path.includes("partners.list")) return Promise.resolve(respond({ ok: true, data: [] }));
     if (path.includes("stickers.list")) {
       if (stickerMode === "auto") return Promise.resolve(respond({ ok: true, data: { stickers: stickerRows, groups: stickerGroups } }));
@@ -1022,6 +1035,7 @@ function makeNet() {
   return {
     calls,
     threads,
+    drafts,
     feeds,
     favorites,
     fetch: fetchStub,
@@ -3057,6 +3071,38 @@ test("草稿按伙伴留在会话内存：切来切去各自还在，登出全�
 
   h.client.lockOut("退了");
   assert.equal(h.client.state.drafts.size, 0, "登出把草稿全清");
+});
+
+test("草稿落服务端：切走立即写回，内存清掉重开还从服务端恢复图文与引用", async (t) => {
+  const h = await withClient(t, { threadFor: { A: menuThread(), B: menuThread() } });
+  await h.client.openChat({ id: "A", name: "阿岚" });
+  await tick(3);
+  h.client.state.draftImage = { name: "待发图.png", mimeType: "image/png", data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jhAAAAABJRU5ErkJggg==" };
+  h.client.state.draftSticker = { id: "s1", name: "一杯茶" };
+  h.client.state.quote = { messageId: "m1", text: "引用那句" };
+  h.type("input", "重启也还在的草稿");
+
+  await h.client.openChat({ id: "B", name: "小满" });
+  await tick(3);
+  const saved = h.net.drafts.get("A");
+  assert.ok(saved, "切人时立刻把草稿写到服务端");
+  assert.equal(saved.text, "重启也还在的草稿");
+  assert.equal(saved.image.name, "待发图.png");
+  assert.equal(saved.sticker.id, "s1");
+  assert.equal(saved.quote.text, "引用那句");
+
+  // 模拟重启后会话内存空了，只剩服务端那份
+  h.client.state.drafts.clear();
+  await h.client.openChat({ id: "A", name: "阿岚" });
+  await tick(6);
+  assert.equal(h.el("input").value, "重启也还在的草稿");
+  assert.equal(h.client.state.draftImage?.name, "待发图.png");
+  assert.equal(h.client.state.draftSticker?.id, "s1");
+  assert.equal(h.client.state.quote?.text, "引用那句");
+  assert.equal(h.el("draft").hidden, false);
+  assert.equal(h.el("stickerDraft").hidden, false);
+  assert.equal(h.el("quoteBar").hidden, false);
+  await h.client.closeChat();
 });
 
 test("没发出去的那条：切走再回来重试入口还在，票还是同一张", async (t) => {

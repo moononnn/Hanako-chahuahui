@@ -63,11 +63,13 @@ export const DEFAULT_LIMITS = Object.freeze({
 export const MOBILE_OPS = Object.freeze({
   "partners.list": "read",
   "thread.get": "read",
+  "draft.get": "read",
   "stickers.list": "read",
   "turn.get": "read",
   "favorites.list": "read",
   "todos.list": "read",
   "turn.send": "write",
+  "draft.save": "write",
   "thread.read": "write",
   "voice.played": "write",
   "message.feed": "write",
@@ -92,8 +94,8 @@ export const MOBILE_OPS = Object.freeze({
   "music.togetherAction": "write",
 });
 
-// 只有这条会带图（base64），按附件上限收；别的都按普通 JSON 卡。
-const UPLOAD_OPS = new Set(["turn.send"]);
+// 只有这两条会带图（base64），按附件上限收；别的都按普通 JSON 卡。
+const UPLOAD_OPS = new Set(["turn.send", "draft.save"]);
 
 // 有几条本来就要等模型/重建，按 op 单独给预算：不为了它们把全局超时放宽，
 // 免得其他小请求出事也磨着不走。
@@ -543,6 +545,12 @@ export function createMobileGateway(options = {}) {
       const image = payload?.image && typeof payload.image === "object" ? payload.image : null;
       if (base64DecodedBytes(image?.data) > limits.attachmentBytes) {
         return json(res, 413, { ok: false, error: { code: "attachment_too_large", message: "图片太大了" } });
+      }
+    }
+    if (op === "draft.save") {
+      const image = payload?.draft?.image && typeof payload.draft.image === "object" ? payload.draft.image : null;
+      if (base64DecodedBytes(image?.data) > limits.attachmentBytes) {
+        return json(res, 413, { ok: false, error: { code: "attachment_too_large", message: "草稿图片太大了" } });
       }
     }
     let data;

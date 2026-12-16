@@ -116,6 +116,7 @@ import { judgeByTitle, judgeTrack } from "./lib/music-judge.js";
 import { createMusicPlays } from "./lib/music-plays.js";
 import { createFocusCompanion, focusReminderSpec, focusChatText } from "./lib/focus-companion.js";
 import { createMobileAccess } from "./lib/mobile-access.js";
+import { normalizeComposerDraft } from "./lib/composer-draft.js";
 import { createInterruptibleComposer, hasNewerUserMessage, isSpeechMessage } from "./lib/turn-window.js";
 import { createThreadRebuildScheduler } from "./lib/rebuild-queue.js";
 import { protectKey, unprotectKey, isProtectedKey, encryptionStatus } from "./lib/crypto.js";
@@ -15772,6 +15773,30 @@ export function apply(ctx) {
         return c.json({ ok: true, ...adaptationSnapshot(agentId) });
       });
 
+      app.get("/thread/:agentId/draft", (c) => {
+        const agentId = String(c.req.param("agentId") ?? "").trim();
+        if (!isValidPartnerId(agentId)) return c.json({ ok: false, error: { message: "伙伴编号不合法" } }, 400);
+        try {
+          return c.json({ ok: true, draft: store.getComposerDraft(agentId) });
+        } catch (error) {
+          return c.json({ ok: false, error: describeError(error) }, 500);
+        }
+      });
+
+      app.post("/thread/:agentId/draft", async (c) => {
+        const agentId = String(c.req.param("agentId") ?? "").trim();
+        if (!isValidPartnerId(agentId)) return c.json({ ok: false, error: { message: "伙伴编号不合法" } }, 400);
+        let body = null;
+        try { body = await c.req.json(); } catch { body = null; }
+        try {
+          const draft = normalizeComposerDraft(body?.draft ?? null, { strict: true });
+          const saved = store.saveComposerDraft(agentId, draft);
+          return c.json({ ok: true, draft: saved });
+        } catch (error) {
+          return c.json({ ok: false, error: { code: "DRAFT_INVALID", message: String(error?.message || "草稿保存不了") } }, 400);
+        }
+      });
+
       app.get("/thread/:agentId", async (c) => {
         const agentId = c.req.param("agentId");
         try {
@@ -20768,6 +20793,19 @@ export function apply(ctx) {
           if (!/^(?:(?:illustrated-bubbles|reactions\/food|reactions\/teacup|reactions\/oc)\/)?[A-Za-z0-9][A-Za-z0-9._-]{0,80}$/.test(assetName)) throw new Error("资源名不对");
           const bytes = fs.readFileSync(path.join(mobileAssetsDir, assetName));
           return { base64: bytes.toString("base64"), type: assetMime(assetName) };
+        }
+        if (op === "mobile.draft.get") {
+          const agentId = mobilePartner(payload);
+          return { draft: store.getComposerDraft(agentId) };
+        }
+        if (op === "mobile.draft.save") {
+          const agentId = mobilePartner(payload);
+          const data = await viaRoutes(`/thread/${encodeURIComponent(agentId)}/draft`, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ draft: payload?.draft ?? null }),
+          });
+          return { draft: data.draft ?? null };
         }
         if (op === "mobile.thread.get") {
           const agentId = String(payload?.agentId ?? "").trim();

@@ -1151,8 +1151,9 @@ export function startMobileClient(doc = document, { analyzeBackground = analyzeB
     draftSticker: null,
     // 这次草稿的幂等票：切回来、失败重试都用同一张
     draftClientId: "",
-    // 本次会话内的草稿（按伙伴），只在内存里：明文聊天绝不下 localStorage
+    // 本次会话内的草稿（按伙伴）：只在内存里，明文聊天绝不下 localStorage
     drafts: new Map(),
+    draftHydratedFor: "",
     // 工具模块的世代：切伙伴/关聊天/登出都要变
     epoch: 0,
     // 展开过转写的消息 id（重画之后还开着）
@@ -3380,8 +3381,11 @@ export function startMobileClient(doc = document, { analyzeBackground = analyzeB
     stopTurnWatch();
     state.together = null;
     paintTogetherBar();
-    // 离开前把这一位的草稿存回会话内存（重进能接着写）
-    if (leaving) saveDraft(leaving);
+    // 离开前把这一位的草稿存回会话内存，同时立刻写回服务端（重进/重启都能接着写）
+    if (leaving) {
+      saveDraft(leaving);
+      flushServerDraftSave(leaving);
+    }
     resetComposer();
     stopPlayback();
     stopPolling();
@@ -3400,8 +3404,11 @@ export function startMobileClient(doc = document, { analyzeBackground = analyzeB
   }
 
   async function openChat(row) {
-    // 切人先把上一位的草稿收进会话内存，再换页
-    if (state.agent?.id && state.agent.id !== row.id) saveDraft(state.agent.id);
+    // 切人先把上一位的草稿收进会话内存并落盘，再换页
+    if (state.agent?.id && state.agent.id !== row.id) {
+      saveDraft(state.agent.id);
+      flushServerDraftSave(state.agent.id);
+    }
     tracker.bump();
     state.agent = row;
     state.thread = createThreadState();
@@ -3420,6 +3427,12 @@ export function startMobileClient(doc = document, { analyzeBackground = analyzeB
     tools?.reset?.();
     resetComposer();
     applyDraft(row.id);
+    state.draftHydratedFor = "";
+    const openDraftRev = state.draftRev;
+    const hadLocalDraft = !isEmptyDraft(state.drafts.get(row.id));
+    const serverDraftPromise = api(`draft.get?agentId=${encodeURIComponent(row.id)}`, {}, { timeoutMs: MOBILE_API_TIMEOUT_MS })
+      .then((data) => data?.draft ?? null)
+      .catch(() => null);
     stopPlayback();
     stopTray();
     closeMenu();
@@ -3437,6 +3450,14 @@ export function startMobileClient(doc = document, { analyzeBackground = analyzeB
     msgs.textContent = "";
     await pull();
     if (state.agent?.id !== row.id) return;
+    if (state.draftHydratedFor !== row.id) {
+      const serverDraft = await serverDraftPromise;
+      if (state.agent?.id !== row.id) return;
+      state.draftHydratedFor = row.id;
+      if (!hadLocalDraft && serverDraft && state.draftRev === openDraftRev) {
+        applyDraftRecord(serverDraft, row.id);
+      }
+    }
     // 上次没发出去的那条：把重试入口摆回来（票不换，宿主据此去重）
     restoreFailedEntry(row.id);
     startPolling();
@@ -3463,10 +3484,18 @@ export function startMobileClient(doc = document, { analyzeBackground = analyzeB
     quoteText.textContent = "";
   }
 
+  let serverDraftSaveTimer = 0;
+  let serverDraftWriteChain = Promise.resolve();
+
+  function releaseObjectUrl(url) {
+    if (!String(url || "").startsWith("blob:")) return;
+    try { URL.revokeObjectURL(url); } catch { /* 已释放 */ }
+  }
+
   function clearDraftPreview() {
     // 先把还在读的那张图作废：慢回的结果不许再写进草稿
     if (state.agent?.id) tracker.cancel("image:" + state.agent.id);
-    if (state.draftUrl) { try { URL.revokeObjectURL(state.draftUrl); } catch { /* 已释放 */ } }
+    releaseObjectUrl(state.draftUrl);
     state.draftUrl = "";
     draftBar.hidden = true;
     draftImg.removeAttribute("src");
@@ -3482,10 +3511,11 @@ export function startMobileClient(doc = document, { analyzeBackground = analyzeB
   /** 草稿版本：她每次动正文/选图/引用都 +1，发给出去的回包才知道自己还算不算数。 */
   function touchDraft() {
     state.draftRev += 1;
+    scheduleServerDraftSave();
     return state.draftRev;
   }
 
-  // ── 草稿按伙伴留在本次会话内存（绝不写 localStorage：那是明文聊天）──
+  // ── 草稿按伙伴留在内存，同时写回茶话会自己的数据目录（不写 localStorage）──
   function currentDraft() {
     return {
       text: input.value,
@@ -3498,6 +3528,62 @@ export function startMobileClient(doc = document, { analyzeBackground = analyzeB
     };
   }
 
+  function draftSnapshotForServer() {
+    const draft = { text: input.value };
+    if (state.draftImage?.data) {
+      const image = {
+        name: String(state.draftImage.name || "图片"),
+        mimeType: String(state.draftImage.mimeType || "image/png"),
+        data: String(state.draftImage.data),
+      };
+      const width = Number(state.draftImage.width);
+      const height = Number(state.draftImage.height);
+      if (Number.isFinite(width) && width > 0) image.width = Math.round(width);
+      if (Number.isFinite(height) && height > 0) image.height = Math.round(height);
+      draft.image = image;
+    }
+    if (state.draftSticker?.id) {
+      draft.sticker = { id: String(state.draftSticker.id), name: String(state.draftSticker.name || "表情包") };
+    }
+    if (state.quote?.messageId && state.quote?.text) {
+      draft.quote = {
+        messageId: String(state.quote.messageId),
+        text: String(state.quote.text),
+        ...(state.quote.stickerId ? { stickerId: String(state.quote.stickerId) } : {}),
+      };
+    }
+    if (state.draftClientId) draft.clientMessageId = String(state.draftClientId);
+    if (state.failedPayload) draft.failed = true;
+    return draft;
+  }
+
+  function queueServerDraftSave(agentId, draft) {
+    if (!agentId) return;
+    const write = () => api("draft.save", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ agentId, draft: draft ?? null }),
+    }, { timeoutMs: MOBILE_API_TIMEOUT_MS }).catch(() => {});
+    const next = serverDraftWriteChain.then(write, write);
+    serverDraftWriteChain = next.catch(() => {});
+  }
+
+  function scheduleServerDraftSave(agentId = state.agent?.id) {
+    if (!agentId || !state.chatOpen) return;
+    if (serverDraftSaveTimer) clearTimeout(serverDraftSaveTimer);
+    serverDraftSaveTimer = setTimeout(() => {
+      serverDraftSaveTimer = 0;
+      if (agentId !== state.agent?.id || !state.chatOpen) return;
+      queueServerDraftSave(agentId, draftSnapshotForServer());
+    }, 450);
+  }
+
+  function flushServerDraftSave(agentId = state.agent?.id) {
+    if (!agentId) return;
+    if (serverDraftSaveTimer) { clearTimeout(serverDraftSaveTimer); serverDraftSaveTimer = 0; }
+    queueServerDraftSave(agentId, draftSnapshotForServer());
+  }
+
   function isEmptyDraft(record) {
     if (!record) return true;
     return !String(record.text ?? "").trim() && !record.image && !record.sticker && !record.quote;
@@ -3505,7 +3591,7 @@ export function startMobileClient(doc = document, { analyzeBackground = analyzeB
 
   function releaseDraft(record) {
     if (!record?.url) return;
-    try { URL.revokeObjectURL(record.url); } catch { /* 已释放 */ }
+    releaseObjectUrl(record.url);
     record.url = "";
   }
 
@@ -3524,15 +3610,29 @@ export function startMobileClient(doc = document, { analyzeBackground = analyzeB
     state.drafts.set(agentId, record);
   }
 
-  function applyDraft(agentId) {
-    const record = state.drafts.get(agentId);
-    state.draftImage = record?.image ?? null;
-    state.draftUrl = record?.url ?? "";
-    state.draftSticker = record?.sticker ?? null;
-    state.quote = record?.quote ?? null;
-    state.draftClientId = record?.clientMessageId ?? "";
-    state.failedPayload = record?.failed ?? null;
-    input.value = record?.text ?? "";
+  function applyDraftRecord(record, agentId = state.agent?.id) {
+    const image = record?.image && typeof record.image === "object"
+      ? {
+        name: String(record.image.name || "图片"),
+        mimeType: String(record.image.mimeType || "image/png"),
+        data: String(record.image.data || ""),
+        ...(Number.isFinite(Number(record.image.width)) && Number(record.image.width) > 0 ? { width: Math.round(Number(record.image.width)) } : {}),
+        ...(Number.isFinite(Number(record.image.height)) && Number(record.image.height) > 0 ? { height: Math.round(Number(record.image.height)) } : {}),
+      }
+      : null;
+    releaseObjectUrl(state.draftUrl);
+    state.draftImage = image?.data ? image : null;
+    state.draftUrl = record?.url || (state.draftImage ? `data:${state.draftImage.mimeType};base64,${state.draftImage.data}` : "");
+    state.draftSticker = record?.sticker?.id ? { id: String(record.sticker.id), name: String(record.sticker.name || "表情包") } : null;
+    state.quote = record?.quote?.messageId
+      ? {
+        messageId: String(record.quote.messageId),
+        text: String(record.quote.text || ""),
+        ...(record.quote.stickerId ? { stickerId: String(record.quote.stickerId) } : {}),
+      }
+      : null;
+    state.draftClientId = String(record?.clientMessageId ?? "");
+    input.value = typeof record?.text === "string" ? record.text : "";
     autoGrow();
     if (state.quote) {
       quoteText.textContent = state.quote.text || "（这条没有文字）";
@@ -3543,8 +3643,28 @@ export function startMobileClient(doc = document, { analyzeBackground = analyzeB
     if (state.draftImage) showDraftPreview(state.draftImage.name || "图片");
     else { draftBar.hidden = true; draftImg.removeAttribute("src"); draftName.textContent = ""; }
     showStickerDraft();
+    const recordFailed = record?.failed;
+    if (recordFailed && typeof recordFailed === "object") {
+      state.failedPayload = recordFailed;
+    } else if (recordFailed === true) {
+      if (!state.draftClientId) state.draftClientId = newClientId();
+      state.failedPayload = buildTurnPayload({
+        agentId,
+        text: input.value,
+        stickerId: state.draftSticker?.id || "",
+        image: state.draftImage,
+        quote: state.quote,
+        clientMessageId: state.draftClientId,
+      });
+    } else {
+      state.failedPayload = null;
+    }
     refreshSendButton();
-    touchDraft();
+    state.draftRev += 1;
+  }
+
+  function applyDraft(agentId) {
+    applyDraftRecord(state.drafts.get(agentId), agentId);
   }
 
   function clearAllDrafts() {
@@ -3557,6 +3677,7 @@ export function startMobileClient(doc = document, { analyzeBackground = analyzeB
   function resetComposer() {
     input.value = "";
     autoGrow();
+    releaseObjectUrl(state.draftUrl);
     state.draftImage = null;
     state.draftSticker = null;
     state.draftClientId = "";
@@ -3570,7 +3691,7 @@ export function startMobileClient(doc = document, { analyzeBackground = analyzeB
     hideStickerDraft();
     clearQuoteBar();
     sendBtn.disabled = true;
-    touchDraft();
+    state.draftRev += 1;
   }
 
   function showStickerDraft() {
@@ -3581,7 +3702,7 @@ export function startMobileClient(doc = document, { analyzeBackground = analyzeB
       if (stickerDraftName) stickerDraftName.textContent = "";
       return;
     }
-    if (stickerDraftImg) stickerDraftImg.src = `/sticker?agentId=${encodeURIComponent(state.thread.agentId)}&id=${encodeURIComponent(sticker.id)}`;
+    if (stickerDraftImg) stickerDraftImg.src = `/sticker?agentId=${encodeURIComponent(state.agent?.id || state.thread.agentId)}&id=${encodeURIComponent(sticker.id)}`;
     if (stickerDraftName) stickerDraftName.textContent = sticker.name || "表情包";
   }
 
@@ -3730,6 +3851,7 @@ export function startMobileClient(doc = document, { analyzeBackground = analyzeB
           input.value = "";
           autoGrow();
           state.draftImage = null;
+          releaseObjectUrl(state.draftUrl);
           state.draftUrl = "";
           state.draftSticker = null;
           state.draftClientId = "";
@@ -3750,6 +3872,7 @@ export function startMobileClient(doc = document, { analyzeBackground = analyzeB
           if (payload.stickerId && state.draftSticker?.id === payload.stickerId) hideStickerDraft();
           if (payload.quote?.messageId && state.quote?.messageId === payload.quote.messageId) clearQuoteBar();
         }
+        scheduleServerDraftSave(mine);
         refreshSendButton();
         if (data?.notice) setStatus(String(data.notice));
         else setStatus("");
@@ -3779,6 +3902,7 @@ export function startMobileClient(doc = document, { analyzeBackground = analyzeB
         if (state.draftRev === rev) restoreDraft({ ...payload, stickerId: "" });
         if (state.draftSticker?.id === payload.stickerId) dropDraftSticker("");
         state.failedPayload = null;
+        scheduleServerDraftSave(mine);
         setStatus("这张表情包当前不可用，换一张吧");
         refreshSendButton();
         return;
@@ -3792,6 +3916,7 @@ export function startMobileClient(doc = document, { analyzeBackground = analyzeB
       setStatus(String(error.message));
       if (state.draftRev === rev) restoreDraft(payload);
       state.failedPayload = payload;
+      scheduleServerDraftSave(mine);
       const row = showFailed(() => {
         state.failed = null;
         state.failedPayload = null;
@@ -3859,7 +3984,7 @@ export function startMobileClient(doc = document, { analyzeBackground = analyzeB
       if (result.url) { try { URL.revokeObjectURL(result.url); } catch { /* 已释放 */ } }
       return;
     }
-    if (state.draftUrl) { try { URL.revokeObjectURL(state.draftUrl); } catch { /* 已释放 */ } }
+    releaseObjectUrl(state.draftUrl);
     state.draftImage = result.image;
     state.draftUrl = result.url;
     showDraftPreview(result.image.name);
@@ -4715,9 +4840,11 @@ export function startMobileClient(doc = document, { analyzeBackground = analyzeB
       callStopRing();
       // 切到后台就不演了：把正在长的那一条当场补全，回来看到的是完整话
       clearReveal();
+      if (state.agent?.id && state.chatOpen) flushServerDraftSave(state.agent.id);
     }
   });
   doc.addEventListener("pagehide", (event) => {
+    if (state.agent?.id && state.chatOpen) flushServerDraftSave(state.agent.id);
     callStopRing();
     if (event?.persisted || !call.callId) return; // 进 bfcache 还会回来；没接通也没什么可挂
     void callHangup({ keepalive: true });
