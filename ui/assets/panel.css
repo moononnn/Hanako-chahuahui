@@ -1207,60 +1207,160 @@ body.slot-embedded .chat.has-bg .composer::before {
   stroke-linecap: round;
   stroke-linejoin: round;
 }
-/* 右键消息才出现：这里只放投喂，不混进回复/复制一类消息工具。 */
+/* 右键消息才出现：手帐风小菜单，只放投喂/心情/轻踩，不混进回复/复制一类消息工具。 */
 .message-feed-menu {
   position: fixed;
   z-index: 82;
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  gap: 3px;
-  padding: 5px 6px;
-  border: 1px solid var(--line);
-  border-radius: 13px;
+  gap: 1px;
+  padding: 9px 11px 7px;
+  border: 1px solid rgba(231, 223, 208, .92);
+  border-radius: 18px;
   background: var(--paper);
-  box-shadow: var(--sh-2);
-  animation: feed-in .16s ease-out;
+  box-shadow: 0 14px 32px rgba(74, 70, 64, .15), 0 2px 6px rgba(74, 70, 64, .05), inset 0 1px 0 rgba(255, 255, 255, .85);
+  animation: feed-in .18s cubic-bezier(.22, 1, .36, 1);
 }
 .message-feed-menu[hidden] { display: none; }
 .message-feed-menu button {
-  width: 30px;
-  height: 30px;
+  width: 36px;
+  height: 36px;
   display: grid;
   place-items: center;
-  border: 0;
-  border-radius: 8px;
+  border: 1px solid transparent;
+  border-radius: 10px;
   padding: 0;
   background: transparent;
   font: inherit;
   font-size: 19px;
   line-height: 1;
   cursor: pointer;
-  transition: background .12s ease, transform .12s ease;
+  transition: background .14s ease, border-color .14s ease, transform .14s ease, box-shadow .14s ease;
 }
-.message-feed-menu button:hover,
-.message-feed-menu button.is-selected { background: var(--accent-soft); }
-.message-feed-menu button:hover { transform: translateY(-1px); }
+.message-feed-menu button:hover {
+  background: var(--accent-soft);
+  border-color: rgba(93, 174, 142, .22);
+  transform: translateY(-1px);
+  box-shadow: 0 3px 8px rgba(93, 174, 142, .1);
+}
+.message-feed-menu button.is-selected {
+  background: var(--accent-soft);
+  border-color: rgba(93, 174, 142, .55);
+  box-shadow: inset 0 0 0 1px rgba(93, 174, 142, .16);
+}
+.message-feed-menu .message-feed-emojis[data-group="negative"] button:hover {
+  background: #fbefef;
+  border-color: rgba(216, 150, 150, .32);
+  box-shadow: 0 3px 8px rgba(216, 150, 150, .1);
+}
+.message-feed-menu .message-feed-emojis[data-group="negative"] button.is-selected {
+  background: #fbefef;
+  border-color: rgba(216, 150, 150, .62);
+}
 .message-feed-emojis,
 .message-feed-actions { display: flex; align-items: center; justify-content: center; gap: 2px; }
-.message-feed-emojis { flex-wrap: wrap; }
+.message-feed-emojis { flex-wrap: wrap; padding: 0 1px 1px; }
 .message-feed-group-label {
-  align-self: flex-start; margin: 3px 5px 0;
-  color: var(--ink-faint); font-size: 10.5px; line-height: 1.2;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  align-self: stretch;
+  margin: 7px 4px 3px;
+  color: var(--ink-soft);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .1em;
+  line-height: 1.2;
 }
-.message-feed-group-label.is-negative { color: #b27a78; }
-.message-feed-group-label:first-child { margin-top: 1px; }
-.message-feed-menu .message-feed-emoji.feed-emoji.has-icon { width: 23px; height: 23px; }
-.message-feed-divider { width: auto; height: 1px; margin: 2px 3px; background: var(--line-soft); }
+.message-feed-group-label:first-child { margin-top: 2px; }
+.message-feed-group-label::before {
+  content: "";
+  flex: none;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--primary);
+  box-shadow: 0 0 0 2px rgba(93, 174, 142, .14);
+}
+.message-feed-group-label::after {
+  content: "";
+  flex: 1 1 auto;
+  height: 1px;
+  margin-left: 2px;
+  background: var(--line-soft);
+}
+.message-feed-group-label.is-negative { color: #a97372; }
+.message-feed-group-label.is-negative::before {
+  background: #d9a0a0;
+  box-shadow: 0 0 0 2px rgba(232, 155, 176, .16);
+}
+.message-feed-group-label.is-negative::after { background: #f4e4e4; }
+.message-feed-menu .message-feed-emoji.feed-emoji.has-icon { width: 29px; height: 29px; }
+.message-feed-divider { width: auto; height: 1px; margin: 6px 2px 3px; background: var(--line-soft); }
 .message-feed-menu .message-menu-action {
   width: auto;
-  min-width: 42px;
-  height: 30px;
-  padding: 0 8px;
+  min-width: 50px;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 9px;
   color: var(--ink-soft);
-  font-size: 12px;
+  font-size: 12.5px;
 }
-.message-feed-menu .message-menu-action:hover { transform: none; color: var(--primary-ink); }
+.message-feed-menu .message-menu-action:hover {
+  background: var(--accent-soft);
+  transform: none;
+  color: var(--primary-ink);
+}
+/* 心情 / 轻踩：鼠标停上去弹出的放大预览 */
+.feed-hover-preview {
+  position: fixed;
+  z-index: 95;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  min-width: 94px;
+  padding: 11px 14px 9px;
+  border: 1px solid rgba(231, 223, 208, .95);
+  border-radius: 16px;
+  background: var(--paper);
+  box-shadow: 0 12px 28px rgba(74, 70, 64, .16), inset 0 1px 0 rgba(255, 255, 255, .85);
+  pointer-events: none;
+  animation: feed-preview-in .16s cubic-bezier(.22, 1, .08, 1) both;
+}
+.feed-hover-preview[hidden] { display: none; }
+.feed-hover-preview.is-negative { border-color: #f1d9d9; }
+.feed-hover-preview .feed-preview-icon.feed-emoji.has-icon { width: 66px; height: 66px; }
+.feed-hover-preview-label {
+  color: var(--ink);
+  font-size: 12.5px;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+.feed-hover-preview.is-negative .feed-hover-preview-label { color: #a97372; }
+.feed-hover-preview::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: -6px;
+  width: 10px;
+  height: 10px;
+  background: var(--paper);
+  border-right: 1px solid rgba(231, 223, 208, .95);
+  border-bottom: 1px solid rgba(231, 223, 208, .95);
+  transform: translateX(-50%) rotate(45deg);
+}
+.feed-hover-preview.is-negative::after { border-color: #f1d9d9; }
+.feed-hover-preview.is-below::after {
+  top: -6px;
+  bottom: auto;
+  transform: translateX(-50%) rotate(225deg);
+}
+@keyframes feed-preview-in {
+  from { opacity: 0; transform: translateY(4px) scale(.96); }
+  to { opacity: 1; transform: none; }
+}
 .message-feed {
   display: inline-flex;
   align-items: center;

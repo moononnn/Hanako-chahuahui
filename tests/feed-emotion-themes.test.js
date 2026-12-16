@@ -102,6 +102,9 @@ test("桌面、手机、设置页：三排菜单 + 情绪图标切换入口都�
 
   assert.match(panel, /tone: "negative"/);
   assert.match(panel, /message-feed-group-label/);
+  assert.match(panel, /feed-hover-preview/);
+  assert.match(panel, /showFeedPreview\(button, item, group\)/);
+  assert.match(css, /\.feed-hover-preview \.feed-preview-icon\.feed-emoji\.has-icon \{ width: 66px; height: 66px; \}/);
   assert.match(panel, /applyFeedEmotionTheme\(data\.feedEmotionTheme\)/);
   assert.match(mobile, /FEED_MOODS/);
   assert.match(mobile, /message-feed-group-label/);

@@ -5833,6 +5833,11 @@
     messageFeedMenu.hidden = true;
     messageFeedMenu.setAttribute("aria-label", "投喂");
     document.body.appendChild(messageFeedMenu);
+    /* 心情 / 轻踩的图标太小：鼠标停上去时在按钮上方弹一个放大预览，代替原生 title 黑框。 */
+    const feedHoverPreview = document.createElement("div");
+    feedHoverPreview.className = "feed-hover-preview";
+    feedHoverPreview.hidden = true;
+    document.body.appendChild(feedHoverPreview);
     let feedRow = null;
     let feedMessage = null;
     /** 已经画过的伙伴投喂挂件，按消息 id 记一份；轮询发现新投喂时只补那一处。 */
@@ -5840,8 +5845,34 @@
     /** 每条用户消息的气泡列，不管有没有挂件都记：ta 后来递的东西得找得到地方挂。 */
     const userCols = new Map();
 
+    function hideFeedPreview() {
+      feedHoverPreview.hidden = true;
+      feedHoverPreview.classList.remove("is-below");
+    }
+    function showFeedPreview(button, item, group) {
+      if (!button || messageFeedMenu.hidden) return;
+      feedHoverPreview.replaceChildren();
+      feedHoverPreview.className = `feed-hover-preview${group.key === "negative" ? " is-negative" : ""}`;
+      const icon = feedEmojiNode(item.emoji);
+      icon.classList.add("feed-preview-icon");
+      const label = document.createElement("div");
+      label.className = "feed-hover-preview-label";
+      label.textContent = `${group.key === "negative" ? "轻踩" : "心情"} · ${item.label}`;
+      feedHoverPreview.append(icon, label);
+      feedHoverPreview.hidden = false;
+      const rect = button.getBoundingClientRect();
+      const box = feedHoverPreview.getBoundingClientRect();
+      const left = Math.max(8, Math.min(rect.left + rect.width / 2 - box.width / 2, window.innerWidth - box.width - 8));
+      let top = rect.top - box.height - 10;
+      const below = top < 8;
+      if (below) top = rect.bottom + 10;
+      feedHoverPreview.classList.toggle("is-below", below);
+      feedHoverPreview.style.left = `${Math.round(left)}px`;
+      feedHoverPreview.style.top = `${Math.round(top)}px`;
+    }
     function closeMessageFeed() {
       messageFeedMenu.hidden = true;
+      hideFeedPreview();
       feedRow?.classList.remove("feed-open");
       feedRow = null;
       feedMessage = null;
@@ -6107,6 +6138,7 @@
       if (!row || !message?.id || message.role !== "assistant" || !agentId) return;
       closeMessageActions();
       closeMessageFeed();
+      hideFeedPreview();
       feedRow = row;
       feedMessage = message;
       messageFeedMenu.replaceChildren();
@@ -6132,10 +6164,15 @@
         for (const item of group.items) {
           const button = document.createElement("button");
           button.type = "button";
-          button.title = `${group.hint}：${item.label}`;
-          button.setAttribute("aria-label", button.title);
+          button.setAttribute("aria-label", `${group.hint}：${item.label}`);
           button.className = fedHere.some((row) => row.emoji === item.emoji) ? "is-selected" : "";
           button.appendChild(feedEmojiNode(item.emoji));
+          if (group.key !== "food") {
+            button.addEventListener("mouseenter", () => showFeedPreview(button, item, group));
+            button.addEventListener("mouseleave", hideFeedPreview);
+            button.addEventListener("focus", () => showFeedPreview(button, item, group));
+            button.addEventListener("blur", hideFeedPreview);
+          }
           button.addEventListener("click", () => void feedMessageOn(agentId, message.id, item.emoji, pieceIndex));
           emojiRow.appendChild(button);
         }

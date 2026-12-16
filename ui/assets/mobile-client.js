@@ -2347,8 +2347,7 @@ export function startMobileClient(doc = document, { analyzeBackground = analyzeB
         for (const item of group.items) {
           const button = doc.createElement("button");
           button.type = "button";
-          button.title = `${group.hint}：${item.label}`;
-          button.setAttribute("aria-label", button.title);
+          button.setAttribute("aria-label", `${group.hint}：${item.label}`);
           button.className = already.has(item.emoji) ? "is-selected" : "";
           button.disabled = actionBusy.has(`feed:${menuAgent}:${message.id}`);
           button.append(feedEmojiSpan(item.emoji));
