@@ -157,6 +157,7 @@ import {
   noteFeed,
   noteFeedMomentum,
   normalizeFeedMomentum,
+  normalizePartnerFeed,
   parseFeedMarker,
   pickPartnerReaction,
 } from "./lib/partner-feed.js";
@@ -20340,10 +20341,18 @@ export function apply(ctx) {
       return name ? `${name}撤回了一条消息` : "对方撤回了一条消息";
     };
 
-    // 投喂状态的对外投影：items 只留 emoji/数量/时间，账本里那份对象一概不带出去。
+    // 投喂状态的对外投影：items 只留 emoji/数量/时间，她递的那份多带一个 liked 标记——
+    // 回话时顺手贴的在回复之后，手机要靠它跟“回复前就递的看到”分开显示；reason 和机器判据一律不带出去。
     // 空的时候就回 null——手机按「有没有这一行」判断，不需要一个空壳占位。
-    const mobileFeedSnapshot = (value) => {
-      const items = normalizeFeed(value).items;
+    const mobileFeedSnapshot = (value, { keepKind = false } = {}) => {
+      const items = keepKind
+        ? normalizePartnerFeed(value).items.map(({ emoji, count, at, kind }) => ({
+          emoji,
+          count,
+          ...(at ? { at } : {}),
+          ...(kind ? { kind } : {}),
+        }))
+        : normalizeFeed(value).items;
       return items.length ? { items } : null;
     };
     // 回复挂在哪句上：只给字符串或 null。手机靠它把那句之后的投喂截止到
@@ -20527,7 +20536,7 @@ export function apply(ctx) {
         canRecall: role === "user" && message?.recall?.ok === true,
         // 投喂只给「喂了什么、几次、什么时候」：桌面那条业务自己的结构留在本机
         feed: mobileFeedSnapshot(message?.feed),
-        partnerFeed: mobileFeedSnapshot(message?.partnerFeed),
+        partnerFeed: mobileFeedSnapshot(message?.partnerFeed, { keepKind: true }),
         // 语音胶囊：只说“录好了没、多长、转写是什么”，音频本体走 /voice 那条路。
         voice: message?.voice
           ? {

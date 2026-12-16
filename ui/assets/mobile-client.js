@@ -710,9 +710,15 @@ export function messageFeedItems(value) {
     if (existing) {
       existing.count += count;
       if (!existing.at && row?.at) existing.at = row.at;
+      if (row?.kind === "liked") existing.kind = "liked";
       continue;
     }
-    items.push({ emoji, count, at: row?.at ?? null });
+    items.push({
+      emoji,
+      count,
+      at: row?.at ?? null,
+      ...(row?.kind ? { kind: String(row.kind) } : {}),
+    });
   }
   return items;
 }
@@ -730,6 +736,7 @@ export function feedSignatureOf(value) {
  * 伙伴递过来的那份，哪些还能看。
  *
  * 只认她还没接话之前递的：ta 先递了东西、紧接着又回了话，那份“我看到了”就过期了。
+ * 回话时顺手点一下（kind: liked）本来就在回复之后，要照留。
  * 与桌面 panel.html 的 visiblePartnerFeedItems 同一套规矩（旧账里已经挂上去的也照此滤）。
  */
 export function visiblePartnerFeedItems(message, messages) {
@@ -740,6 +747,7 @@ export function visiblePartnerFeedItems(message, messages) {
     .filter((at) => Number.isFinite(at));
   if (!replyTimes.length) return items;
   return items.filter((item) => {
+    if (String(item?.kind ?? "") === "liked") return true;
     const fedAt = Date.parse(String(item?.at ?? ""));
     return !Number.isFinite(fedAt) || !replyTimes.some((replyAt) => replyAt <= fedAt);
   });

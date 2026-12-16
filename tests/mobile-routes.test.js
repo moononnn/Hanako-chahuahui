@@ -693,13 +693,13 @@ test("投喂：只给伙伴还在的那条开关回应，只回安全的 feed，
   assert.equal(saved.feed.items.length, 2);
   assert.ok(saved.feed.items.every((item) => item.count === 1));
 
-  // 她递的小东西：账本里带 kind/reason，投影只留 emoji/次数/时间
+  // 她递的小东西：账本里带 kind/reason，投影只留 emoji/次数/时间/kind（kind 用来区分回复后的顺手点一下），reason 不带
   store.patchMessage(PARTNER, made[0].id, {
-    partnerFeed: { items: [{ emoji: "🍭", count: 3, at: "2026-10-30T09:00:00.000Z", kind: "sweet", reason: "secret 看她今天不太好" }] },
+    partnerFeed: { items: [{ emoji: "🍭", count: 3, at: "2026-10-30T09:00:00.000Z", kind: "liked", reason: "secret 看她今天不太好" }] },
   });
   const page = await access.dispatch("mobile.thread.get", { agentId: PARTNER, limit: 50 });
   const shown = page.messages.find((row) => row.id === made[0].id);
-  assert.deepEqual(shown.partnerFeed, { items: [{ emoji: "🍭", count: 3, at: "2026-10-30T09:00:00.000Z" }] });
+  assert.deepEqual(shown.partnerFeed, { items: [{ emoji: "🍭", count: 3, at: "2026-10-30T09:00:00.000Z", kind: "liked" }] });
   assert.deepEqual(
     shown.feed.items.map((item) => Object.keys(item).sort()),
     [["at", "count", "emoji"], ["at", "count", "emoji"]],

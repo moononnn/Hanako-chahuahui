@@ -2444,6 +2444,9 @@ test("签名与投喂口径：feed/partnerFeed/readAt 都进签名，份数只�
   assert.equal(visiblePartnerFeedItems(row, [row]).length, 1);
   assert.equal(visiblePartnerFeedItems(row, [row, replyAt("2026-10-30T10:10:00.000Z")]).length, 1);
   assert.equal(visiblePartnerFeedItems(row, [row, replyAt("2026-10-30T10:03:00.000Z")]).length, 0);
+  // 回话时顺手点一下本来就在回复之后，不能按旧规矩滤掉（2026-12-16）
+  const liked = msg({ id: "u2", role: "user", partnerFeed: { items: [{ emoji: "☕", count: 1, at: "2026-10-30T10:04:00.000Z", kind: "liked" }] } });
+  assert.equal(visiblePartnerFeedItems(liked, [liked, replyAt("2026-10-30T10:03:00.000Z")]).length, 1, "liked 跟在回复后面也要显示");
 
   assert.equal(messageTextOf(msg({ text: "\u0001stk:s1" })), "[表情]");
   assert.equal(messageTextOf(msg({ text: "", voice: { status: "ready" } })), "[语音]");

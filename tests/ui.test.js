@@ -199,6 +199,8 @@ test("伙伴投喂：只画在 ta 读过的那条上，只读没菜单，轮询�
   assert.match(panel, /function visiblePartnerFeedItems\(message\)/);
   assert.match(panel, /row\.repliedTo === message\?\.id/);
   assert.match(panel, /replyAt <= fedAt/, "已经先回复、后投喂的旧挂件要从界面收起");
+  assert.match(panel, /String\(item\?\.kind \?\? ""\) === "liked"[\s\S]{0,80}?return true/, "回复后顺手贴的 kind:liked 要保留");
+  assert.match(panel, /if \(col\) userCols\.set\(started\.messageId, col\)/, "发出去后得记下这条的挂件落点，不然后来回贴找不到位置");
   // 未读、撤回或已回复后才递的都不画
   assert.match(panel, /const items = message\.readAt && !message\.recalled \? visiblePartnerFeedItems\(message\) : \[\]/);
   assert.match(panel, /formatMessageFeed\(\{ items: visiblePartnerFeedItems\(message\) \}\)/);

@@ -5776,8 +5776,18 @@
         const emoji = String(raw?.emoji || "").trim();
         if (!emoji) continue;
         const existing = items.find((item) => item.emoji === emoji);
-        if (existing) existing.count += Math.max(1, Number(raw?.count) || 1);
-        else items.push({ emoji, count: Math.max(1, Number(raw?.count) || 1) });
+        if (existing) {
+          existing.count += Math.max(1, Number(raw?.count) || 1);
+          if (raw?.at) existing.at = String(raw.at);
+          if (raw?.kind === "liked") existing.kind = "liked";
+        } else {
+          items.push({
+            emoji,
+            count: Math.max(1, Number(raw?.count) || 1),
+            ...(raw?.at ? { at: String(raw.at) } : {}),
+            ...(raw?.kind ? { kind: String(raw.kind) } : {}),
+          });
+        }
       }
       return items;
     }
@@ -5940,7 +5950,7 @@
       }
       col.appendChild(feed);
     }
-    /** 只保留伙伴回复之前递出的投喂；兼容旧账里已挂到回复之后的那份。 */
+    /** 只保留伙伴回复之前递出的投喂；回话时顺手点一下（kind: liked）本来就在回复之后，照留。 */
     function visiblePartnerFeedItems(message) {
       const items = messageFeedItems(message?.partnerFeed);
       const replyTimes = currentMessages
@@ -5949,6 +5959,7 @@
         .filter(Number.isFinite);
       if (!replyTimes.length) return items;
       return items.filter((item) => {
+        if (String(item?.kind ?? "") === "liked") return true;
         const fedAt = Date.parse(item?.at ?? "");
         return !Number.isFinite(fedAt) || !replyTimes.some((replyAt) => replyAt <= fedAt);
       });
@@ -9320,6 +9331,8 @@
         if (started.messageId) {
           seenIds.add(started.messageId);
           registerTick(started.messageId, tickEl);
+          // 乐观气泡也得进 userCols：伙伴回头往这条贴回应时，syncPartnerFeed 才找得到落点。
+          if (col) userCols.set(started.messageId, col);
           if (sentImageNode && started.attachmentId) {
             sentImageNode.dataset.attachmentId = started.attachmentId;
             sentImageNode.dataset.attachmentOwner = agentId;
