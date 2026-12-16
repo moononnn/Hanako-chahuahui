@@ -111,6 +111,8 @@ test("桌面、手机、设置页：三排菜单 + 情绪图标切换入口都�
   assert.match(mobile, /nextFeedTheme !== state\.feedTheme/);
   assert.match(mobile, /doc\.documentElement\?\.setAttribute\("data-feed-theme", nextFeedTheme\)/);
   assert.match(settings, /id="mood-theme-picker"/);
+  assert.match(settings, /label: "小圆子"/, "分享版里第二套叫小圆子");
+  assert.doesNotMatch(settings, /我的 OC 小头/, "分享版界面不能露出 OC 字样");
   assert.match(settings, /feedEmotionTheme: theme\.id/);
   assert.match(settingsCss, /\.mood-theme-pick/);
   assert.match(css, /:root\[data-feed-theme="oc"\] \.feed-emoji\[data-feed-emoji="😆"\]/);

@@ -2866,7 +2866,7 @@ export function apply(ctx) {
     "globalGate", "quiet", "actionStyle", "messageAvatars", "messageRefine", "typingIndicator", "myActionTail",
     // 聊天气泡的装扮：换一套壳，认白名单里的那几套。
     "bubbleSkin",
-    // 情绪符号的图标皮肤：茶杯（默认）或 OC 小头。
+    // 情绪符号的图标皮肤：茶杯（默认）或小圆子。
     "feedEmotionTheme",
     "rhythmEnabled", "rhythmStyleEnabled", "rhythmProactiveEnabled", "rhythmResetAt", "voiceEnabled", "voiceDelivery", "voiceProfiles", "voiceProfile", "videoShareMaxPerDay",
     // 允许伙伴主动打电话过来（2026-12-13）：默认关，属于主动联系那一层。
