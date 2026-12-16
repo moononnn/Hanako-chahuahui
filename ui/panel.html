@@ -4229,6 +4229,7 @@
       const owner = String(img?.dataset?.attachmentOwner || current || "").trim();
       const request = ++imageCollectMenuRequest;
       const buttons = [];
+      buttons.push(stickerMenuButton("复制图片", () => void copyImageElement(img, stickerId)));
       if (collectId) buttons.push(stickerMenuButton("收进表情包", () => void collectChatImage(owner, collectId)));
       buttons.push(stickerMenuButton("另存为图片", () => void saveChatImageAs(img, stickerId || collectId)));
       imageCollectMenu.replaceChildren(...buttons);
@@ -6078,7 +6079,121 @@
       } catch (error) { failures.push(error?.name || "exec-failed"); }
       throw new Error(failures.join(",") || "no-clipboard-path");
     }
-    async function copyMessage(message, selectedText = "") {
+
+    /**
+     * 复制图片到剪贴板（2026-12-16）：复制表情包不能再往剪贴板里塞「[表情包]」三个字。
+     * 浏览器支持就直接写 PNG；不支持就退到选区复制，把图按图片放进剪贴板。
+     */
+    async function blobAsPng(blob) {
+      const type = String(blob?.type || "").split(";")[0].trim().toLowerCase();
+      if (type === "image/png") return blob;
+      const url = URL.createObjectURL(blob);
+      try {
+        const img = new Image();
+        await new Promise((resolve, reject) => {
+          img.onload = resolve;
+          img.onerror = () => reject(new Error("图像读不出来"));
+          img.src = url;
+        });
+        const w = img.naturalWidth || img.width;
+        const h = img.naturalHeight || img.height;
+        if (!w || !h) throw new Error("图像尺寸不对");
+        const canvas = document.createElement("canvas");
+        canvas.width = w;
+        canvas.height = h;
+        canvas.getContext("2d").drawImage(img, 0, 0);
+        const png = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+        if (!png) throw new Error("转不了 PNG");
+        return png;
+      } finally {
+        URL.revokeObjectURL(url);
+      }
+    }
+    async function writeClipboardImage(blob) {
+      const failures = [];
+      try {
+        if (typeof ClipboardItem === "function" && navigator.clipboard?.write) {
+          const png = await blobAsPng(blob);
+          await navigator.clipboard.write([new ClipboardItem({ "image/png": png })]);
+          return "navigator-image";
+        }
+      } catch (error) { failures.push(error?.name || "image-failed"); }
+      try {
+        const holder = document.createElement("div");
+        holder.setAttribute("contenteditable", "true");
+        holder.style.position = "fixed";
+        holder.style.left = "-9999px";
+        holder.style.top = "0";
+        const pic = document.createElement("img");
+        const url = URL.createObjectURL(blob);
+        pic.src = url;
+        holder.appendChild(pic);
+        document.body.appendChild(holder);
+        try {
+          await new Promise((resolve) => {
+            if (pic.complete) return resolve();
+            pic.onload = resolve;
+            pic.onerror = resolve;
+            setTimeout(resolve, 1500);
+          });
+          const range = document.createRange();
+          range.selectNode(pic);
+          const selection = window.getSelection();
+          selection.removeAllRanges();
+          selection.addRange(range);
+          const copied = document.execCommand("copy");
+          selection.removeAllRanges();
+          if (copied) return "selection-image";
+        } finally {
+          holder.remove();
+          URL.revokeObjectURL(url);
+        }
+        failures.push("selection-not-copied");
+      } catch (error) { failures.push(error?.name || "selection-failed"); }
+      throw new Error(failures.join(",") || "no-image-clipboard");
+    }
+    async function imageBlobFrom(img, stickerId = "") {
+      const src = String(img?.currentSrc || img?.src || "");
+      if (src) {
+        try {
+          const response = await fetch(src);
+          if (response.ok) {
+            const blob = await response.blob();
+            if (blob.size > 0) return blob;
+          }
+        } catch { /* 再试按表情 ID 取原图 */ }
+      }
+      const id = String(stickerId || img?.dataset?.chatSticker || "").trim();
+      if (!id) return null;
+      const url = await loadStickerImage(id, { agentId: current });
+      if (!url) return null;
+      try {
+        const response = await fetch(url);
+        if (!response.ok) return null;
+        const blob = await response.blob();
+        return blob.size > 0 ? blob : null;
+      } catch { return null; }
+    }
+    async function copyImageElement(img, fallbackId = "", label = "图片") {
+      closeMessageFeed();
+      closeImageCollectMenu();
+      const blob = await imageBlobFrom(img, fallbackId);
+      if (!blob) return setStatus("这张图还没加载出来，等一下再复制吧");
+      try {
+        await writeClipboardImage(blob);
+        setStatus(`${label}复制好了`);
+      } catch {
+        setStatus(`${label}没复制进剪贴板，可以选「另存为图片」`);
+      }
+    }
+    async function copyMessage(message, selectedText = "", img = null) {
+      const picked = String(selectedText ?? "").trim();
+      // 表情气泡存的是哨兵串；复制出去的是图本身，不能把「[表情包]」三个字塞进剪贴板。
+      const stickerId = stickerIdOf(picked) || (!picked ? (
+        (Array.isArray(message?.bubbles) ? message.bubbles.map((piece) => stickerIdOf(String(piece ?? ""))).find(Boolean) : "")
+        || stickerIdOf(String(message?.text ?? ""))
+      ) : "");
+      if (stickerId) return copyImageElement(img, stickerId, "表情包");
       const text = messageCopyText(message, selectedText);
       if (!text) return setStatus("这条消息没有可复制的文字");
       try {
@@ -6191,7 +6306,7 @@
       const actionRow = document.createElement("div");
       actionRow.className = "message-feed-actions";
       actionRow.append(
-        menuActionButton("复制", () => void copyMessage(message, selectedText)),
+        menuActionButton("复制", () => void copyMessage(message, selectedText, img)),
         menuActionButton("引用", () => quoteMessage(message, selectedText)),
         menuActionButton("收藏", () => void toggleFavorite(agentId, message.id)),
       );
@@ -6679,6 +6794,7 @@
         const agentId = current;
         const stickerId = sticker.dataset.chatSticker;
         imageCollectMenu.replaceChildren(
+          stickerMenuButton("复制图片", () => void copyImageElement(sticker, stickerId, "表情包")),
           // 伙伴发来的表情：自制的那几张本质就是一张附件图，右键就能顺手收进表情包应用（2026-11-27）。
           // 图库里本来就有的那几张不在附件里，收了会报“不在了”，不会弄脏图库。
           stickerMenuButton("收进表情包", () => void collectChatImage(agentId, stickerId)),

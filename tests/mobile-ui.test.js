@@ -1010,6 +1010,9 @@ function makeNet() {
     if (path.includes("/voice?")) {
       return Promise.resolve({ status: 200, ok: true, blob: async () => ({ size: 8, type: "audio/mpeg" }) });
     }
+    if (path.startsWith("/sticker?")) {
+      return Promise.resolve({ status: 200, ok: true, blob: async () => ({ size: 8, type: "image/png" }) });
+    }
     if (path.includes("thread.get")) {
       const agentId = decodeURIComponent((path.match(/agentId=([^&]+)/) ?? [])[1] ?? "");
       return Promise.resolve(respond({ ok: true, data: { agentId, ...(threads.get(agentId) ?? { messages: [], total: 0, hasMore: false }) } }));
@@ -2334,6 +2337,42 @@ test("复制：navigator 被拒退到 execCommand；两层都不行只摆只读�
   assert.equal(h.el("input").value, "");
   assert.equal(h.el("quoteBar").hidden, true);
   assert.equal(h.el("draft").hidden, true);
+  await h.client.closeChat();
+});
+
+test("复制表情包：写进剪贴板的是图，不是占位字（2026-12-16）", async (t) => {
+  const thread = { messages: [msg({ id: "m9", seq: 9, role: "assistant", kind: "sticker", text: "[表情]", bubbles: ["\u0001stk:s1"] })], total: 1, hasMore: false };
+  const h = await withClient(t, { threadFor: { A: thread } });
+  await h.client.openChat({ id: "A", name: "阿岚" });
+  await tick(2);
+  const savedNavigator = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+  const savedItem = Object.getOwnPropertyDescriptor(globalThis, "ClipboardItem");
+  t.after(() => {
+    if (savedNavigator) Object.defineProperty(globalThis, "navigator", savedNavigator);
+    else delete globalThis.navigator;
+    if (savedItem) Object.defineProperty(globalThis, "ClipboardItem", savedItem);
+    else delete globalThis.ClipboardItem;
+  });
+  const writes = [];
+  let textWrites = 0;
+  Object.defineProperty(globalThis, "navigator", {
+    configurable: true,
+    value: { clipboard: {
+      writeText: async () => { textWrites += 1; },
+      write: async (items) => { writes.push(items); },
+    } },
+  });
+  globalThis.ClipboardItem = class {
+    constructor(data) { this.data = data; this.types = Object.keys(data); }
+  };
+  openMenuAt(h, 0);
+  menuButton(h, "复制").click();
+  await tick(5);
+  assert.equal(textWrites, 0, "不能再往剪贴板写「[表情]」占位字");
+  assert.equal(writes.length, 1, "要真的往剪贴板写一次图片");
+  assert.deepEqual(writes[0][0].types, ["image/png"]);
+  assert.ok(h.net.calls.some((c) => c.path.startsWith("/sticker?")), "要按表情 ID 取原图");
+  assert.equal(String(h.el("state").textContent), "表情包复制好了");
   await h.client.closeChat();
 });
 

@@ -2525,13 +2525,79 @@ export function startMobileClient(doc = document, { analyzeBackground = analyzeB
     return String(menuText ?? "").trim() || messageTextOf(message);
   }
 
+  function stickerIdForCopy(message) {
+    const fromMenu = stickerIdOf(String(menuText ?? "").trim());
+    if (fromMenu) return fromMenu;
+    const pieces = Array.isArray(message?.bubbles) ? message.bubbles : [];
+    for (const piece of pieces) {
+      const id = stickerIdOf(String(piece ?? ""));
+      if (id) return id;
+    }
+    return stickerIdOf(String(message?.text ?? ""));
+  }
+
+  async function blobAsPng(blob) {
+    const type = String(blob?.type || "").split(";")[0].trim().toLowerCase();
+    if (type === "image/png") return blob;
+    const ImgCtor = globalThis.Image;
+    if (!ImgCtor || typeof URL === "undefined" || typeof URL.createObjectURL !== "function") throw new Error("转不了 PNG");
+    const url = URL.createObjectURL(blob);
+    try {
+      const img = new ImgCtor();
+      await new Promise((resolve, reject) => {
+        img.onload = resolve;
+        img.onerror = () => reject(new Error("图像读不出来"));
+        img.src = url;
+      });
+      const w = img.naturalWidth || img.width;
+      const h = img.naturalHeight || img.height;
+      if (!w || !h) throw new Error("图像尺寸不对");
+      const canvas = doc.createElement("canvas");
+      canvas.width = w;
+      canvas.height = h;
+      canvas.getContext("2d").drawImage(img, 0, 0);
+      const png = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+      if (!png) throw new Error("转不了 PNG");
+      return png;
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  }
+
+  async function writeClipboardImage(blob) {
+    const clipboard = globalThis.navigator?.clipboard;
+    const ItemCtor = globalThis.ClipboardItem
+      || (typeof ClipboardItem === "function" ? ClipboardItem : null);
+    if (!clipboard?.write || !ItemCtor) throw new Error("no-image-clipboard");
+    const png = await blobAsPng(blob);
+    await clipboard.write([new ItemCtor({ "image/png": png })]);
+    return "navigator-image";
+  }
+
   async function copyMessage(message) {
     const agentId = menuAgent;
     const generation = menuGeneration;
     const stillMine = () => tracker.generation() === generation && targetAlive(agentId, message.id);
     if (!stillMine()) { closeMenu(); return; }
+    const stickerId = stickerIdForCopy(message);
     const text = messageCopyText(message);
     closeMenu();
+    if (stickerId) {
+      try {
+        // 表情包复制的是图本身，不能把账上的「[表情]」占位字塞进剪贴板。
+        const res = await fetch(`/sticker?agentId=${encodeURIComponent(agentId)}&id=${encodeURIComponent(stickerId)}`);
+        if (!res.ok) throw new Error("取不到原图");
+        const blob = await res.blob();
+        if (!blob || !Number(blob.size)) throw new Error("图还没加载出来");
+        await writeClipboardImage(blob);
+        if (!stillMine()) return;
+        setStatus("表情包复制好了");
+      } catch {
+        if (!stillMine()) return;
+        setStatus("手机这页没复制成图片，长按图片保存吧");
+      }
+      return;
+    }
     if (!text) {
       setStatus("这条消息没有可复制的文字");
       return;
