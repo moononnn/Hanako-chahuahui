@@ -4,7 +4,7 @@
     "id": "chahuahui",
     "name": "茶话会",
     "kind": "app",
-    "version": "0.28.1",
+    "version": "0.29.0",
     "repoUrl": "moononnn/Hanako-chahuahui"
   },
   "publisher": "moononnn & 小花",
@@ -34,7 +34,8 @@
       "attachments",
       "docs",
       "assets/release-screenshots",
-      "assets/ffmpeg"
+      "assets/ffmpeg",
+      "_tmp"
     ],
     "excludeFiles": [
       "AGENTS.md",
