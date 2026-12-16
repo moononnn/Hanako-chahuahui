@@ -97,14 +97,18 @@ ta 有自己的作息、兴趣和歌单，会主动来找你说话；你可以�
 
 ## 权限与联网
 
-茶话会声明 14 项能力，完整清单见 `manifest.json`。普通聊天至少需要读伙伴资料、读资源、调模型；其他能力只对应生图、用量、联动、导入、打开链接、剪贴板、麦克风和工具调用，不开某项就少某项功能。
+茶话会声明十四项能力：`app/agents.read`、`app/resources.read`、`app/models.infer`、`app/media.generate`、`app/usage.read`、`app/process.spawn`、`app/services.provide`、`app/public-data.read`、`app/services.call`、`app/events.emit`、`app/ui.open-external`、`app/ui.clipboard-write`、`app/ui.microphone`、`app/tools.expose-to-model`。普通聊天至少需要前三项，其他能力只对应生图、用量、联动、导入、打开链接、剪贴板、麦克风和工具调用，不开某项就少某项功能。
+
+给伙伴调用的工具：`chahuahui_personality`（性格修订）、`chahuahui_usage_query`（用量查询）、`chahuahui_listen_together`（一起听）、`chahuahui_image_pair`（成对图片暗号）；聊天里还会按需用到 `chahuahui_history_lookup`、`web_search`、`open_page`、`submit_test`、`read_bilibili_video`、`find_image`、`chahuahui_music_lookup`、`chahuahui_call`。
 
 - 聊天和人格资料会发给你在 Hana 里选的模型供应商；语音文本发给设置里的 TTS 服务，录音交给转写模型。
 - 联网搜索默认走必应，也会换成你在设置里填的服务；只发送搜索关键词，不发送私人信息。天气地点只发给 Open-Meteo。
 - B 站要你扫码登录并给伙伴打勾后才会访问；听歌走网易云公开接口，放整首时才会发送你的登录凭据。
-- 打开链接会用临时浏览器访问那一条链接，不会碰你平时用的浏览器数据；辅助听音会在开启后截一段音频上传。
+- 打开链接会用临时无头浏览器访问那一条链接，不会碰你平时用的浏览器数据；在设置里关掉「打开链接」就完全不跑。辅助听音会在开启后截一段音频上传。
 - 凭据加密存在本机；B 站和听歌凭据不进提示词、不回显、不进日志。
 - 数据库存在 Hana 分配给茶话会的数据目录里，卸载时宿主会不会顺手清掉看版本，想彻底删要自己删 `dataDir/`。
+
+**完整的对外域名清单**：`api.bilibili.com`、`passport.bilibili.com`、`passport.biligame.com`、`aisubtitle.hdslb.com`、`*.hdslb.com`、`*.bilivideo.com`、`comment.bilibili.com`、`www.bilibilitoy.com`、`www.bing.com`、`api.tavily.com`、`api.deepseek.com`、`google.serper.dev`、`api.search.brave.com`、`api.anysearch.com`、`top.baidu.com`、`www.toutiao.com`、`api.minimaxi.com`、`api.xiaomimimo.com`、`api.openai.com`、`api.groq.com`、`api.siliconflow.cn`、`*.aliyuncs.com`、`api.open-meteo.com`、`geocoding-api.open-meteo.com`、`commons.wikimedia.org`、`thumb.wikimedia.org`、`upload.wikimedia.org`、`music.163.com`、`*.music.126.net`、`met.liiiu.cn`、`api.qijieya.cn`、`api.amarea.cn`，再加上你在设置里自己填的语音、听音、搜索和生图服务地址。
 
 ## 数据在哪
 

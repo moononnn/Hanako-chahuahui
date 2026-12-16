@@ -214,10 +214,11 @@ class Node {
 }
 
 function panelApi(names) {
-  const namesToLoad = [...names, "messageFeedItems", "messageFeedPieces", "messageFeedItemsByPiece", "messageFeedUnassigned", "formatMessageFeed", "feedFoodMeta", "feedMoodMeta", "feedEmojiNode"];
+  const namesToLoad = [...names, "messageFeedItems", "messageFeedPieces", "messageFeedItemsByPiece", "messageFeedUnassigned", "formatMessageFeed", "feedFoodMeta", "feedMoodMeta", "feedEmojiLabel", "feedGroupOf", "feedEmojiNode"];
   const sandbox = {
     console, Date,
     document: { createElement: (tag) => new Node(tag) },
+    bindFeedPreview: () => {},
   };
   const context = vm.createContext(sandbox);
   const prelude = panel.slice(panel.indexOf("const FEED_FOODS = ["), panel.indexOf("const FEED_EMOJIS = ["));
