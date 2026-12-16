@@ -76,17 +76,18 @@ test("投喂接口收新情绪字符，也照旧收老食物八件；乱写的�
   assert.equal(bad.status, 400);
 });
 
-test("伙伴读到的轻踩写成人话：正面还是投喂，负面明说不认同、别硬顶", () => {
+test("伙伴读到的正负都写成人话：心情带中文名，轻踩明说不认同、别硬顶", () => {
   const rows = threadToMessages([
     {
       role: "assistant",
       text: "就赖着吧",
       at: "2026-12-15T12:00:00.000Z",
-      feed: { items: [{ emoji: "😆", count: 1 }, { emoji: "🙄", count: 2 }] },
+      feed: { items: [{ emoji: "😆", count: 1 }, { emoji: "🥹", count: 1 }, { emoji: "☕", count: 1 }, { emoji: "🙄", count: 2 }] },
     },
   ], 24, { userName: "用户" });
   const text = rows[0].content[0].text;
-  assert.match(text, /用户给这条消息投喂了😆/);
+  assert.match(text, /用户给这条消息投喂了😆 🥹 ☕（开心、感动）/);
+  assert.doesNotMatch(text, /咖啡/, "食物不追加中文名");
   assert.match(text, /轻踩了🙄×2/);
   assert.match(text, /（翻白眼）/);
   assert.match(text, /不认同/);
