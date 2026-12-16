@@ -14,6 +14,7 @@ import assert from "node:assert/strict";
 import { bootChahuahui, reopenThread } from "./helpers/app-harness.js";
 
 import { createMusicLists } from '../lib/music-lists.js';
+import { createCallInviteBook } from '../lib/call-invite.js';
 const AGENT = "nova";
 const OTHER = "mika";
 const WEBM = Buffer.from("1a45dfa3a3428681", "hex");
@@ -219,6 +220,56 @@ for (const mode of ['promise', 'cancel', 'missing', 'implicit']) test(`挂断后
     assert.equal(thread[1].kind, 'music-invite');
     assert.equal(thread[1].musicInvite.track.title, '晚风');
   }
+});
+
+test('闲聊通电话里模型误加邀歌标记：挂断只归档，不补发一起听卡', async t => {
+  const { app } = await boot(t, { songs: true, answer: false });
+  const callId = await startCall(app);
+  app.models.answer(req => String(req.systemPrompt).includes('【电话里】'), '那先这样哈，你忙你的。挂咯[[INVITE_AFTER_CALL]][[END_CALL]]');
+  const said = await app.request('POST', '/call/say', { json: { agentId: AGENT, callId, text: '好吧，你先挂了吧。' } });
+  const res = await reply(app, callId, said.body.turnId);
+  assert.equal(res.body.hangup, true);
+  assert.doesNotMatch(res.body.replyText, /INVITE_AFTER_CALL/);
+  await app.request('POST', '/call/end', { json: { agentId: AGENT, callId } });
+  const thread = reopenThread(app.dataDir, AGENT);
+  assert.deepEqual(thread.map(row => row.kind), ['call'], '没聊听歌就不该多出一张音乐邀请');
+  assert.equal(thread[0].call.initiatedBy, 'user', '她打来的这通要记对方向');
+});
+
+test('电话接话的提示词写清正在通话、这通是她打来的', async t => {
+  const { app } = await boot(t);
+  const callId = await startCall(app);
+  const said = await app.request('POST', '/call/say', { json: { agentId: AGENT, callId, text: '你怎么打来了？' } });
+  assert.equal((await reply(app, callId, said.body.turnId)).body.ok, true);
+  const prompt = String(phoneCalls(app).at(-1)?.request?.systemPrompt ?? '');
+  assert.match(prompt, /这通已经接通了/);
+  assert.match(prompt, /这通电话是.+打给你（小花）的，你接了/);
+  assert.match(prompt, /别喊她再打一通/);
+});
+
+test('ta 自己拨来的电话：提示词写清是它打去的，并带上接通时留的话', async t => {
+  const app = await bootChahuahui({
+    seed(store, ctx) {
+      store.setGlobalSettings({ callInviteEnabled: true });
+      const book = createCallInviteBook(ctx.dataDir);
+      book.begin(AGENT, 'callinv_nova', new Date(), '醒了吗？想听听你声音。');
+    },
+  });
+  t.after(() => fs.rmSync(app.dataDir, { recursive: true, force: true }));
+  app.models.answer(req => /你刚接起她的电话|你在给她打电话/u.test(String(req.systemPrompt ?? '')), '醒了吗？');
+  app.models.answer(req => String(req.systemPrompt ?? '').includes('【电话里】'), '嗯，我在。');
+  const accepted = await app.request('POST', '/call/invite/answer', { json: { agentId: AGENT, token: 'callinv_nova', action: 'accept' } });
+  assert.equal(accepted.body.ok, true, JSON.stringify(accepted.body));
+  const callId = accepted.body.callId;
+  const said = await app.request('POST', '/call/say', { json: { agentId: AGENT, callId, text: '那你打电话过来干嘛？' } });
+  assert.equal((await reply(app, callId, said.body.turnId)).body.ok, true);
+  const prompt = String(phoneCalls(app).at(-1)?.request?.systemPrompt ?? '');
+  assert.match(prompt, /这通电话是你（小花）打给.+的，她接了/);
+  assert.match(prompt, /你拨这通电话时留的话是：「醒了吗？想听听你声音。」/);
+  assert.doesNotMatch(prompt, /这通电话是.+打给你（小花）的/);
+  assert.equal((await app.request('POST', '/call/end', { json: { agentId: AGENT, callId } })).body.saved, true);
+  const receipt = reopenThread(app.dataDir, AGENT).find(row => row.kind === 'call');
+  assert.equal(receipt.call.initiatedBy, 'partner', 'ta 打来的这通要记对方向');
 });
 
 test('语音通话中途答应邀歌，下一轮按口头道别收尾，先归档后发卡', async t => {

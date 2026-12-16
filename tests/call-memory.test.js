@@ -48,6 +48,15 @@ test("展开通话记录：时长留下，双方原话都带上", () => {
   assert.match(text, /小花：老街那边晚上灯亮起来最好看/u);
 });
 
+test("新通话记录带着谁打来的：记忆里也分得清方向", () => {
+  const partnerCalled = messageSpeech(callRow({ call: { ...callRow().call, initiatedBy: "partner" } }), { userName: "阿青", partnerName: "小花" });
+  assert.match(partnerCalled, /通话 3 分 20 秒（小花打给阿青的）/u);
+  const userCalled = messageSpeech(callRow({ call: { ...callRow().call, initiatedBy: "user" } }), { userName: "阿青", partnerName: "小花" });
+  assert.match(userCalled, /通话 3 分 20 秒（阿青打给小花的）/u);
+  const old = messageSpeech(callRow(), { userName: "阿青", partnerName: "小花" });
+  assert.doesNotMatch(old, /打给/u, "旧账没有方向就照旧，不瞎编");
+});
+
 test("普通消息原样返回，不套壳", () => {
   assert.equal(messageSpeech({ role: "user", text: "在吗" }), "在吗");
   assert.equal(messageSpeech({ role: "assistant", kind: "sticker", text: "[表情]" }), "[表情]");

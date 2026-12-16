@@ -81,7 +81,7 @@ import { recordUsageCall } from "./lib/usage-book.js";
 import { registerPersonalityTool } from "./lib/personality-tool.js";
 import { FEED_EMOJIS, FEED_FOODS, FEED_MOODS, normalizeFeedEmotionTheme } from "./lib/reactions.js";
 import { registerListenTogetherTool } from "./lib/listen-together-tool.js";
-import { readCallAction, nextInvite, withdrawsInvite, promisedTrack, requestedSong } from './lib/call-actions.js';
+import { readCallAction, nextInvite, withdrawsInvite, promisedTrack, requestedSong, callSceneNote } from './lib/call-actions.js';
 import { TOGETHER_TOOL, TOGETHER_TOOL_NAME, createTogetherChatTool, asksMusicInvite, unconfirmedInvite } from "./lib/listen-together-chat.js";
 import { makeTogetherInviteId, togetherInviteId } from "./lib/listen-together-core.js";
 import { MUSIC_LOOKUP_TOOL, createMusicLookupTool } from "./lib/music-lookup-tool.js";
@@ -16451,10 +16451,10 @@ export function apply(ctx) {
           systemPrompt: [
             renderPersona(persona, { userName: USER_NAME, nameFallback: true }),
             relationshipNote(effectiveRelationship(knowing), knowing.relationSeed),
-            `【电话里】你是${partnerName}，正跟${USER_NAME}打电话，她刚说完，直接接话。`,
+            callSceneNote({ partnerName, userName: USER_NAME, initiatedBy: session.initiatedBy, note: session.note }),
             "像真的在讲电话：口语、短句，一到两句，最多六十个字；不分条、不写旁白或动作、不描述画面、不发链接、不念表情。",
             "听不清或不知道该说什么，就照实问一句，别硬接。",
-            "电话里不能发一起听卡。只有你明确答应挂断后马上邀请她听歌时，句末加 [[INVITE_AFTER_CALL]]；约定具体曲目就用《歌名》说清楚，否则邀你正在播的歌。她邀你、只聊音乐、约改天都不加。取消约定用 [[CANCEL_INVITE]]。可以和挂断标记连用，别提前说已发。",
+            "电话里不能发一起听卡，也不要凭自己想法在挂断后补一张邀请。只有她在这通电话里明确开口要你邀她一起听歌、而你也答应了，才在道别那一轮句末加 [[INVITE_AFTER_CALL]]；没聊到听歌、只是闲聊别的事（壁纸、家务、今天忙什么），一律不加。她只是聊到某首歌、约改天、或者她说她来邀你，也不加。约定具体曲目就用《歌名》写清楚，没约定曲目才会邀你此刻正在放的；想取消约定用 [[CANCEL_INVITE]]。可以和挂断标记连用，别提前说已发。",
             "不管谁打来的，你觉得聊完了、想去忙或不想继续，都可以主动结束电话。决定现在挂断时，先用自己的话道别，在最后加 [[END_CALL]]，说完就会挂断。还想聊、只是在问要不要挂或转述别人的话时不加。",
           ].filter(Boolean).join("\n\n"),
           messages: [...recent, ...said],
@@ -16520,15 +16520,16 @@ export function apply(ctx) {
         const globalSettings = store.getGlobalSettings();
         const partnerSettings = store.getPartnerSettings(agentId);
         const voiceId = effectivePartnerVoice(partnerSettings, globalSettings)?.voiceId ?? "";
-        const callId = `call_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
-        const session = {
-          agentId, callId, startedAt: new Date().toISOString(), at: Date.now(), voiceId,
-          turns: [], pending: new Map(), listening: false,
-        };
-        callSessions.set(callId, session);
         // 原话现在挂在账本上（聊天里不再落中间态）：settle 之前取出来。
         const pendingRow = callInviteBook.pending();
         const note = String(pendingRow?.token === token ? pendingRow.note : "").trim();
+        const callId = `call_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+        const session = {
+          agentId, callId, startedAt: new Date().toISOString(), at: Date.now(), voiceId,
+          initiatedBy: "partner", note,
+          turns: [], pending: new Map(), listening: false,
+        };
+        callSessions.set(callId, session);
         callInviteBook.settle(token, "accepted");
         // 旧账里可能还留着那条「想给你打个电话」（2026-12-14 之前落的）：顺手改成已接通。
         const row = store.getThread(agentId).messages.find((m) => m?.callInvite?.token === token) ?? null;
@@ -16633,6 +16634,7 @@ export function apply(ctx) {
         const callId = `call_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
         const session = {
           agentId, callId, startedAt: new Date().toISOString(), at: Date.now(), voiceId,
+          initiatedBy: "user",
           turns: [], pending: new Map(), listening: false,
         };
         callSessions.set(callId, session);
@@ -16672,6 +16674,7 @@ export function apply(ctx) {
         const callId = `call_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
         callSessions.set(callId, {
           agentId, callId, startedAt: new Date().toISOString(), at: Date.now(), voiceId,
+          initiatedBy: "user",
           turns: [], pending: new Map(), listening: false,
         });
         diagnostics({ event: "call.started", agentId, callId });
@@ -17005,6 +17008,7 @@ export function apply(ctx) {
             startedAt: session.startedAt,
             endedAt: new Date(endedAt).toISOString(),
             durationMs,
+            initiatedBy: session.initiatedBy || "",
             turns: session.turns.slice(0, CALL_TRANSCRIPT_TURNS),
           },
           proactive: true,
