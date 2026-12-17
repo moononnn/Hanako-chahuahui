@@ -11,6 +11,7 @@
 - 清单与测试配套：`lib/bubble-skins.js` 14 → 19；`tests/bubble-gallery.test.js` ART_SKIN_IDS 12 → 17；`tests/bubble-skins.test.js` 名单、`tests/illustrated-bubbles.test.js` 数量 19、`tests/bubble-gallery-browser.mjs` stems/names/sources 17 款、normal.length 85。
 - 规则文档：`DESIGN-bubble-skins.md` 已先落盘（尺寸/留白/最小宽度/样张/动效/验收命令），AGENTS.md 气泡条指向它。
 - 验证：相关 12 个测试文件 554/554 通过；`BUBBLE_TEST_WIDTH=1000` 画廊浏览器回归通过（85 区 / 17 款，新五款 motionPixels：silldaisy 108、lilybird 82、mintlime 64、mintchime 54、crochetflower 70）；`390` 第一次 headless 偶发 `No headless endpoint`，显式 `BUBBLE_TEST_BROWSER` 重跑通过（87/72/61/57/65）。看了 1000/390 截图：短句、长句、样张角饰不拉伸，正文无溢出。宿主内主观观感待她再看；未跑全量、未发布。
+- 她实机反馈后的微调（同日晚）：雏菊、钩织小花 top 15→13（bottom 13 不动）；薄荷风铃 top 22 / bottom 12 → 14 / 13（她说上面空得最厉害）；铃兰小鸟单行气泡左下角断裂、两行正常，查出是 `(top+bottom)×unit = (156+162)×.17 = 54px` 超过了单行气泡最小高 48.75px，border-image 压缩切片与 ::after 角图错位；收成 `[152,150,158,150]`、unit .155（310×.155=48.05px）、top 15 / bottom 12 后单行与两行都正常。重建 4 款（旧 8 款未动），再次 1000/390 浏览器回归通过（新五 motionPixels 1000：108/49/65/56/65；390：87/50/67/57/70）；规则补进 `DESIGN-bubble-skins.md`。
 
 ## 四款新插画气泡补位（2026-12-17）
 

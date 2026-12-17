@@ -84,7 +84,7 @@ SKINS = {
   ])),
  # 2026-12-17 第二批五款（花朵/薄荷/纸船/手作）：原画来自生图，排布按同批规则重排过。
  # 装饰分别占两个对角，九切片按空档切；lilybird / mintlime 中间补了一段平直空白，防止两角装饰在纵向重叠。
- 'silldaisy': dict(slices=[78,136,166,110], anchor='br', top=15, bottom=13, ink='#6b5233', unit=0.17,
+ 'silldaisy': dict(slices=[78,136,166,110], anchor='br', top=13, bottom=13, ink='#6b5233', unit=0.17,
   fx=dict(frames=60, glows=[
    dict(x=692,y=137,r=26,color='#ffc85a',start=0.04,span=0.5,alpha=0.42),
    dict(x=735,y=163,r=23,color='#ffd067',start=0.22,span=0.46,alpha=0.38),
@@ -97,7 +97,7 @@ SKINS = {
    dict(x=700,y=108,r=14,color='#ffe28a',start=0.24,span=0.2,alpha=0.95,rot=0.8),
    dict(x=752,y=145,r=10,color='#ffe28a',start=0.52,span=0.16,alpha=0.9,rot=0.5),
   ])),
- 'lilybird': dict(slices=[156,150,162,150], anchor='br', top=16, bottom=12, ink='#52633f', unit=0.17,
+ 'lilybird': dict(slices=[152,150,158,150], anchor='br', top=15, bottom=12, ink='#52633f', unit=0.155,
   fx=dict(frames=60, glows=[
    dict(x=744,y=222,r=26,color='#ffe08a',start=0.05,span=0.48,alpha=0.42),
    dict(x=648,y=305,r=22,color='#ffe08a',start=0.26,span=0.44,alpha=0.34),
@@ -123,7 +123,7 @@ SKINS = {
    dict(x=748,y=186,r=12,color='#d8f59a',start=0.22,span=0.2,alpha=0.95,rot=0.6),
    dict(x=688,y=224,r=10,color='#b8efd9',start=0.5,span=0.16,alpha=0.9,rot=0.5),
   ])),
- 'mintchime': dict(slices=[144,130,106,112], anchor='tr', top=22, bottom=12, ink='#3f6357', unit=0.2,
+ 'mintchime': dict(slices=[144,130,106,112], anchor='tr', top=14, bottom=13, ink='#3f6357', unit=0.2,
   fx=dict(frames=60, glows=[
    dict(x=690,y=60,r=25,color='#9fe6d8',start=0.04,span=0.48,alpha=0.42),
    dict(x=688,y=116,r=16,color='#b9efc9',start=0.28,span=0.4,alpha=0.36),
@@ -136,7 +136,7 @@ SKINS = {
    dict(x=692,y=48,r=13,color='#d8f8ee',start=0.2,span=0.2,alpha=0.95,rot=0.7),
    dict(x=688,y=104,r=9,color='#d8f8ee',start=0.52,span=0.16,alpha=0.9,rot=0.5),
   ])),
- 'crochetflower': dict(slices=[108,165,138,115], anchor='br', top=15, bottom=13, ink='#695238', unit=0.17,
+ 'crochetflower': dict(slices=[108,165,138,115], anchor='br', top=13, bottom=13, ink='#695238', unit=0.17,
   fx=dict(frames=60, glows=[
    dict(x=690,y=212,r=26,color='#ffb54a',start=0.04,span=0.48,alpha=0.55),
    dict(x=730,y=172,r=23,color='#ffc85c',start=0.24,span=0.42,alpha=0.4),

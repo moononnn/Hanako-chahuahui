@@ -397,26 +397,26 @@
       336
     ],
     "slices": [
-      156,
+      152,
       150,
-      162,
+      158,
       150
     ],
     "anchor": "br",
     "corner": [
       150,
-      162
+      158
     ],
     "raster": [
       99,
-      105
+      103
     ],
     "frames": 43,
     "changedByUnit": {
-      "0.11": 42,
-      "0.15": 68
+      "0.11": 39,
+      "0.15": 67
     },
-    "changedPixels": 68,
+    "changedPixels": 67,
     "sourceSha256": "25e1e5f0d8b9d0a334986012cb9745cd0c9db26add025738d1c8e95d7ba5dd3c"
   },
   {
