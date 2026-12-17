@@ -2055,7 +2055,8 @@ test("点头像直接去这位伙伴的设置页（2026-12-12）", () => {
   assert.match(panel, /let avatarSettingsTimer = 0;/, "单击要等一小会儿，别抢双击的戳一下");
   assert.match(panel, /clearTimeout\(avatarSettingsTimer\);[\s\S]{0,60}?doAction\(current\)/, "双击照旧是戳一下");
   assert.match(settings, /get\("partner"\)/, "设置页认得这个参数");
-  assert.match(settings, /setTab\("partners"\);\s*await openPartner\(wantedPartner\)/, "直接翻到那位伙伴");
+  // 空降伙伴目录：返回栈重置成只剩聊天，再翻到那位伙伴（2026-12-17）。
+  assert.match(settings, /navStack = \[\{ kind: "chat" \}\];\s*navRestoring = true;[\s\S]{0,120}?setTab\("partners"\);[\s\S]{0,120}?navRestoring = false;[\s\S]{0,80}?await openPartner\(wantedPartner\)/, "直接翻到那位伙伴，返回栈里不塞没走过的名单");
   // 顶栏那颗设置不能把点击事件当成伙伴编号：以前直接交了函数引用，
   // URL 里就多出一个 partner=[object PointerEvent]，一进去就落到伙伴名单。
   assert.match(panel, /el\.settingsButton\.addEventListener\("click", \(\) => openSettingsView\(\)\)/, "顶栏设置进索引页，不收事件当参数");

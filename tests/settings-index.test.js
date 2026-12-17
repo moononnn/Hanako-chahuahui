@@ -70,7 +70,8 @@ test('伙伴目录：三组八行、分项不另摆返回，标题带伙伴名',
   assert.doesNotMatch(settings, /className = "soft-button partner-back"/);
   assert.doesNotMatch(settingsCss, /partner-back/);
   assert.match(settings, /openPartner\(agentId, id, \{ focus: true \}\)/);
-  assert.match(settings, /openPartner\(currentId, "directory", \{ focusSection: currentDetailTab \}\)/);
+  // 分项退回伙伴目录时，焦点要落回刚才那一行（2026-12-17 放进返回栈的恢复里）。
+  assert.match(settings, /focusSection: from\.detailTab/);
   // 标题能认出是哪位伙伴：目录页写名字，分项页写「名字 · 这一块」。
   assert.match(settings, /const who = partner\?\.name \|\| "伙伴设置";/);
   assert.match(settings, /`\$\{who\} · \$\{partnerSectionLabel\(detailTab\)\}`/);

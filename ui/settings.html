@@ -1098,12 +1098,17 @@
 
     el.backToChat.addEventListener("click", () => {
       stopVideoQr();
+      leaveSettingsForChat();
+    });
+
+    /** 从设置回到聊天：嵌在聊天页里就请它把设置盖层收起来，整页打开就切回聊天页。 */
+    function leaveSettingsForChat() {
       if (window.parent !== window) {
         window.parent.postMessage({ type: "chahuahui:close-settings" }, "*");
         return;
       }
       void hana.cards.open("panel").catch((error) => say(`聊天页没打开：${error.message}`, "err"));
-    });
+    }
 
     // 手机接入这一栏：装配在 assets/mobile-settings.js 里，这里只把 api / 剪贴板 / 提示递进去。
     // 放在这里而不是更上面，是因为这一页里有一段「只跑 api 那几行」的用例切片，
@@ -1120,6 +1125,10 @@
     const indexBack = document.getElementById("settings-index-back");
     const pageTitle = document.getElementById("settings-page-title");
     let activeSetting = "";
+    // 她这次走过来的路线（2026-12-17）：最底下一层是聊天，上面每一页点进来之前压一张。
+    // 返回按栈退，不按设置目录的死层级爬：聊天点头像空降进来的，返一下就回聊天。
+    let navStack = [{ kind: "chat" }];
+    let navRestoring = false;
 
     // 这位伙伴的目录：三个分组、八行整行。点一行进子页，子页只留一个「返回」。
     const PARTNER_SECTIONS = [
@@ -1149,6 +1158,30 @@
       return currentDetailTab === "directory" ? "directory" : "section";
     }
 
+    /** 两页是不是同一页：同一位伙伴的同一分项算同一页（保存后重画不该多压一层）。 */
+    function navViewKey(view) {
+      if (!view) return "";
+      if (view.kind === "tab") return `tab:${view.tab}`;
+      if (view.kind === "partner") return `partner:${view.agentId}:${view.detailTab}`;
+      return view.kind;
+    }
+
+    /** 压一层走过的页；回退途中（navRestoring）不压，重复的页不压。 */
+    function pushNavView(view) {
+      if (navRestoring || !view) return;
+      const top = navStack[navStack.length - 1];
+      if (top && navViewKey(top) === navViewKey(view)) return;
+      navStack.push(view);
+    }
+
+    /** 返回键上一层的名字：给 aria-label 用。 */
+    function navViewBackName(view) {
+      if (view.kind === "index") return "设置";
+      if (view.kind === "partners-list") return "伙伴名单";
+      if (view.kind === "partner") return "这位伙伴的设置";
+      return "设置";
+    }
+
     /** 名单和它的附属内容（标题、新增/移出、伙伴表达）只在名单这一层出现。 */
     function paintPartnerListVisibility() {
       if (!el.partnerListView) return;
@@ -1156,15 +1189,20 @@
     }
 
     /**
-     * 工具栏那一个返回：一层一层往上退，退到名单再退就是总目录。
-     * 文字跟着目标变，不让她猜这一下会去哪。
+     * 工具栏那一个返回：按她真正走过的路退（2026-12-17）。
+     * 空降进来的页面下一层就是聊天，直接写「← 返回聊天」；
+     * 从设置里一层层点进来的，照旧写「‹ 设置」或「‹ 返回」，不让她猜这一下去哪。
      */
     function paintIndexBackLabel() {
       if (!indexBack) return;
-      const level = partnerLevel();
-      const target = level === "section" ? "这位伙伴的设置" : level === "directory" ? "伙伴名单" : "设置";
-      indexBack.textContent = level === "list" || level === null ? "‹ 设置" : "‹ 返回";
-      indexBack.setAttribute("aria-label", `返回${target}`);
+      const prev = navStack[navStack.length - 2] || { kind: "chat" };
+      if (prev.kind === "chat") {
+        indexBack.textContent = "← 返回聊天";
+        indexBack.setAttribute("aria-label", "返回聊天");
+        return;
+      }
+      indexBack.textContent = prev.kind === "index" ? "‹ 设置" : "‹ 返回";
+      indexBack.setAttribute("aria-label", `返回${navViewBackName(prev)}`);
     }
 
     /** 回到伙伴名单：清掉打开的那位，名单和它的附属内容一起回来。 */
@@ -1174,6 +1212,18 @@
       partnerRequestSeq += 1;
       currentId = null;
       currentDetailTab = "directory";
+      // 名单是伙伴这一支的根：之前走过名单就截回那张名单，没走过（空降、删掉后跳回）
+      // 就把还压着的伙伴页摘掉、压一张新名单；回退时由 restoreNavView 管栈。
+      let listIndex = -1;
+      for (let i = navStack.length - 1; i >= 1; i -= 1) {
+        if (navStack[i].kind === "partners-list") { listIndex = i; break; }
+      }
+      if (listIndex >= 0) {
+        navStack.length = listIndex + 1;
+      } else {
+        while (navStack.length > 1 && navStack[navStack.length - 1].kind === "partner") navStack.pop();
+        pushNavView({ kind: "partners-list" });
+      }
       el.partnerBody?.replaceChildren();
       paintPartnerList();
       paintPartnerListVisibility();
@@ -1186,20 +1236,47 @@
       else pageTitle.focus({ preventScroll: true });
     }
 
-    /** 工具栏那个返回：分项 → 该伙伴目录 → 伙伴名单 → 设置总目录，一层一层退。 */
-    function stepBack() {
-      if (activeSetting === "partners") {
-        const level = partnerLevel();
-        if (level === "section") {
-          void openPartner(currentId, "directory", { focusSection: currentDetailTab });
-          return;
+    /** 按返回栈恢复上一层；from 是刚从哪一页退下来的，用来把焦点落回原来的那一行。 */
+    function restoreNavView(view, from = null) {
+      navRestoring = true;
+      try {
+        if (view.kind === "index") {
+          showIndex();
+        } else if (view.kind === "partners-list") {
+          if (activeSetting !== "partners") setTab("partners");
+          const focusPartnerId = from?.kind === "partner" ? from.agentId : null;
+          if (focusPartnerId) showPartnerList({ focusPartnerId });
+          else paintIndexBackLabel();
+        } else if (view.kind === "tab") {
+          setTab(view.tab);
+        } else if (view.kind === "partner") {
+          if (activeSetting !== "partners") setTab("partners");
+          const nav = view.detailTab === "directory" && from?.kind === "partner" && from.detailTab !== "directory"
+            ? { focusSection: from.detailTab }
+            : {};
+          void openPartner(view.agentId, view.detailTab, nav);
         }
-        if (level === "directory") {
-          showPartnerList({ focusPartnerId: currentId });
-          return;
-        }
+      } finally {
+        navRestoring = false;
       }
-      showIndex();
+    }
+
+    /** 工具栏那个返回：退一步刚才走过的那页；上一页是聊天就直接回聊天。 */
+    function stepBack() {
+      const current = navStack[navStack.length - 1];
+      if (!current || current.kind === "chat") {
+        stopVideoQr();
+        leaveSettingsForChat();
+        return;
+      }
+      navStack.pop();
+      const prev = navStack[navStack.length - 1] || { kind: "chat" };
+      if (prev.kind === "chat") {
+        stopVideoQr();
+        leaveSettingsForChat();
+        return;
+      }
+      restoreNavView(prev, current);
     }
 
     for (const button of document.querySelectorAll("[data-model-target]")) {
@@ -1228,6 +1305,7 @@
       pageTitle.focus({ preventScroll: true });
       // 进「伙伴设置」只落到名单，不替她打开第一位。
       if (name === "partners") showPartnerList();
+      else pushNavView({ kind: "tab", tab: activeSetting });
       paintIndexBackLabel();
       if (name === "usage") void loadUsage();
       if (name === "mobile") void mobilePanel?.refresh();
@@ -1258,6 +1336,7 @@
       indexBack.hidden = true;
       el.backToChat.hidden = false;
       pageTitle.textContent = "设置";
+      pushNavView({ kind: "index" });
       if (activeSetting) {
         indexNode.querySelector(`[data-tab-target="${activeSetting}"]`)?.focus();
         activeSetting = "";
@@ -4865,15 +4944,17 @@
       // 只有「同一位伙伴的同一页」才恢复；换个伙伴点进来，照样从头顶开始。
       const reopenSame = currentId === agentId && currentDetailTab === detailTab;
       const keepScrollY = reopenSame ? window.scrollY : 0;
+      const partner = partners.find((p) => p.id === agentId);
+      // 这位伙伴已经不在名单里了（刚被移出/删掉）：退回名单，不留一张空页。
+      if (!partner) { showPartnerList(); return; }
       currentId = agentId;
       currentDetailTab = detailTab;
+      // 换到新的一页才压栈；改完设置重画同一位的同一页不压（2026-12-17）。
+      pushNavView({ kind: "partner", agentId, detailTab });
       paintPartnerList();
       paintPartnerListVisibility();
       paintIndexBackLabel();
       paintPartnerSkinNote();
-      const partner = partners.find((p) => p.id === agentId);
-      // 这位伙伴已经不在名单里了（刚被移出/删掉）：退回名单，不留一张空页。
-      if (!partner) { showPartnerList(); return; }
       const root = document.createElement("div");
       root.className = "partner-detail";
       if (activeSetting === "partners") paintPartnerContextTitle(partner, detailTab);
@@ -6813,12 +6894,22 @@
         const params = new URLSearchParams(window.location.search);
         const wantedPartner = String(params.get("partner") ?? "").trim();
         if (wantedPartner) {
-          setTab("partners");
+          // 空降来的伙伴页：她没走过伙伴名单和设置总目录，返回栈里只放聊天和这位伙伴。
+          navStack = [{ kind: "chat" }];
+          navRestoring = true;
+          try {
+            setTab("partners");
+          } finally {
+            navRestoring = false;
+          }
           await openPartner(wantedPartner);
         } else {
           // 点她自己的头像进来的（2026-12-17）：直接翻到「关于我」，那里挂着她的状态。
           const wantedTab = String(params.get("tab") ?? "").trim();
-          if (wantedTab) setTab(wantedTab);
+          if (wantedTab) {
+            navStack = [{ kind: "chat" }];
+            setTab(wantedTab);
+          }
         }
         void refreshVideoStatus();
         // 生图模型列表得单独问宿主；拉不到不影响其它设置显示，也不阻塞页面。
