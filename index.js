@@ -1588,7 +1588,7 @@ export function apply(ctx) {
       if (!(Math.random() < chance)) continue;
 
       let lastUser = null;
-      try { lastUser = [...store.getThread(agentId).messages].reverse().find((m) => m.role === "user" && !m.recalled) ?? null; } catch { lastUser = null; }
+      try { lastUser = [...store.peekThread(agentId).messages].reverse().find((m) => m.role === "user" && !m.recalled) ?? null; } catch { lastUser = null; }
       const gapMinutes = lastUser?.at ? (Date.now() - Date.parse(lastUser.at)) / 60000 : null;
       const spec = callInviteSpec({
         lastTalkMinutes: Number.isFinite(gapMinutes) ? gapMinutes : null,
@@ -1880,7 +1880,7 @@ export function apply(ctx) {
     } catch { /* 拿不到名字就先用 id，不妨碍这一次掂量 */ }
     let lastUserLine = "";
     try {
-      const last = [...store.getThread(agentId).messages].reverse().find((row) => row.role === "user" && !row.recalled);
+      const last = [...store.peekThread(agentId).messages].reverse().find((row) => row.role === "user" && !row.recalled);
       lastUserLine = String(last?.text ?? "");
     } catch { lastUserLine = ""; }
     const knowing = store.getKnowing(agentId);
@@ -1975,7 +1975,7 @@ export function apply(ctx) {
 
     const now = new Date();
     let threadMessages = [];
-    try { threadMessages = store.getThread(agentId).messages ?? []; } catch { threadMessages = []; }
+    try { threadMessages = store.peekThread(agentId).messages ?? []; } catch { threadMessages = []; }
     const sinceMs = Date.parse(together.since ?? "") || 0;
     const userReplied = sinceMs > 0 && threadMessages.some((m) =>
       m?.role === "user" && !m?.recalled && (Date.parse(m?.at ?? "") || 0) >= sinceMs);
@@ -2033,7 +2033,7 @@ export function apply(ctx) {
         return { ok: false, reason: "changed" };
       }
       const liveSince = Date.parse(live.since ?? "") || 0;
-      const answered = liveSince > 0 && (store.getThread(agentId).messages ?? []).some((m) =>
+      const answered = liveSince > 0 && (store.peekThread(agentId).messages ?? []).some((m) =>
         m?.role === "user" && !m?.recalled && (Date.parse(m?.at ?? "") || 0) >= liveSince);
       if (answered) return { ok: false, reason: "answered" };
       const liveTrackId = String(currentPartnerTrack(agentId)?.track?.id ?? "");
@@ -2121,7 +2121,7 @@ export function apply(ctx) {
 
       let lastUser = null;
       try {
-        lastUser = [...store.getThread(agentId).messages].reverse().find((m) => m.role === "user") ?? null;
+        lastUser = [...store.peekThread(agentId).messages].reverse().find((m) => m.role === "user") ?? null;
       } catch { lastUser = null; }
       const gapMinutes = lastUser?.at ? (Date.now() - Date.parse(lastUser.at)) / 60000 : null;
 
@@ -2173,7 +2173,7 @@ export function apply(ctx) {
         const liveId = togetherInviteId(live);
         const cardDelivered = Boolean(live && live.state === "invited" && live.by === "partner"
           && String(live.agentId ?? "") === agentId && liveId
-          && store.getThread(agentId).messages.some((m) => m?.kind === "music-invite"
+          && store.peekThread(agentId).messages.some((m) => m?.kind === "music-invite"
             && m.musicInvite?.by === "partner" && String(m.musicInvite?.inviteId ?? "") === liveId));
         if (!cardDelivered) return { ok: false, reason: "not-delivered" };
         togetherInviteBook.markSent(agentId, playingNow.track.id);
@@ -8186,7 +8186,7 @@ export function apply(ctx) {
         continue;
       }
       const plan = planNudge({
-        history: store.getThread(agentId).messages,
+        history: store.peekThread(agentId).messages,
         now: now.getTime(),
         ratio,
         // 性子藏不住的，还不太熟也会先开口；宁可自己憋着的，熟起来了也未必会来
@@ -8261,7 +8261,8 @@ export function apply(ctx) {
       if (!isSettled(agentId)) continue;
       const settings = store.getPartnerSettings(agentId);
 
-      const thread = store.getThread(agentId);
+      // 投喂巡检只看信号，不改账本：只读视图就够，不为每轮巡检深拷贝整本聊天账。
+      const thread = store.peekThread(agentId);
       const knowing = store.getKnowing(agentId);
       // 「她手边有什么」只算一次：兴趣、爱好、调过的盘、话题本合起来当她的资产
       const assets = feedAssetText({
@@ -8292,7 +8293,7 @@ export function apply(ctx) {
       const at = new Date();
       // 落盘前再核一遍：这条消息是不是真的被读过。中途可能被撤回、清聊天，
       // 也可能同一轮里别的通道刚发过话——那就重新判，不硬递。
-      const fresh = store.getThread(agentId);
+      const fresh = store.peekThread(agentId);
       const target = fresh.messages.find((row) => row.id === signal.messageId);
       if (!target || !isFeedableTarget(target) || target.partnerFeed?.items?.length) {
         diagnostics({ event: "feed.skip", agentId, reason: "stale-target", kind: signal.kind, messageId: signal.messageId });
@@ -8537,7 +8538,7 @@ export function apply(ctx) {
       return new Date(now.getTime() + applyProactiveInterval(raw.getTime() - now.getTime(), contactPolicy));
     };
     const corrections = watchCorrections(agentId);
-    const thread = store.getThread(agentId);
+    const thread = store.peekThread(agentId);
     const silenceCount = proactiveSilenceContext(thread.messages, { readThroughId: thread.readThroughId, readThroughAt: thread.readThroughAt })?.count ?? 0;
     let at = roll();
     const baseDelay = at.getTime() - now.getTime();
@@ -8618,7 +8619,7 @@ export function apply(ctx) {
       const agentId = partner.id;
       if (!isSettled(agentId)) continue;
       if (store.getPartnerSettings(agentId).proactiveEnabled === false) continue;
-      const messages = store.getThread(agentId).messages;
+      const messages = store.peekThread(agentId).messages;
       const last = Array.isArray(messages) && messages.length ? messages[messages.length - 1] : null;
       candidates.push({
         agentId,
@@ -8705,7 +8706,7 @@ export function apply(ctx) {
     });
     const source = ownEvents.length ? { reason: "ok", events: ownEvents } : await readPublicAlerts(ctx);
     const eligible = (agentId) => isSettled(agentId) && !hasReplyInFlight(agentId)
-      && !hasUnseenUserMessage(store.getThread(agentId).messages)
+      && !hasUnseenUserMessage(store.peekThread(agentId).messages)
       && autonomousGateNow(agentId, "proactive", { weatherReminder: true }).ok;
     const candidates = partners.filter(({ id }) => !autonomousLanes.has(id) && eligible(id));
     if (!candidates.length) return null;
@@ -8833,7 +8834,7 @@ export function apply(ctx) {
       // 她的话还挂着没被看到时，先把这句读了。这件事跟「要不要主动」无关：
       // ta 看她说的话不该被主动总闸挡着，挡住的话那条未读就永远悬在界面上
       // （删掉回复退回来的未读就是这种）。读完这一轮先不出手，让「看到」和「要不要开口」分开。
-      if (hasUnseenUserMessage(store.getThread(agentId).messages)) {
+      if (hasUnseenUserMessage(store.peekThread(agentId).messages)) {
         const touched = store.markUserMessagesRead(agentId);
         if (touched.length) diagnostics({ event: "proactive.saw-user", agentId, touched: touched.length });
         report.push({ agentId, action: "read-user", touched: touched.length });
@@ -8941,7 +8942,8 @@ export function apply(ctx) {
       });
       // 自省说"手上总缺由头"时，冷却过半的话题先放回来
       const book = upkeepTopics(agentId, { eager: Boolean(watchCorrections(agentId).allowEarlyRevive) });
-      const thread = store.getThread(agentId);
+      // 这一分支只从 thread 里读线索、拼提示词，不改它；用只读视图不再整本拷贝。
+      const thread = store.peekThread(agentId);
       const followup = proactiveSilenceContext(thread.messages, { readThroughId: thread.readThroughId, readThroughAt: thread.readThroughAt });
       const previousTopic = followup?.previousTopicId
         ? book.topics.find((row) => row.id === followup.previousTopicId) ?? null
@@ -9010,7 +9012,7 @@ export function apply(ctx) {
           });
       // __LAB_BUDGET_20261028__ 当天兴趣还没发到配比表的条数时，种子先挑这一轮，视频退到下一个落点。
       // 以前是反的：手上一有视频就先发视频，种子要等视频配额用光才可能被看一眼。
-      const interestSentToday = countTodayObservation(store.getThread(agentId).messages, now);
+      const interestSentToday = countTodayObservation(thread.messages, now);
       const interestRoom = interestSentToday < OBSERVATION_MAX_PER_DAY;
       // __PROACTIVE_MIX_20261029__ 来源交错（2026-10-29）：上一轮是哪一类，这一轮就换一类。
       // 先把手上的候选和「这一轮该让谁上」算清楚，再拿它去压种子优先和素材候选；
@@ -9056,7 +9058,7 @@ export function apply(ctx) {
        */
       const observationSpent = followup?.read || candidateVideo
         ? 0
-        : countTodayObservation(store.getThread(agentId).messages, now);
+        : countTodayObservation(thread.messages, now);
       const observationLeft = Math.max(0, OBSERVATION_MAX_PER_DAY - observationSpent);
       if (observationLeft === 0 && (candidateSeed || candidateDiscovery)) {
         diagnostics({ event: "proactive.observation-capped", agentId, spent: observationSpent });
@@ -10230,7 +10232,7 @@ export function apply(ctx) {
       // 相处素材（2026-10-06）：母题以前只从人设里长，跟对方无关；
       // 把最近真实聊过的东西一并递进去，长出来的母题才带她的影子。
       const sharedMaterial = renderForSummary(
-        conversationMessages(store.getThread(agentId).messages).filter((row) => row.role === "user").slice(-40),
+        conversationMessages(store.peekThread(agentId).messages).filter((row) => row.role === "user").slice(-40),
         USER_NAME,
         partnerName,
       );
@@ -10268,7 +10270,7 @@ export function apply(ctx) {
     if (!canGrow({ relationship: effectiveRelationship(knowing), hobbies: knowing.hobbies })) {
       return { grown: 0, reason: "not-yet" };
     }
-    const evidence = conversationMessages(store.getThread(agentId).messages)
+    const evidence = conversationMessages(store.peekThread(agentId).messages)
       .filter((row) => row.role === "user")
       .slice(-40);
     const material = renderForSummary(evidence, USER_NAME, partnerName);
@@ -10869,7 +10871,7 @@ export function apply(ctx) {
     // 先清旧稿：身份、城市、授权变了就当场作废，不留在队列里。
     // 这一步排在冷却与退避前面：该作废的稿子不能因为「刚备过」而多留一阵。
     const metas = partnerAttachmentMetas(agentId);
-    const messages = store.getThread(agentId).messages;
+    const messages = store.peekThread(agentId).messages;
     const stored = store.getPendingShares(agentId);
     const list = dropStalePendingShares(stored, { referenceId, cityCode,
       cityIllustration: partnerCity.illustrations === true && partnerCity.discoveries === true,
@@ -13419,7 +13421,7 @@ export function apply(ctx) {
       if (pendingReplies.has(partner.id) || deliveringReplies.has(partner.id) || replyComposer.has(partner.id)
         || [...turns.values()].some((turn) => turn.agentId === partner.id && ["pending", "generating"].includes(turn.status))) continue;
       let pending = store.getPendingReply(partner.id);
-      const messages = store.getThread(partner.id).messages;
+      const messages = store.peekThread(partner.id).messages;
       let targetMessageId = pending?.messageId ?? null;
       // 关机可能发生在回复已落盘、待办还没清掉的窄窗口；这种情况只收账，不再生成第二条。
       const delivered = targetMessageId

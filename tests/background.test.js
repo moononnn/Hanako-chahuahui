@@ -163,3 +163,23 @@ test("浓度脏值读出来会归到默认档，不会一路带进界面", () =>
   assert.equal(back.tone, "medium");
   assert.equal(back.opacity, 52);
 });
+
+test("归一背景与背景清单只查文件在不在，不把整张图读进内存", () => {
+  const dir = tempDir();
+  const written = writeBackground(dir, "huahua", PNG);
+  const origRead = fs.readFileSync;
+  let imageReads = 0;
+  fs.readFileSync = function patched(file, ...args) {
+    if (String(file).includes(path.join(dir, "backgrounds"))) imageReads += 1;
+    return origRead.call(this, file, ...args);
+  };
+  try {
+    const back = normalizeBackground({ ...written, tone: "light" }, "huahua", dir);
+    assert.ok(back);
+    assert.equal(back.tone, "light");
+    assert.equal(listBackgrounds(dir).length, 1);
+  } finally {
+    fs.readFileSync = origRead;
+  }
+  assert.equal(imageReads, 0, "存在性校验不该把图片本体读出来");
+});
