@@ -44,6 +44,7 @@ test('由沉转扬且跨过门槛：放权，方向朝上，候选不含现在�
   assert.ok(plan.pool.every((row) => row.id !== mine));
   assert.ok(plan.pool.every((row) => skinsForMood('excited').includes(row.id)));
   assert.ok(plan.pool.every((row) => bubbleSkinById(row.id)?.label === row.label));
+  assert.ok(plan.pool.every((row) => bubbleSkinById(row.id)?.hint === row.hint), '候选池要带每款一句样子描述');
   assert.ok(Math.abs(plan.jump) >= VALENCE_JUMP);
 });
 
@@ -125,6 +126,38 @@ test('放权那天才写换装说明；不换也明确说可以', () => {
   // 撞衫这件事得说出来，那是白给的梗。
   assert.match(on, /撞了同一套/);
   assert.match(on, /跟你上次看到的那套不一样/);
+  const withHint = plan.pool.find((row) => row.hint);
+  assert.ok(withHint, '放权候选里至少要有一款带描述');
+  assert.ok(on.includes(withHint.hint), '候选池里要把每款的样子/动效描述一并递给它');
+});
+
+test('普通聊天她聊到气泡：不跨心境线也可放行，但冷却照旧', () => {
+  const day = moodDay('tired');
+  const blocked = planSkinChange({ skinBook: skinBook('art-capybara', 'tired'), moodDay: day, changeBook: emptyBook, now: NOW });
+  assert.equal(blocked.allowed, false);
+  const topic = planSkinChange({ skinBook: skinBook('art-capybara', 'tired'), moodDay: day, changeBook: emptyBook, now: NOW, allowTopic: true });
+  assert.equal(topic.allowed, true);
+  assert.equal(topic.reason, 'topic');
+  assert.equal(topic.direction, null);
+  assert.ok(topic.pool.length > 0);
+  assert.ok(topic.pool.every((row) => row.id !== 'art-capybara'));
+  assert.ok(topic.pool.every((row) => skinsForMood('tired').includes(row.id)));
+  const ctx = bubbleContextText({ mine: 'art-capybara', hers: 'art-mossdeer', plan: topic, herName: '她' });
+  assert.match(ctx, new RegExp(`\\[${SKIN_CHANGE_MARK}: 皮肤id\\]`));
+  assert.match(ctx, /她这轮聊到了气泡/);
+  const withHint = topic.pool.find((row) => row.hint);
+  assert.ok(withHint && ctx.includes(withHint.hint));
+  // 频率闸门在聊天气泡这条路上照旧：今天换过就不给第二次
+  const used = noteSelfSkinChange(emptyBook, { from: 'art-capybara', to: 'art-chick', moodId: 'tired', now: NOW });
+  const again = planSkinChange({ skinBook: skinBook('art-chick', 'tired', NOW.toISOString()), moodDay: day, changeBook: used, now: NOW, allowTopic: true });
+  assert.equal(again.allowed, false);
+  assert.equal(again.reason, 'already-today');
+  // 48 小时内也不给
+  const earlier = new Date(NOW.getTime() - 12 * 3600_000);
+  const gapBook = noteSelfSkinChange(emptyBook, { from: 'art-capybara', to: 'art-chick', moodId: 'tired', now: earlier });
+  const gap = planSkinChange({ skinBook: skinBook('art-chick', 'tired', earlier.toISOString()), moodDay: day, changeBook: gapBook, now: NOW, allowTopic: true });
+  assert.equal(gap.allowed, false);
+  assert.equal(gap.reason, 'gap');
 });
 
 test('账本读得进坏数据：不明皮肤丢掉，时间认不出就当没记过', () => {

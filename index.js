@@ -12088,6 +12088,21 @@ export function apply(ctx) {
       visual: photoWindowOpen || Boolean(stickerSourceNow) || currentRows.some(row => row.attachment?.mimeType?.startsWith("image/")),
       skinChanged: chatHerSkin.changed,
     });
+    // 普通聊天也能换气泡（2026-12-17）：心情跨线照旧放权；她聊到气泡时可跳过
+    // 跨线门槛，但候选仍按今天心情，一天一次 / 48 小时 / 一周三回照旧。
+    const chatSkinNow = new Date();
+    const chatSkinBook = store.getPartnerSkinBook(agentId);
+    const chatSkinChangeBook = store.getSkinChangeBook(agentId);
+    // 只看这轮聊天有没有聊到气泡；scene.skin 还会被「她刚换了自己的皮肤」带真，
+    // 那种时候不该凭空多给伙伴一次换装名额。
+    const chatBubbleTopic = /气泡|皮肤|聊天框|对话框|聊天背景/u.test(memoryQuery);
+    const chatSkinPlan = planSkinChange({
+      skinBook: chatSkinBook,
+      moodDay: store.getTodayMood(agentId, { now: chatSkinNow, sleepHours: hoursToday(store.getPartnerSettings(agentId)?.sleep, chatSkinNow) }),
+      changeBook: chatSkinChangeBook,
+      now: chatSkinNow,
+      allowTopic: chatBubbleTopic,
+    });
     const systemPromptBase = buildSystemPrompt({
       scene,
       ruleProfile: agentId === compactReplyPilotId ? "compact-v1" : "legacy",
@@ -12117,13 +12132,12 @@ export function apply(ctx) {
       musicText: replaceInviteId ? '她明确请你重新邀请，这一次可以换发一张新卡。旧卡不算本次送达。' : musicContextText(agentId, partner?.name ?? "", shownPlayback),
       // ta 自己这会儿在听什么（2026-12-04）：分别听，不是一起听。
       musicSelfText: selfMusicContextText(agentId),
-      // 气泡：她知道两边现在各穿什么就够了；聊天这一侧不给换装的口子，
-      // 换套装是主动那边的事（见 deliverProactive）。
-      skinText: scene.skin && bubbleContextText({
-        mine: store.getPartnerSkinBook(agentId).skin ?? null,
+      // 气泡：她知道两边现在各穿什么；放权日也把候选和标记交给她，聊天里同样能自己换一套。
+      skinText: (scene.skin || chatSkinPlan.allowed || chatHerSkin.changed) && bubbleContextText({
+        mine: chatSkinBook.skin ?? null,
         hers: chatHerSkin.herSkin,
         hersChanged: chatHerSkin.changed,
-        plan: null,
+        plan: chatSkinPlan,
         herName: USER_NAME,
       }),
       // 今日穿搭（2026-11-26）：让她知道自己今天穿着什么，被人评价时接得住。
@@ -12580,9 +12594,19 @@ export function apply(ctx) {
       ? [moodMarker.before, moodMarker.after].filter(Boolean).join("\n")
       : moodTextAfterBadge;
     applyBadgeWear(agentId, badgeMarker);
+    // 气泡换装（2026-12-17）：普通聊天里也认标记，放权且挑中候选才生效；
+    // 不管认不认，标记一律剥干净，不留在气泡里。改稿重发不重复给换装机会。
+    const skinMarker = parseSkinChange(badgeLessRaw);
+    const chatSkinPick = skinMarker.skinId && !replaceMessageId && chatSkinPlan.allowed
+      && chatSkinPlan.pool.some((row) => row.id === skinMarker.skinId)
+      ? skinMarker.skinId
+      : null;
+    if (skinMarker.skinId && !chatSkinPick) {
+      diagnostics({ event: "bubble.change.rejected", agentId, skinId: skinMarker.skinId, reason: replaceMessageId ? "replace" : chatSkinPlan.allowed ? "not-in-pool" : chatSkinPlan.reason });
+    }
     // 顺手点一下的标记先摘下来：它是动作，不是话。
     // 不管这轮有没有额度都摘：额度用完了只是不点，留在气泡里就成了协议残片。
-    const feedMarker = parseFeedMarker(badgeLessRaw);
+    const feedMarker = parseFeedMarker(skinMarker.text);
     const marker = parseStickerMarker(feedMarker.text);
     // 清洗会去掉表情标记，但分条器还需要它来挑图；先取出关键词，清洗正文后再放回规范写法。
     const markerlessRaw = marker.keyword
@@ -12970,6 +12994,28 @@ export function apply(ctx) {
     };
     const stored = appendPartnerMessage(agentId, reply, preparedVoice, replaceMessageId);
     if (!stored) return { ok: false, reason: "message-missing", generationMs };
+    // 气泡换装（2026-12-17）：普通聊天里换成了才落账；生成期间若已别处换过，不重复记。
+    if (chatSkinPick) {
+      const freshSkinBook = store.getPartnerSkinBook(agentId);
+      const freshChangeBook = store.getSkinChangeBook(agentId);
+      const stillSame = (freshSkinBook.skin ?? null) === (chatSkinBook.skin ?? null)
+        && freshChangeBook.lastSelfAt === chatSkinChangeBook.lastSelfAt;
+      if (stillSame) {
+        const skinAt = new Date(stored.at ?? Date.now());
+        const skinMoodId = chatSkinPlan.moodId ?? "";
+        store.savePartnerSkinBook(agentId, { skin: chatSkinPick, moodId: skinMoodId, dayKey: dayKey(skinAt), pickedAt: skinAt.toISOString() });
+        store.saveSkinChangeBook(agentId, noteSelfSkinChange(chatSkinChangeBook, {
+          from: chatSkinBook.skin ?? null,
+          to: chatSkinPick,
+          moodId: skinMoodId,
+          valence: chatSkinPlan.valence ?? null,
+          now: skinAt,
+        }));
+        diagnostics({ event: "bubble.change.ok", agentId, from: chatSkinBook.skin ?? null, to: chatSkinPick, direction: chatSkinPlan.direction, via: "chat" });
+      } else {
+        diagnostics({ event: "bubble.change.rejected", agentId, skinId: chatSkinPick, reason: "stale" });
+      }
+    }
     // 她的话真说到了心上，这一笔在真发出去之后才入账：
     // 废弃的旧稿、没送出去的回复不该改动今天的账。
     const comfort = store.comfortPartnerMood(agentId, {
