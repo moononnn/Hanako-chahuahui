@@ -443,11 +443,11 @@
     ],
     "frames": 43,
     "changedByUnit": {
-      "0.11": 43,
-      "0.15": 78
+      "0.11": 41,
+      "0.15": 76
     },
-    "changedPixels": 78,
-    "sourceSha256": "64a580fc6b60b6ef17a8e3cf9672bb0c4290c1d597cc9c7307e0a6c4f683ec78"
+    "changedPixels": 76,
+    "sourceSha256": "bbd297e7f77bdc587a13771351799c9f049f8fd3ec0510a2a7a7d625faa63099"
   },
   {
     "name": "mintchime",
