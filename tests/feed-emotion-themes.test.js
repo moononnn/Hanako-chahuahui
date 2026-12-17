@@ -76,7 +76,7 @@ test("投喂接口收新情绪字符，也照旧收老食物八件；乱写的�
   assert.equal(bad.status, 400);
 });
 
-test("伙伴读到的正负都写成人话：心情带中文名，轻踩明说不认同、别硬顶，且不夹在伙伴自己的回复里", () => {
+test("伙伴读到的正负都写成人话：心情带中文名，轻踩明说不认同、怎么接看它自己，且不夹在伙伴自己的回复里", () => {
   const rows = threadToMessages([
     {
       role: "assistant",
@@ -94,7 +94,7 @@ test("伙伴读到的正负都写成人话：心情带中文名，轻踩明说�
   assert.match(text, /轻踩了🙄×2/);
   assert.match(text, /（翻白眼）/);
   assert.match(text, /不认同/);
-  assert.match(text, /别硬顶/);
+  assert.match(text, /按你自己的性子/);
   assert.match(text, /别把这条备注念出来/);
 });
 

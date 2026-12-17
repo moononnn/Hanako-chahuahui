@@ -79,7 +79,7 @@ import { registerUsageQuery } from "./lib/usage-query.js";
 import { collectUsage } from "./lib/usage-stats.js";
 import { recordUsageCall } from "./lib/usage-book.js";
 import { registerPersonalityTool } from "./lib/personality-tool.js";
-import { FEED_EMOJIS, FEED_FOODS, FEED_MOODS, normalizeFeedEmotionTheme } from "./lib/reactions.js";
+import { FEED_EMOJIS, FEED_FOODS, FEED_MOODS, normalizeFeedEmotionTheme, isNegativeFeedEmoji, feedEmojiLabel } from "./lib/reactions.js";
 import { registerListenTogetherTool } from "./lib/listen-together-tool.js";
 import { readCallAction, nextInvite, withdrawsInvite, promisedTrack, requestedSong, callSceneNote } from './lib/call-actions.js';
 import { callHangupGuidance } from './lib/call-hangup.js';
@@ -149,7 +149,12 @@ import {
   buildFeedHint,
   detectFeedSignal,
   FEED_MOMENTUM_MIN_GAP_MS,
+  FEED_BACK_MIN_GAP_MS,
+  FEED_BACK_MAX_PER_DAY,
+  FEED_BACK_FRESH_MS,
+  FEED_BACK_STALE_MS,
   feedAssetText,
+  feedBackSpec,
   FEED_SCAN_LIMIT,
   gateFeed,
   gateFeedLike,
@@ -157,10 +162,12 @@ import {
   looksHeavyForFeed,
   noteFeed,
   noteFeedMomentum,
+  normalizeFeedBackPending,
   normalizeFeedMomentum,
   normalizePartnerFeed,
   parseFeedMarker,
   pickPartnerReaction,
+  planFeedBack,
 } from "./lib/partner-feed.js";
 import { parseFactsResult } from "./lib/facts.js";
 import { buildLongtermSpec, parseLongtermResult, memoryFeedbackPrompt, extractMemoryFeedback, longtermBlock, rankByOverlap } from "./lib/longterm.js";
@@ -8384,21 +8391,31 @@ export function apply(ctx) {
     // 模型写的 [投喂:🙄] 里的 emoji 在列表里就用它；没写或写歪了退回投喂/夸，不乱踩。
     // 只有正被她轻踩、处于较劲状态时，兜底才允许挑轻踩。
     // 来劲/较劲的自动回礼：暖的挑投喂/正面心情，较劲的挑轻踩，绝不跨边。
+    // 多贴几个踩（2026-12-17）：憋着没当场发作那股劲（momentum.stack）下，一轮最多回敬三个不同的轻踩。
     const tone = auto && momentum ? (momentum.tilt === "spiky" ? "negative" : "positive") : "";
-    const emoji = FEED_EMOJIS.includes(String(emojiHint ?? "").trim())
-      ? String(emojiHint).trim()
-      : tone
+    const wanted = (Array.isArray(emojiHint) ? emojiHint : [emojiHint])
+      .map((value) => String(value ?? "").trim())
+      .filter((value) => FEED_EMOJIS.includes(value));
+    const limit = momentum?.stack === true ? 3 : 1;
+    const picked = [];
+    for (const value of wanted) {
+      if (!picked.includes(value) && picked.length < limit) picked.push(value);
+    }
+    if (!picked.length) {
+      const fallback = tone
         ? pickPartnerReaction({ agentId, recent: state?.recent ?? [], tone })
         : pickPartnerReaction({ agentId, recent: state?.recent ?? [], allowNegative: momentum?.tilt === "spiky" });
-    if (!emoji) return null;
-    const nextFeed = addPartnerFeed(target.partnerFeed, emoji, {
+      if (fallback) picked.push(fallback);
+    }
+    if (!picked.length) return null;
+    const nextFeed = picked.reduce((feed, emoji) => addPartnerFeed(feed, emoji, {
       at: now.toISOString(),
       kind: "liked",
       reason: auto ? "她刚夸/踩了我，我顺手回她一下" : "她说的话里有我接住的东西",
-    });
+    }), target.partnerFeed);
     const updated = store.patchMessage(agentId, messageId, { partnerFeed: nextFeed });
     if (!updated) return null;
-    store.setProactiveState(agentId, { partnerFeedLiked: noteFeed({ ...(state ?? {}), lastEmoji: emoji }, now) });
+    store.setProactiveState(agentId, { partnerFeedLiked: noteFeed({ ...(state ?? {}), lastEmoji: picked[picked.length - 1] }, now) });
     if (momentum) {
       // 这股劲已经回过一次（模型写的或自动补的都算），后面只靠提示词更积极，不再自动贴。
       const latest = normalizeFeedMomentum(store.getProactiveState(agentId).partnerFeedMomentum);
@@ -8406,8 +8423,107 @@ export function apply(ctx) {
         store.setProactiveState(agentId, { partnerFeedMomentum: { ...latest, servedAt: now.toISOString() } });
       }
     }
-    diagnostics({ event: auto ? "feed.momentum.auto" : "feed.liked", agentId, emoji, messageId });
-    return emoji;
+    diagnostics({ event: auto ? "feed.momentum.auto" : "feed.liked", agentId, emoji: picked[0], emojis: picked, messageId });
+    return picked[0];
+  }
+
+  /* ── 被轻踩之后当场开口（2026-12-17）────────────────────────
+   * 排队在 proactiveState.feedBackPending 里（feed 路由排上的）。
+   * 巡检每轮看一遍：她这期间没先开口、人还醒着、这会儿不吵，
+   * 就让 ta 自己说一句（直接质问或阴阳怪气），落成一条普通对话消息。
+   */
+
+  async function draftFeedBack(agentId, partnerName, pending) {
+    await loadUserName();
+    const knowing = store.getKnowing(agentId);
+    const [persona, catalog, agentRef] = await Promise.all([getPersona(agentId), ctx.models.list(), agentDefaultModel(agentId)]);
+    const choice = resolveModelChoice(catalog, { partnerRef: store.getPartnerSettings(agentId).model,
+      globalRef: store.getGlobalSettings().model, agentRef });
+    const spec = feedBackSpec({ kind: pending.kind, emoji: pending.emoji, label: pending.label, messageText: pending.messageText });
+    const result = await generateReply(ctx, {
+      systemPrompt: [renderPersona(persona, { partnerName, userName: USER_NAME, nameFallback: true }),
+        buildKnowingText({ disclosure: disclosureRatio(effectiveRelationship(knowing)), personality: knowing.personality,
+          recognition: knowing.recognition, palette: knowing.palette, userName: USER_NAME }),
+        relationshipNote(effectiveRelationship(knowing), knowing.relationSeed),
+        spec.system,
+      ].filter(Boolean).join("\n\n"),
+      messages: [{ role: "user", content: spec.user }],
+      catalog, modelRef: choice ? { provider: choice.provider, model: choice.model } : null,
+      diagnostics, maxTokens: 400, signal: AbortSignal.timeout(12_000), retryDelaysMs: [], allowUtilityFallback: false,
+      usageTag: { agentId, kind: "proactive" },
+    });
+    const text = stripTimeHeader(cleanVoice(result.text, "voice"));
+    return text && text.length <= 160 ? text : "";
+  }
+
+  let feedBackTickPromise = null;
+  async function runFeedBackTick() {
+    if (feedBackTickPromise) return feedBackTickPromise;
+    feedBackTickPromise = (async () => {
+      if (focusCompanion.active()) return { ok: true, reason: "focus", report: [] };
+      let partners;
+      try {
+        partners = await listPartners();
+      } catch (error) {
+        diagnostics({ event: "feed.back.tick.no-partners", error: describeError(error) });
+        return { ok: false, reason: "no-partners" };
+      }
+      const now = new Date();
+      const report = [];
+      for (const partner of partners) {
+        const agentId = partner.id;
+        if (!isSettled(agentId)) continue;
+        const state = store.getProactiveState(agentId);
+        const pending = normalizeFeedBackPending(state.feedBackPending);
+        if (!pending) continue;
+        const atMs = Date.parse(pending.at);
+        const drop = (reason) => {
+          store.setProactiveState(agentId, { feedBackPending: null });
+          report.push({ agentId, action: "dropped", reason });
+        };
+        if (!Number.isFinite(atMs) || now.getTime() - atMs > FEED_BACK_STALE_MS) { drop("stale"); continue; }
+        const thread = store.peekThread(agentId);
+        const latestUser = [...thread.messages].reverse().find((row) => row?.role === "user" && !row.recalled);
+        if (latestUser && Date.parse(String(latestUser.at ?? "")) > atMs) { drop("she-spoke"); continue; }
+        if (hasReplyInFlight(agentId) || autonomousLanes.has(agentId)) continue;
+        const settings = store.getPartnerSettings(agentId);
+        if (dozingNow(now, settings.sleep).dozing
+          || quietNow(now, store.getGlobalSettings().quiet, sleepWindows(settings.sleep, now)).sleeping) continue;
+        const gate = gateFeed({ state: state.feedBackSent ?? null, now, maxPerDay: FEED_BACK_MAX_PER_DAY, minGapMs: FEED_BACK_MIN_GAP_MS });
+        if (!gate.ok) { drop(gate.reason); continue; }
+        let text = "";
+        try {
+          text = await draftFeedBack(agentId, partner.name || agentId, pending);
+        } catch (error) {
+          diagnostics({ event: "feed.back.failed", agentId, error: describeError(error) });
+        }
+        if (!text) { drop("empty"); continue; }
+        // 生成期间她可能先开口了：那这句就不发，别抢在她的话前面。
+        const fresh = store.peekThread(agentId);
+        const latestNow = [...fresh.messages].reverse().find((row) => row?.role === "user" && !row.recalled);
+        if (latestNow && Date.parse(String(latestNow.at ?? "")) > atMs) { drop("she-spoke"); continue; }
+        if (focusCompanion.active() || hasReplyInFlight(agentId)) continue;
+        const stored = appendPartnerMessage(agentId, {
+          role: "assistant",
+          text,
+          bubbles: [text],
+          proactive: true,
+          form: "word",
+          proactiveKind: "feedBack",
+        });
+        if (!stored) { drop("not-stored"); continue; }
+        const nextState = noteFeed({ ...(store.getProactiveState(agentId).feedBackSent ?? {}), lastEmoji: pending.emoji }, new Date());
+        store.setProactiveState(agentId, { feedBackPending: null, feedBackSent: nextState });
+        diagnostics({ event: "feed.back.sent", agentId, kind: pending.kind, messageId: pending.messageId, emoji: pending.emoji });
+        report.push({ agentId, action: "sent", kind: pending.kind });
+      }
+      return { ok: true, report };
+    })();
+    try {
+      return await feedBackTickPromise;
+    } finally {
+      feedBackTickPromise = null;
+    }
   }
 
   /**
@@ -12073,7 +12189,7 @@ export function apply(ctx) {
     }).ok
       && Boolean(feedLikeTarget && feedLikeTarget.role === "user" && !feedLikeTarget.recalled)
       && !feedLikeTarget?.partnerFeed?.items?.length
-      ? buildFeedHint({ tilt: feedMomentum?.tilt ?? "" })
+      ? buildFeedHint({ tilt: feedMomentum?.tilt ?? "", stack: feedMomentum?.stack === true })
       : "";
     // 口吻守卫（2026-11-30）：每轮算一次，偏了就这一次给多两句样本并点名。
     // 无状态：不存「修过几次」，所以没有撤销时机和并发写的麻烦。
@@ -13061,7 +13177,7 @@ export function apply(ctx) {
     // 顺手点一下：她这句里有我接住的东西，回完话顺手在她那条上点一下。
     // 改稿重发的旧轮不重复点；额度、已读、同一条不重复都由 commitFeedLike 挡。
     if (feedMarker.found && !replaceMessageId) {
-      commitFeedLike(agentId, replyTargetId, feedMarker.emoji, { momentum: feedMomentum });
+      commitFeedLike(agentId, replyTargetId, feedMarker.emojis?.length ? feedMarker.emojis : feedMarker.emoji, { momentum: feedMomentum });
     } else if (!replaceMessageId && feedMomentum && !feedMomentum.servedAt
       && !looksHeavyForFeed(feedLikeTarget?.text ?? "")) {
       // 她点了一堆回应、模型却忘了伸手：这股劲还没回过，替 ta 补一个（暖→投喂/夸，较劲→轻踩）。
@@ -16003,11 +16119,58 @@ export function apply(ctx) {
         const updated = store.patchMessage(agentId, messageId, patch);
         store.markRead(agentId, { throughId: messageId });
         if (toggled.action === "added") {
-          const momentum = noteFeedMomentum(emoji);
+          const now = new Date();
+          const negative = isNegativeFeedEmoji(emoji);
+          let stack = false;
+          if (negative) {
+            // 被轻踩之后怎么反应（2026-12-17）：气质标签 + 熟悉到哪一步 → 当场质问 / 阴阳怪气 / 憋着下次多踩几个。
+            const knowing = store.getKnowing(agentId);
+            const relationship = effectiveRelationship(knowing);
+            const tags = [
+              ...(knowing?.personality?.surface?.tags ?? []),
+              ...(knowing?.personality?.inner?.tags ?? []),
+            ];
+            const plan = planFeedBack({ tags, stage: getStage(relationship) });
+            const partnerSettings = store.getPartnerSettings(agentId);
+            const state = store.getProactiveState(agentId);
+            const fresh = Number.isFinite(Date.parse(String(message?.at ?? "")))
+              && now.getTime() - Date.parse(String(message.at)) <= FEED_BACK_FRESH_MS;
+            const sleeping = dozingNow(now, partnerSettings.sleep).dozing
+              || quietNow(now, store.getGlobalSettings().quiet, sleepWindows(partnerSettings.sleep, now)).sleeping;
+            const gate = gateFeed({ state: state.feedBackSent ?? null, now, maxPerDay: FEED_BACK_MAX_PER_DAY, minGapMs: FEED_BACK_MIN_GAP_MS });
+            const canSpeak = plan !== "hold" && fresh && !sleeping && gate.ok
+              && !hasReplyInFlight(agentId) && !autonomousLanes.has(agentId) && !focusCompanion.active();
+            if (canSpeak) {
+              const pending = normalizeFeedBackPending({
+                kind: plan,
+                at: now.toISOString(),
+                messageId: message?.id ?? messageId,
+                emoji,
+                label: feedEmojiLabel(emoji),
+                messageText: message?.text ?? "",
+              });
+              if (pending) {
+                store.setProactiveState(agentId, { feedBackPending: pending });
+                diagnostics({ event: "feed.back.scheduled", agentId, kind: plan, messageId, emoji });
+              } else stack = true;
+            } else {
+              stack = true;
+              if (plan !== "hold") {
+                diagnostics({
+                  event: "feed.back.hold", agentId, want: plan,
+                  reason: !fresh ? "stale-message" : sleeping ? "sleeping" : !gate.ok ? gate.reason : "busy",
+                });
+              }
+            }
+          }
+          const momentum = noteFeedMomentum(emoji, now, { stack });
           if (momentum) {
             store.setProactiveState(agentId, { partnerFeedMomentum: momentum });
-            diagnostics({ event: "feed.momentum", agentId, tilt: momentum.tilt, emoji });
+            diagnostics({ event: "feed.momentum", agentId, tilt: momentum.tilt, emoji, stack });
           }
+        } else if (toggled.action === "removed") {
+          // 轻踩取消掉了：还排着的那句当场发作也撤掉。
+          if (store.getProactiveState(agentId).feedBackPending) store.setProactiveState(agentId, { feedBackPending: null });
         }
         diagnostics({
           event: "thread.feed", agentId, messageId, emoji,
@@ -18333,6 +18496,15 @@ export function apply(ctx) {
         }
       });
 
+      // 内测：立刻跑一次「被轻踩之后当场开口」的巡检，不必等五分钟。
+      if (DEV_TOOLS) app.post("/feed-back/tick", async (c) => {
+        try {
+          return c.json({ ok: true, result: await runFeedBackTick() });
+        } catch (error) {
+          return c.json({ ok: false, error: describeError(error) }, 500);
+        }
+      });
+
       // 内测：立刻跑一次「ta 在一起听里要不要先走」的巡检，不必等五分钟。
       if (DEV_TOOLS) app.post("/music/together/leave-tick", async (c) => {
         try {
@@ -20352,6 +20524,7 @@ export function apply(ctx) {
     void runProactiveTick()
       .then(() => runAwaitingTick())
       .then(() => runFeedTick())
+      .then(() => runFeedBackTick())
       // 一起听时 ta 自己掂量要不要先走（2026-12-15）：真不想听了就自己散场。
       .then(() => runTogetherLeaveTick())
       // 她放歌时 ta 路过搭一句（2026-12-04）：摆在最后，前面那几件先说话。
@@ -20378,6 +20551,7 @@ export function apply(ctx) {
       void runProactiveTick()
         .then(() => runAwaitingTick())
         .then(() => runFeedTick())
+        .then(() => runFeedBackTick())
         .catch(() => {});
     });
   }, 90 * 1000);
