@@ -55,6 +55,34 @@ test("自己建的那张随便改、随便删", () => {
   assert.equal(lists.get(second.id), null);
 });
 
+test("磁盘没变时歌单读取走缓存，不再每次读盘；文件一改就重读", () => {
+  const dir = tempDir();
+  const lists = createMusicLists(dir);
+  const first = lists.create({ name: "我喜欢的" });
+  const file = path.join(dir, "v2", "music-lists.json");
+  const origRead = fs.readFileSync;
+  let reads = 0;
+  fs.readFileSync = function patched(f, ...args) {
+    if (String(f) === file) reads += 1;
+    return origRead.call(this, f, ...args);
+  };
+  try {
+    for (let i = 0; i < 20; i += 1) {
+      assert.equal(lists.of("")[0].isDefault, true);
+      assert.ok(lists.get(first.id));
+      assert.equal(lists.all().length, 1);
+    }
+    assert.equal(reads, 1, "60 次读取只该读一次盘");
+    const raw = JSON.parse(origRead.call(fs, file, "utf8"));
+    raw.lists[0].name = "改过名的歌单";
+    fs.writeFileSync(file, JSON.stringify(raw));
+    assert.equal(lists.get(first.id).name, "改过名的歌单", "文件变了就要重读");
+    assert.equal(reads, 2);
+  } finally {
+    fs.readFileSync = origRead;
+  }
+});
+
 test("withDefaults 只标一张，不会因为读两次就变成两张", () => {
   const rows = [
     { id: "lst_aaaaaa", agentId: "", name: "A" },
