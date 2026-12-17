@@ -70,6 +70,34 @@
   .closet-detail-head { font-size: 12.5px; color: var(--ink, #4a453c); }
   .closet-preview { max-width: 320px; border-radius: var(--r-md, 12px); overflow: hidden; background: var(--paper-deep, #f2ece1); }
   .closet-preview img { display: block; width: 100%; height: auto; }
+  /* 我的状态（2026-12-17）：每颗胶囊就是挂上后那颗徽章的样子——色调 + 小圆片图标 */
+  .my-status-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .my-status-chip {
+    --badge-bg: #eef8f2; --badge-ink: #33785a; --badge-chip: #d2ecdd; --badge-ring: rgba(93, 174, 142, .24);
+    display: inline-flex; align-items: center; gap: 5px;
+    height: 28px; padding: 0 12px 0 5px; border: 0; border-radius: 999px;
+    background: var(--badge-bg); color: var(--badge-ink);
+    font: inherit; font-size: 12.5px; font-weight: 600; letter-spacing: .01em; cursor: pointer;
+    box-shadow: inset 0 0 0 1px var(--badge-ring), inset 0 1px 0 rgba(255, 255, 255, .8), 0 1px 2px rgba(80, 70, 50, .07);
+    transition: box-shadow 160ms ease, transform 120ms ease;
+  }
+  .my-status-chip[data-tone="away"] { --badge-bg: #f9f2ea; --badge-ink: #7f5a3a; --badge-chip: #efdfcc; --badge-ring: rgba(190, 160, 125, .28); }
+  .my-status-chip[data-tone="idle"] { --badge-bg: #f3f5f7; --badge-ink: #5e6a75; --badge-chip: #e1e6ea; --badge-ring: rgba(150, 160, 170, .26); }
+  .my-status-chip[data-tone="resting"] { --badge-bg: #fdf5ea; --badge-ink: #875a28; --badge-chip: #f5e2c9; --badge-ring: rgba(205, 160, 105, .26); }
+  .my-status-chip[data-tone="sleeping"] { --badge-bg: #f1f0fa; --badge-ink: #5c548f; --badge-chip: #ddd9f2; --badge-ring: rgba(145, 135, 210, .26); }
+  .my-status-chip[data-tone="waking"] { --badge-bg: #fdf7e0; --badge-ink: #7e6018; --badge-chip: #f4e8b8; --badge-ring: rgba(200, 170, 80, .28); }
+  .my-status-chip[data-tone="quiet"] { --badge-bg: #ecf7f5; --badge-ink: #2f706d; --badge-chip: #cfeae6; --badge-ring: rgba(95, 170, 165, .26); }
+  .my-status-chip[data-tone="together"] { --badge-bg: #fdf0f4; --badge-ink: #b0607e; --badge-chip: #f8dbe5; --badge-ring: rgba(224, 150, 176, .30); }
+  .my-status-chip[data-tone="tired"] { --badge-bg: #eef2f7; --badge-ink: #4d6a82; --badge-chip: #d9e6f0; --badge-ring: rgba(120, 146, 176, .26); }
+  .my-status-chip[data-tone="gaming"] { --badge-bg: #eef4fb; --badge-ink: #3a648c; --badge-chip: #d4e5f5; --badge-ring: rgba(98, 143, 190, .24); }
+  @media (hover: hover) and (pointer: fine) { .my-status-chip:hover { transform: translateY(-1px); } }
+  .my-status-chip.on { box-shadow: inset 0 0 0 2px var(--badge-ink), inset 0 1px 0 rgba(255, 255, 255, .6), 0 2px 6px rgba(80, 70, 50, .12); }
+  .my-status-mark { flex: none; width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; background: var(--badge-chip); }
+  .my-status-mark svg { width: 11px; height: 11px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .my-status-chip.my-status-clear { padding: 0 13px; background: var(--paper-deep); color: var(--ink-soft); font-weight: 500; box-shadow: inset 0 0 0 1px var(--line-soft); }
+  .my-status-chip.my-status-clear.on { box-shadow: inset 0 0 0 2px var(--ink-soft); }
+  .my-status-custom { display: grid; gap: 8px; margin-top: 12px; }
+  .my-status-custom .inline-field { margin: 0; }
 </style>
 </head>
 <body>
@@ -114,6 +142,22 @@
     </section>
 
     <section id="panel-aboutme" data-settings-panel hidden>
+<div class="section-head">
+<div><h2>我的状态</h2><p>挂在你的头像角上，悬停角标就能看；伙伴也会顺着它来。</p></div>
+</div>
+<article class="setting-card">
+<div class="detail-field">
+<div class="my-status-chips" id="my-status-chips"></div>
+<div class="my-status-custom">
+<label class="inline-field"><span>自定义</span><input id="my-status-title" type="text" maxlength="24" placeholder="名字，比如 在赶工"></label>
+<label class="inline-field"><span>说明</span><input id="my-status-desc" type="text" maxlength="100" placeholder="选填，一句就好"></label>
+<div class="detail-actions">
+<button class="soft-button" id="my-status-custom-save" type="button">挂上这个</button>
+</div>
+</div>
+<small class="detail-field-note" id="my-status-note">现在没挂状态。</small>
+</div>
+</article>
 <div class="section-head">
 <div><h2>个人资料</h2></div>
 </div>
@@ -6766,10 +6810,15 @@
         dressSelects(document);
         await reloadSettings();
         // 从聊天页点头像进来的：直接翻到那位伙伴的设置页（2026-12-12）。
-        const wantedPartner = String(new URLSearchParams(window.location.search).get("partner") ?? "").trim();
+        const params = new URLSearchParams(window.location.search);
+        const wantedPartner = String(params.get("partner") ?? "").trim();
         if (wantedPartner) {
           setTab("partners");
           await openPartner(wantedPartner);
+        } else {
+          // 点她自己的头像进来的（2026-12-17）：直接翻到「关于我」，那里挂着她的状态。
+          const wantedTab = String(params.get("tab") ?? "").trim();
+          if (wantedTab) setTab(wantedTab);
         }
         void refreshVideoStatus();
         // 生图模型列表得单独问宿主；拉不到不影响其它设置显示，也不阻塞页面。

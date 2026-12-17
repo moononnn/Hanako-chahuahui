@@ -460,7 +460,7 @@ import { sharedPlayBook, sharedPlayPrompt, extractSharedPlay, applySharedPlay, f
 import { NATIVE_IMAGE_BODY_ROWS, NATIVE_IMAGE_BYTES_PER_TURN, NATIVE_IMAGE_PER_TURN, MARK_RE, hasNativeImageMark, rewriteNativeImageMarks } from "./lib/native-vision.js";
 import { normalizeRetentionDays, planCleanup, summarizeStorage } from "./lib/image-retention.js";
 import { canAnswerPoke } from "./lib/poke.js";
-import { DEFAULT_BADGE, badgeGuide, badgeText, musicBadge, normalizeBadge, parseBadgeMarker, resolvePartnerBadge, sameBadge } from "./lib/badges.js";
+import { DEFAULT_BADGE, USER_STATUSES, badgeGuide, badgeText, musicBadge, normalizeBadge, normalizeUserBadge, parseBadgeMarker, resolvePartnerBadge, sameBadge, userStatusPrompt } from "./lib/badges.js";
 import {
   classifyVisionFailure,
   globalVisionConfig,
@@ -4684,6 +4684,14 @@ export function apply(ctx) {
   }
 
   /**
+   * 她自己挂的状态（2026-12-17）：给伙伴的那一小段话。
+   * 没挂就是空串，不占提示词，也不替她猜一个。
+   */
+  function userStatusLine() {
+    return userStatusPrompt(store.getGlobalSettings().userBadge);
+  }
+
+  /**
    * 读她的形象图，把能看出来的那几项填好。
    *
    * 跟审图、备稿写画面描述用的是同一个识图模型，不另找通道。
@@ -7271,6 +7279,7 @@ export function apply(ctx) {
         moodDay: moodDayFor(agentId),
       });
       const places = lifePlacesPrompt({ ...store.getGlobalSettings(), lifeCity: effectiveCityFor(agentId).city });
+      const herStatusText = userStatusLine();
       if (ordinaryProactive || shareableVideo || videoLoginNotice) {
         // 普通主动消息与视频分享都由伙伴聊天模型出声，留足照片标记的输出空间。
         const catalog = await ctx.models.list();
@@ -7309,7 +7318,7 @@ export function apply(ctx) {
           "可以是一张真实的生活照，也可以是你刻意创作的一张（涂鸦、插画、视觉笑话）——画就画，别把它说成刚拍的真实经历。实在没有值得给的画面，就只说话，这一轮不是非出图不可。",
         ].join("\n"))
       : "";
-    const systemPrompt = withNamePlate([photoLead, stockLead, spec.systemPrompt, places, badgeHint, imagePromptText, photoShareTextFull, oldImageText, pendingShareText, pendingStockText].filter(Boolean).join("\n\n"), partnerName);
+    const systemPrompt = withNamePlate([photoLead, stockLead, spec.systemPrompt, places, badgeHint, herStatusText, imagePromptText, photoShareTextFull, oldImageText, pendingShareText, pendingStockText].filter(Boolean).join("\n\n"), partnerName);
         const generate = async (prompt, userText, maxTokens, options = {}) => {
           const turnMessages = options.messages ?? [...proactiveMessages, { role: "user", content: userText }];
           const attempts = modelChain.length ? modelChain : [null];
@@ -7345,7 +7354,7 @@ export function apply(ctx) {
             generate, messages: [...proactiveMessages, { role: "user", content: spec.userText }],
           });
       } else {
-        const background = musicDropby ? [spec.systemPrompt, badgeHint] : [spec.systemPrompt, places, badgeHint, imagePromptText];
+        const background = musicDropby ? [spec.systemPrompt, badgeHint, herStatusText] : [spec.systemPrompt, places, badgeHint, herStatusText, imagePromptText];
         raw = await askVoice(withNamePlate(background.filter(Boolean).join("\n\n"), partnerName), spec.userText, 300, agentId, "proactive",
           { messages: [...proactiveMessages, { role: "user", content: spec.userText }] });
       }
@@ -12203,7 +12212,7 @@ export function apply(ctx) {
       workBusyText: workBusyPrompt(busyLevel, { justFinished: workBusyJustFinished(workBusy) }),
       userName: USER_NAME,
     });
-    const systemPrompt = [systemPromptBase, userProfileBrief(readUserProfile()), oldImageText, chatPendingText].filter(Boolean).join("\n\n");
+    const systemPrompt = [systemPromptBase, userProfileBrief(readUserProfile()), userStatusLine(), oldImageText, chatPendingText].filter(Boolean).join("\n\n");
     // 只记体积和档位，不记私聊原文；字符数不是实际 token 用量。
     diagnostics({ event: "reply.prompt.profile", agentId, profile: agentId === compactReplyPilotId ? "compact-v1" : "legacy", systemChars: systemPrompt.length });
     // 只记「提醒了没、为什么提醒」，提醒后有没有真动，看 sticker.reply 那条的 marker/sent。
@@ -15735,6 +15744,8 @@ export function apply(ctx) {
             dataWarning: store.getCorruptNotice(),
             // 聊天窗要用的外观开关（跟轮询走，她在设置里改完最迟一轮就生效）
             messageAvatars: Boolean(globalSettings.messageAvatars),
+            // 她自己挂的状态（2026-12-17）：消息头像角上的小角标靠它画。
+            userBadge: normalizeUserBadge(globalSettings.userBadge),
             messageRefine: Boolean(globalSettings.messageRefine),
             // 等待回复时用哪套动效：dots（三个点，原来的）/ cup（杯中有话）
             typingIndicator: globalSettings.typingIndicator === "cup" ? "cup" : "dots",
@@ -18827,7 +18838,23 @@ export function apply(ctx) {
       // 没装 / 没启用 / 递不过去就只留茶话会这边，不打扰她。
       // ── 关于我（2026-11-27）：她自己的那份最小设定 ──
       // 全局一份，所有伙伴共用：她是同一个人。照片单独存，不进设置本体。
-      app.get("/profile", (c) => c.json({ ok: true, profile: readUserProfile() }));
+      app.get("/profile", (c) => c.json({ ok: true, profile: readUserProfile(), status: normalizeUserBadge(store.getGlobalSettings().userBadge), statusChoices: USER_STATUSES.map(({ id, label, description, tone, icon }) => ({ id, label, description, tone, icon })) }));
+      // 我的状态（2026-12-17）：她自己挂的牌子，全局一份；传 null 就是摘掉。
+      app.post("/profile/status", async (c) => {
+        try {
+          const body = await c.req.json();
+          const raw = body?.status ?? null;
+          if (raw === null) {
+            store.setGlobalSettings({ userBadge: null });
+            return c.json({ ok: true, status: null });
+          }
+          const next = normalizeUserBadge(raw);
+          if (!next) return c.json({ ok: false, error: { message: "这个状态认不得" } }, 400);
+          next.updatedAt = new Date().toISOString();
+          store.setGlobalSettings({ userBadge: next });
+          return c.json({ ok: true, status: normalizeUserBadge(next) });
+        } catch (cause) { return error(c, cause); }
+      });
       app.post("/profile", async (c) => {
         try {
           const body = await c.req.json();

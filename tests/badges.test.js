@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { COMMON_BADGES, DEFAULT_BADGE, MUSIC_BADGES, badgeGuide, badgeText, musicBadge, normalizeBadge, parseBadgeMarker, resolvePartnerBadge, sameBadge } from "../lib/badges.js";
+import { COMMON_BADGES, DEFAULT_BADGE, MUSIC_BADGES, USER_STATUSES, badgeGuide, badgeText, musicBadge, normalizeBadge, normalizeUserBadge, parseBadgeMarker, resolvePartnerBadge, sameBadge, userStatusPrompt } from "../lib/badges.js";
 
 test("常见状态徽章只接受白名单，并保留统一形状", () => {
   assert.equal(COMMON_BADGES.some((row) => row.id === "sleeping"), true);
@@ -77,6 +77,32 @@ test("还没戴过徽章的 ta：那一栏是默认的「在线」，想换就�
 
 test("没挂牌子时插的是默认的「在线」，不是猜出来的状态（2026-12-08）", () => {
   assert.equal(badgeText(normalizeBadge(DEFAULT_BADGE)), "在线");
+});
+
+test("她自己的状态：预设白名单、自定义、摘掉（2026-12-17）", () => {
+  assert.ok(USER_STATUSES.some((row) => row.id === "busy" && row.label === "在忙"));
+  const busy = normalizeUserBadge({ type: "common", id: "busy" });
+  assert.equal(busy.label, "在忙");
+  assert.equal(busy.tone, "away");
+  assert.equal(busy.icon, "away");
+  // 伙伴那套的白名单不串给她；她的也不进伙伴那套
+  assert.equal(normalizeUserBadge({ type: "common", id: "online" }), null);
+  assert.equal(normalizeBadge({ type: "common", id: "busy" }), null);
+  const custom = normalizeUserBadge({ type: "custom", title: "  在赶工 ", description: "晚上再回" });
+  assert.equal(custom.type, "custom");
+  assert.equal(custom.title, "在赶工");
+  assert.equal(normalizeUserBadge(null), null);
+});
+
+test("她挂了状态才给伙伴那一段；没挂就不占字数", () => {
+  assert.equal(userStatusPrompt(null), "");
+  const text = userStatusPrompt({ type: "common", id: "busy" });
+  assert.match(text, /她此刻的状态/);
+  assert.match(text, /在忙/);
+  assert.match(text, /别把它当成不许你找她的牌子/);
+  const custom = userStatusPrompt({ type: "custom", title: "在赶工", description: "晚上再回" });
+  assert.match(custom, /在赶工/);
+  assert.match(custom, /晚上再回/);
 });
 
 

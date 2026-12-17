@@ -622,6 +622,8 @@
     };
 
     let partners = [];
+    /** 她自己挂的状态（2026-12-17）：跟 /partners 轮询一起回来；没挂就是 null。 */
+    let userBadge = null;
     let current = null;
     let lastPartnerId = null;
     let draggedPartnerId = "";
@@ -5494,6 +5496,7 @@
     function messageAvatar(agentId, fallbackText) {
       const box = document.createElement("span");
       box.className = "msg-av";
+      box.dataset.who = agentId === "__user" ? "user" : "partner";
       const ph = document.createElement("span");
       ph.className = "ph";
       const im = document.createElement("img");
@@ -5502,7 +5505,52 @@
       im.hidden = true;
       box.append(ph, im);
       void paintAvatar(box, agentId, fallbackText);
+      if (agentId === "__user") {
+        // 自己的头像：角上挂自己的状态，点一下去「关于我」改。
+        paintMessageBadge(box, userBadge);
+        box.classList.add("msg-av-link");
+        box.dataset.tip = "点一下看我的设置";
+        box.addEventListener("click", () => openAboutMeSettings());
+      }
       return box;
+    }
+
+    /**
+     * 消息头像角上那颗小状态角标（2026-12-17）：跟伙伴徽章的角标同一套衣裳。
+     * 只挂了状态才画；伙伴默认那个占位的「在线」不画。悬停看名字和说明，点个头像进各自设置。
+     */
+    function paintMessageBadge(box, badge) {
+      if (!box) return;
+      let pin = box.querySelector(".state-pin");
+      const label = String(badge?.title || badge?.label || "").trim();
+      const placeholder = badge?.type !== "custom" && badge?.id === "online";
+      if (!label || placeholder) {
+        if (pin) pin.remove();
+        return;
+      }
+      if (!pin) {
+        pin = document.createElement("span");
+        box.appendChild(pin);
+      }
+      const visual = badgeVisual(badge);
+      pin.className = `state-pin state-pin--${visual.tone}`;
+      pin.replaceChildren(makeBadgeIcon(visual.icon));
+      const desc = String(badge?.description ?? "").trim();
+      pin.dataset.tip = desc ? `${label} · ${desc}` : label;
+      pin.setAttribute("role", "img");
+      pin.setAttribute("aria-label", `当前状态：${label}`);
+    }
+
+    function currentPartnerBadge() {
+      return partners.find((p) => p.id === current)?.badge ?? null;
+    }
+
+    /** 轮询回来状态变了：把流里已有的消息头像角标重画一遍，不重建整条消息。 */
+    function refreshMessageAvatarBadges() {
+      if (!el.stream) return;
+      for (const box of el.stream.querySelectorAll(".msg-av")) {
+        paintMessageBadge(box, box.dataset.who === "user" ? userBadge : currentPartnerBadge());
+      }
     }
 
     /** 这条消息是谁发的头像（她自己的走 __user，伙伴的走ta的 id）。 */
@@ -5511,8 +5559,18 @@
       const p = partners.find((x) => x.id === current);
       const box = messageAvatar(current, p?.name || "?");
       box.classList.add("poke-target");
-      box.dataset.tip = "双击戳一下";
-      box.addEventListener("dblclick", () => void doAction(current));
+      box.dataset.tip = "点一下看设置，双击戳一下";
+      paintMessageBadge(box, p?.badge ?? null);
+      let settingsTimer = 0;
+      box.addEventListener("dblclick", () => {
+        clearTimeout(settingsTimer);
+        void doAction(current);
+      });
+      // 单击进设置页；等 240 毫秒，给双击的戳一下让路（跟顶栏头像同一套）。
+      box.addEventListener("click", () => {
+        clearTimeout(settingsTimer);
+        settingsTimer = setTimeout(() => openSettingsView(current), 240);
+      });
       return box;
     }
 
@@ -7906,9 +7964,19 @@
       listening: ["M7 8v8", "M12 5v14", "M17 9v6"],
       together: ["M4.5 14.5v-2.5a7.5 7.5 0 0 1 15 0v2.5", "M4.5 14.5h2.2a1.3 1.3 0 0 1 1.3 1.3v3.4a1.3 1.3 0 0 1-1.3 1.3H6a1.5 1.5 0 0 1-1.5-1.5z", "M19.5 14.5h-2.2a1.3 1.3 0 0 0-1.3 1.3v3.4a1.3 1.3 0 0 0 1.3 1.3H18a1.5 1.5 0 0 0 1.5-1.5z"],
       custom: ["m12 3 1.4 5.6L19 10l-5.6 1.4L12 17l-1.4-5.6L5 10l5.6-1.4z", "M19 16v4M17 18h4"],
+      // 她的状态（2026-12-17）：新的几颗图标
+      chat: ["M4.5 6.5h15v9.5h-8.4L6.5 19v-3H4.5z"],
+      gamepad: ["M7.5 8h9a3.5 3.5 0 0 1 3.4 4.3l-.8 3.6a2.2 2.2 0 0 1-3.9.9L13.8 15h-3.6l-1.4 1.8a2.2 2.2 0 0 1-3.9-.9l-.8-3.6A3.5 3.5 0 0 1 7.5 8Z", "M8.5 11v2M7.5 12h2", "M15.5 11.5h.01", "M17 13h.01"],
+      dots: ["M7 12h.2", "M12 12h.2", "M17 12h.2"],
+      check: ["M5 12.5l4.5 4.5L19 7.5"],
+      tired: ["M4 8.5h13v7H4z", "M17.5 10.5h2v3h-2", "M6.5 11h2.5v2H6.5z"],
     };
 
     function badgeVisual(badge) {
+      // 她自己的状态自带 tone / icon（后端归一化时配好），不另查表。
+      if (badge && typeof badge === "object" && badge.type !== "custom" && badge.tone && badge.icon) {
+        return { tone: String(badge.tone), icon: String(badge.icon) };
+      }
       return BADGE_VISUALS[badge?.type === "custom" ? "custom" : badge?.id] || BADGE_VISUALS.custom;
     }
 
@@ -8183,6 +8251,7 @@
       const data = await api("GET", "partners");
       if (loadSeq !== partnersLoadSeq || orderRevision !== partnerOrderRevision || draggedPartnerId || orderSavePending) return;
       partners = data.partners || [];
+      userBadge = data.userBadge ?? null;
       lastPartnerId = data.lastPartnerId || null;
       if (current) {
         const activePartner = partners.find((p) => p.id === current);
@@ -8191,6 +8260,7 @@
         // ta 这会儿在听什么（2026-12-04）：跟轮询一起刷新，最迟一轮就对上。
         paintChatMusic();
       }
+      refreshMessageAvatarBadges();
       showMessageAvatars = Boolean(data.messageAvatars);
       // 外观开关跟着轮询走：她在设置里改完，最迟一轮就生效
       typingStyle = data.typingIndicator === "cup" ? "cup" : "dots";
@@ -8606,6 +8676,11 @@
       el.settingsFrame.src = wanted
         ? `settings.html?embedded=1&partner=${encodeURIComponent(wanted)}&t=${Date.now()}`
         : `settings.html?embedded=1&t=${Date.now()}`;
+      el.settingsView.hidden = false;
+    }
+    /** 点她自己的头像：直接翻到设置页的「关于我」，那里挂着她自己的状态。 */
+    function openAboutMeSettings() {
+      el.settingsFrame.src = `settings.html?embedded=1&tab=aboutme&t=${Date.now()}`;
       el.settingsView.hidden = false;
     }
     function favoriteTime(at) {

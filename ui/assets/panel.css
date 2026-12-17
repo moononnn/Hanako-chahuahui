@@ -430,6 +430,9 @@ body.slot-embedded .slot-band-title {
 .state-badge--waking, .state-pin--waking { --badge-bg: #fdf7e0; --badge-ring: rgba(200, 170, 80, .28); --badge-ink: #7e6018; --badge-chip: #f4e8b8; }
 .state-badge--quiet, .state-pin--quiet { --badge-bg: #ecf7f5; --badge-ring: rgba(95, 170, 165, .26); --badge-ink: #2f706d; --badge-chip: #cfeae6; }
 .state-badge--listening, .state-pin--listening { --badge-bg: #eef4fb; --badge-ring: rgba(98, 143, 190, .24); --badge-ink: #3a648c; --badge-chip: #d4e5f5; }
+.state-badge--free, .state-pin--free { --badge-bg: #eef8f2; --badge-ring: rgba(93, 174, 142, .24); --badge-ink: #33785a; --badge-chip: #d2ecdd; }
+.state-badge--tired, .state-pin--tired { --badge-bg: #eef2f7; --badge-ring: rgba(120, 146, 176, .26); --badge-ink: #4d6a82; --badge-chip: #d9e6f0; }
+.state-badge--gaming, .state-pin--gaming { --badge-bg: #eef4fb; --badge-ring: rgba(98, 143, 190, .24); --badge-ink: #3a648c; --badge-chip: #d4e5f5; }
 .state-badge--together, .state-pin--together { --badge-bg: #fdf0f4; --badge-ring: rgba(224, 150, 176, .30); --badge-ink: #b0607e; --badge-chip: #f8dbe5; }
 .state-badge--custom, .state-pin--custom { --badge-bg: #f6f0fa; --badge-ring: rgba(160, 125, 190, .26); --badge-ink: #6e4b83; --badge-chip: #e6d7f0; }
 
@@ -905,7 +908,9 @@ body.slot-embedded .chat.has-bg .composer::before {
   width: 30px; height: 30px;
   margin-top: 1px;
   border-radius: var(--r-sm);
-  overflow: hidden;
+  /* 角上的状态角标要露出头像外头，所以不能裁掉；圆角交给里面的图自己收（border-radius: inherit）。 */
+  overflow: visible;
+  position: relative;
   background: #cfe8dc;
   color: var(--primary-ink);
   display: grid; place-items: center;
@@ -913,7 +918,16 @@ body.slot-embedded .chat.has-bg .composer::before {
   user-select: none;
   -webkit-user-select: none;
 }
-.msg-av .im { width: 100%; height: 100%; object-fit: cover; display: block; }
+.msg-av .im { width: 100%; height: 100%; object-fit: cover; display: block; border-radius: inherit; }
+/* 消息头像角上的状态角标（2026-12-17）：头像才 30px，比列表里的略小一号。 */
+.msg-av .state-pin { width: 15px; height: 15px; right: -5px; bottom: -5px; }
+.msg-av .state-pin svg { stroke-width: 2; }
+.msg-av.msg-av-link { cursor: pointer; transition: transform .15s ease, box-shadow .15s ease; }
+.msg-av.msg-av-link:hover {
+  transform: translateY(-1px) scale(1.04);
+  box-shadow: 0 2px 7px rgba(93, 174, 142, .2);
+}
+.msg-av.msg-av-link:active { transform: scale(.94); }
 .msg-av.poke-target {
   cursor: pointer;
   transition: transform .15s ease, box-shadow .15s ease;
@@ -2878,6 +2892,7 @@ body.ob-open { overflow: hidden; }
   .row.ta .msg-time { left: calc(100% + 8px); }
   .row.me .msg-time { right: calc(100% + 8px); }
   .msg-av { width: 26px; height: 26px; border-radius: var(--r-sm); }
+  .msg-av .state-pin { width: 13px; height: 13px; right: -4px; bottom: -4px; border-width: 1.5px; }
   .composer { padding: 8px 10px 10px; }
   .emoji-btn { width: 34px; height: 34px; padding: 6px; }
   .composer-tools { --tool-size: 34px; }

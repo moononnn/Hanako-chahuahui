@@ -156,6 +156,7 @@ async function load() {
   try {
     const data = await request("GET", "profile");
     paint(data.profile);
+    paintStatus(data.status, data.statusChoices);
   } catch { /* 打不开就先空着，保存时再试 */ }
 }
 
@@ -213,6 +214,108 @@ node("profile-photo-input")?.addEventListener("change", (event) => {
 });
 node("profile-photo-clear")?.addEventListener("click", () => void clearPhoto());
 void load();
+
+/* ── 我的状态（2026-12-17）──────────────────────────
+ * 她自己挂的牌子：预设、自定义、不挂。挂在聊天里她自己的头像角上，伙伴读得到。
+ * 选了就存，不跟着下面那个「保存」按钮：换个状态不该还得记着去点别的。
+ */
+let myStatus = null;
+let myStatusChoices = [];
+
+/** 预设胶囊上的小图标：跟聊天里角标同一套路径，选的时候一眼看出长啥样。 */
+const STATUS_ICON_PATHS = {
+  chat: ["M4.5 6.5h15v9.5h-8.4L6.5 19v-3H4.5z"],
+  gamepad: ["M7.5 8h9a3.5 3.5 0 0 1 3.4 4.3l-.8 3.6a2.2 2.2 0 0 1-3.9.9L13.8 15h-3.6l-1.4 1.8a2.2 2.2 0 0 1-3.9-.9l-.8-3.6A3.5 3.5 0 0 1 7.5 8Z", "M8.5 11v2M7.5 12h2", "M15.5 11.5h.01", "M17 13h.01"],
+  waking: ["M6 15a6 6 0 0 1 12 0", "M12 3.4v2.6M5 6.8l1.8 1.8M19 6.8l-1.8 1.8", "M4 17h16"],
+  idle: ["M4 12c2.2-3.1 5.5-4 8.7-2.7 1.4.6 2.5 1.6 3.2 2.7-.7 1.1-1.8 2.1-3.2 2.7-3.2 1.3-6.5.4-8.7-2.7Z", "M15.9 12l3.6-2.4c.4.8.6 1.6.6 2.4s-.2 1.6-.6 2.4L15.9 12Z", "M7.6 11.4h.01"],
+  check: ["M5 12.5l4.5 4.5L19 7.5"],
+  quiet: ["M12 19s-7-4.2-7-9a3.5 3.5 0 0 1 6-2.5A3.5 3.5 0 0 1 19 10c0 4.8-7 9-7 9z"],
+  away: ["M4.8 19.2 5.6 15.4 15.8 5.2a1.6 1.6 0 0 1 2.3 0l.7.7a1.6 1.6 0 0 1 0 2.3L8.6 18.4 4.8 19.2Z", "M14.4 6.6 17.4 9.6"],
+  resting: ["M5 8h10v5a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3z", "M15 10h1.5a2 2 0 0 1 0 4H15", "M8 19h8"],
+  sleeping: ["M18.5 14.5A6.5 6.5 0 1 1 10 5.5a5.5 5.5 0 0 0 8.5 9", "M16.5 6.5h2l-2 2h2"],
+  tired: ["M4 8.5h13v7H4z", "M17.5 10.5h2v3h-2", "M6.5 11h2.5v2H6.5z"],
+  dots: ["M7 12h.2", "M12 12h.2", "M17 12h.2"],
+  custom: ["m12 3 1.4 5.6L19 10l-5.6 1.4L12 17l-1.4-5.6L5 10l5.6-1.4z", "M19 16v4M17 18h4"],
+};
+
+function statusIcon(name) {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  for (const d of STATUS_ICON_PATHS[name] || STATUS_ICON_PATHS.custom) {
+    const path = document.createElementNS(ns, "path");
+    path.setAttribute("d", d);
+    svg.appendChild(path);
+  }
+  return svg;
+}
+
+function statusLabelOf(status) {
+  return status ? String(status.type === "custom" ? status.title : status.label ?? "") : "";
+}
+
+function paintStatus(status, choices = myStatusChoices) {
+  myStatus = status ?? null;
+  if (Array.isArray(choices)) myStatusChoices = choices;
+  const list = node("my-status-chips");
+  if (list) {
+    const currentId = myStatus?.type === "common" ? myStatus.id : "";
+    const chips = myStatusChoices.map((row) => {
+      const chip = document.createElement("button");
+      chip.type = "button";
+      chip.className = `my-status-chip${row.id === currentId ? " on" : ""}`;
+      chip.dataset.tone = row.tone || "";
+      // 跟聊天里一样的小圆片图标：没选前就看得出挂上是什么样子。
+      const mark = document.createElement("span");
+      mark.className = "my-status-mark";
+      mark.setAttribute("aria-hidden", "true");
+      mark.appendChild(statusIcon(row.icon || row.id));
+      const text = document.createElement("span");
+      text.textContent = row.label;
+      chip.append(mark, text);
+      if (row.description) chip.title = row.description;
+      chip.addEventListener("click", () => {
+        // 再点一下已经挂着的，就是摘掉。
+        void saveStatus(row.id === currentId ? null : { type: "common", id: row.id });
+      });
+      return chip;
+    });
+    const clear = document.createElement("button");
+    clear.type = "button";
+    clear.className = `my-status-chip my-status-clear${myStatus ? "" : " on"}`;
+    clear.textContent = "不挂";
+    clear.addEventListener("click", () => void saveStatus(null));
+    chips.push(clear);
+    list.replaceChildren(...chips);
+  }
+  const titleInput = node("my-status-title");
+  if (titleInput) titleInput.value = myStatus?.type === "custom" ? (myStatus.title ?? "") : "";
+  const descInput = node("my-status-desc");
+  if (descInput) descInput.value = myStatus?.type === "custom" ? (myStatus.description ?? "") : "";
+  const note = node("my-status-note");
+  if (note) note.textContent = myStatus ? `现在挂着：「${statusLabelOf(myStatus)}」` : "现在没挂状态。";
+}
+
+async function saveStatus(status) {
+  const note = node("my-status-note");
+  try {
+    const data = await request("POST", "profile/status", { status });
+    paintStatus(data.status);
+  } catch (error) {
+    if (note) note.textContent = `没存上：${error.message}`;
+  }
+}
+
+node("my-status-custom-save")?.addEventListener("click", () => {
+  const title = String(node("my-status-title")?.value ?? "").trim();
+  const note = node("my-status-note");
+  if (!title) {
+    if (note) note.textContent = "先写个名字，比如 在赶工。";
+    return;
+  }
+  void saveStatus({ type: "custom", title, description: String(node("my-status-desc")?.value ?? "").trim() });
+});
 
 /* ── 衣橱（2026-11-27）──────────────────────────────
  * 九档风格，每套一张参考图。图是锚：定下来就不再随场乱换。
