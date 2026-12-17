@@ -1062,3 +1062,16 @@ test("今日情境从关到开：清掉「今天露过」的记账，打开就�
   store.clearDaybookMarks();
   assert.equal(store.getPartnerSettings("nova").daybook, null);
 });
+
+test("只读视图 peekThread 不深拷贝，getThread 仍给独立副本", () => {
+  const { store, dir } = freshStore();
+  store.appendMessage("nova", { role: "user", text: "在吗" });
+  const view = store.peekThread("nova");
+  assert.equal(view.messages[0].text, "在吗");
+  assert.equal(store.peekThread("nova"), view, "缓存命中时只读视图不再复制一遍");
+  const copy = store.getThread("nova");
+  assert.notEqual(copy, view);
+  copy.messages[0].text = "改坏了";
+  assert.equal(store.peekThread("nova").messages[0].text, "在吗", "getThread 的副本改动不污染缓存");
+  assert.equal(createStore(dir).getThread("nova").messages[0].text, "在吗");
+});

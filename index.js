@@ -15628,7 +15628,8 @@ export function apply(ctx) {
             }
           }
           const partners = rows.map((row) => {
-            const thread = store.getThread(row.id);
+            // 只看不改（未读、最后一条、徽章）：别为每轮轮询把整本聊天账深拷贝一遍。
+            const thread = store.peekThread(row.id);
             const settings = store.getPartnerSettings(row.id);
             // 徽章算法抽成 partnerBadgeFor（手机那两条读路径用同一份），行为不变：
             // 她自己设过的先用她的，否则按睡眠/忙/未读/手机在不在手/最近聊过做兜底。
@@ -15812,7 +15813,8 @@ export function apply(ctx) {
       app.get("/thread/:agentId", async (c) => {
         const agentId = c.req.param("agentId");
         try {
-          const thread = store.getThread(agentId);
+          // 轮询每几秒就来拿一页：只读视图不深拷贝整本，只把要发出去的那一页拷一份。
+          const thread = store.peekThread(agentId);
           const persona = await getPersona(agentId);
           store.setLastPartner(agentId);
           // 硬撤回的占位要说这位伙伴自己的名字，不写死某个人。
@@ -15840,7 +15842,7 @@ export function apply(ctx) {
             !message?.recalled || message.recallMode !== "hard" || message.role === "assistant"
           );
           const scoped = before ? visible.filter((message) => Number(message.seq) < before) : visible;
-          const page = limit ? scoped.slice(-limit) : scoped;
+          const page = structuredClone(limit ? scoped.slice(-limit) : scoped);
           const hasMore = page.length > 0
             && visible.some((message) => Number(message.seq) < Number(page[0].seq));
           return c.json({
@@ -20609,7 +20611,8 @@ export function apply(ctx) {
     const mobileThreadFingerprint = (agentId) => {
       let thread = null;
       try {
-        thread = store.getThread(agentId);
+        // 每 3 秒给手机探一次变更，只看不改：只读视图就够，别每轮深拷贝整本账。
+        thread = store.peekThread(agentId);
       } catch {
         return null;
       }

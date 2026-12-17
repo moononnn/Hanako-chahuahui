@@ -13,7 +13,9 @@ function threadRoute({ messages = [], listPartners = async () => [], query = {},
   let handler;
   vm.runInNewContext(source.slice(source.indexOf('      app.get("/thread/:agentId"'), source.indexOf('      app.post("/thread/:agentId/read"')), {
     app: { get(_path, callback) { handler = callback; } },
-    store: { getThread: () => ({ messages }), setLastPartner() {}, getPref: () => ({}) },
+    structuredClone,
+    // 轮询拿一页走只读视图，不该为了发 40 条就深拷贝整本账。
+    store: { peekThread: () => ({ messages }), getThread() { throw new Error("轮询不该深拷贝整本聊天账"); }, setLastPartner() {}, getPref: () => ({}) },
     getPersona: async () => ({ readAt: null, errors: {} }), listPartners,
     // 伙伴那侧的气泡：这张测试只关心路由自己的行为，这里给个不落盘的桩
     partnerSkinFor: () => partnerSkin,
@@ -83,7 +85,9 @@ test("伙伴列表路由：未读、忙碌和背景共用已读快照，不再�
   // 「伙伴列表只读一次聊天账」，所以那份算法在宿主侧照抄一份最小实现：吃同一份快照、
   // 同一个未读数，不许自己再去读第二遍账。
   const storeStub = {
-    getThread() { threadReads += 1; return thread; },
+    // 轮询只看不改：走只读视图，不该每轮深拷贝整本聊天账。
+    peekThread() { threadReads += 1; return thread; },
+    getThread() { throw new Error("轮询不该深拷贝整本聊天账"); },
     getPartnerSettings: () => settings,
     unreadCount(_id, snapshot) { assert.equal(snapshot, thread); return 1; },
     getPendingReply() { throw new Error("不该再读取一次聊天账"); },
@@ -92,7 +96,7 @@ test("伙伴列表路由：未读、忙碌和背景共用已读快照，不再�
   const normalizeBadge = () => null;
   const dozingNow = () => ({ dozing: false });
   const partnerBadgeFor = (agentId, { thread: view = null, settings: partnerSettings = null } = {}) => {
-    const v = view ?? storeStub.getThread(agentId);
+    const v = view ?? storeStub.peekThread(agentId);
     const ps = partnerSettings ?? storeStub.getPartnerSettings(agentId);
     const lastMessage = v.messages[v.messages.length - 1] ?? null;
     const unread = storeStub.unreadCount(agentId, v);
