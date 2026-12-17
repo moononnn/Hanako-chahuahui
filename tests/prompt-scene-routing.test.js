@@ -51,6 +51,22 @@ test('电话两端均区分没有时间证据与刚刚说过话', () => {
   }
 });
 
+test('主动打电话先有由头：带上最近聊过的几句，没具体的事就别打', () => {
+  const spec = callInviteSpec({
+    lastTalkMinutes: 30,
+    lastUserLine: '好哇，来靠着姐姐！',
+    recentLines: ['你：裁合照我眼睛老先落在人手上', '她：好哇，来靠着姐姐！'],
+  });
+  assert.match(spec.systemPrompt, /想听听她的声音/);
+  assert.match(spec.systemPrompt, /好久没聊/);
+  assert.match(spec.systemPrompt, /说不清为什么想打就 call 写 false/);
+  assert.match(spec.systemPrompt, /看得出这通电话是来说什么的/);
+  assert.match(spec.userText, /你们最近聊过的（旧在前）/);
+  assert.match(spec.userText, /你：裁合照我眼睛老先落在人手上/);
+  assert.match(spec.userText, /她：好哇，来靠着姐姐！/);
+  assert.doesNotMatch(spec.userText, /她那句是/, '已经带了最近几句，就不再重复塞这一句');
+});
+
 test('有既存判断时才给档案整理任务注入延续边界', () => {
   const build = judgment => profileSpec('', [], '听众', '', '伙伴', judgment);
   assert.doesNotMatch(build('').systemPrompt + build('').userText, /重新裁决/);

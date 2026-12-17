@@ -24,6 +24,8 @@ export const CALL_VAD = Object.freeze({
   startRms: 0.018,
   /** 已经在说时用它判「还在说」，比开口门槛低一点，免得句中气口被当成停顿。 */
   keepRms: 0.01,
+  /** 连续响够这么久才算「还在说」：键盘、碰桌这种一两帧的短响不把静音计时打回重来。 */
+  keepHoldMs: 60,
   /** 开口前留的预缓冲：够接住第一个字的起音，又不会拖太长。 */
   prebufferMs: 320,
   /** 这么短的响动当噪声，不当一句。 */
@@ -148,6 +150,9 @@ export function createCallSegmenter(options = {}) {
   let prebuffer = [];
   let prebufferMs = 0;
   let dropped = 0;
+  /** 已经确认「还在说」之后才逐帧记说话时长；未确认的一小串响动先攒在 loudMs。 */
+  let speakingNow = false;
+  let loudMs = 0;
 
   function clearBuffers() {
     parts = [];
@@ -156,6 +161,8 @@ export function createCallSegmenter(options = {}) {
     silenceMs = 0;
     prebuffer = [];
     prebufferMs = 0;
+    speakingNow = false;
+    loudMs = 0;
     active = false;
   }
 
@@ -196,6 +203,8 @@ export function createCallSegmenter(options = {}) {
       totalSamples = 0;
       speechMs = 0;
       silenceMs = 0;
+      speakingNow = false;
+      loudMs = 0;
       active = true;
       return segment;
     }
@@ -239,9 +248,24 @@ export function createCallSegmenter(options = {}) {
     parts.push(samples);
     totalSamples += samples.length;
     if (level >= config.keepRms) {
-      speechMs += frameMs;
-      silenceMs = 0;
+      if (speakingNow) {
+        speechMs += frameMs;
+        silenceMs = 0;
+      } else {
+        // 刚响起来还不知是说话还是敲键盘：攒够 keepHoldMs 才认，短响就继续当静音计时。
+        loudMs += frameMs;
+        if (loudMs >= config.keepHoldMs) {
+          speakingNow = true;
+          speechMs += loudMs;
+          loudMs = 0;
+          silenceMs = 0;
+        } else {
+          silenceMs += frameMs;
+        }
+      }
     } else {
+      speakingNow = false;
+      loudMs = 0;
       silenceMs += frameMs;
     }
     return emitIfReady();

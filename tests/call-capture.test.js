@@ -158,6 +158,37 @@ test("说完约 0.8 秒断一句，开头带一点预缓冲", () => {
   assert.ok(onset > 0.1, `预缓冲之后就该是说话声：rms=${onset}`);
 });
 
+test("短促响动不打断说完后的静音计时：敲键盘、碰桌不该把一句拖成二十多秒", () => {
+  const segmenter = createCallSegmenter();
+  const out = [];
+  feed(segmenter, tone(800), { out });
+  feed(segmenter, silence(400), { out });
+  // 她说完、静下来之后，旁边每隔 400ms 来一下很短的响动（只响一帧 20ms，音量够过 keepRms）
+  const burst = tone(FRAME_MS, { amplitude: 0.05 });
+  const gap = silence(400 - FRAME_MS);
+  for (let i = 0; i < 10; i += 1) {
+    feed(segmenter, burst, { out });
+    feed(segmenter, gap, { out });
+  }
+  assert.equal(out.length, 1, "说完了就该在约 0.8 秒处断句");
+  assert.equal(out[0].reason, "silence");
+  assert.equal(out[0].speechMs, 800, "短响不该算成她的话");
+  assert.ok(out[0].durationMs < 320 + 800 + CALL_VAD.silenceMs + 200, `不该被拖长：${out[0].durationMs}ms`);
+});
+
+test("连续说够 keepHoldMs 才算还在说：短暂气口不拆句、真接话照常算", () => {
+  const segmenter = createCallSegmenter();
+  const out = [];
+  // 说一句、停 60ms（气口）、再说一句、然后静下 1 秒：两句之间不该被切开，整段仍是一句
+  feed(segmenter, tone(600), { out });
+  feed(segmenter, silence(60), { out });
+  feed(segmenter, tone(400), { out });
+  feed(segmenter, silence(1000), { out });
+  assert.equal(out.length, 1, "一句话中间短短一口气不该拆成两句");
+  assert.equal(out[0].reason, "silence");
+  assert.ok(out[0].speechMs >= 940, `两截说话都该算进去：${out[0].speechMs}`);
+});
+
 test("一直说不停有硬上限：封顶一段就接着听下一段", () => {
   const segmenter = createCallSegmenter();
   const out = [];

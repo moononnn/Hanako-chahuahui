@@ -1588,11 +1588,21 @@ export function apply(ctx) {
       if (!(Math.random() < chance)) continue;
 
       let lastUser = null;
-      try { lastUser = [...store.peekThread(agentId).messages].reverse().find((m) => m.role === "user" && !m.recalled) ?? null; } catch { lastUser = null; }
+      let recentLines = [];
+      try {
+        const rows = store.peekThread(agentId).messages;
+        lastUser = [...rows].reverse().find((m) => m.role === "user" && !m.recalled) ?? null;
+        // 打电话前先给 ta 一个由头：最近聊过的几句（跳过通话记录、来电条这些 system 条目）。
+        recentLines = rows
+          .filter((row) => !row.recalled && !row.kind && (row.role === "user" || row.role === "assistant") && String(row.text ?? "").trim())
+          .slice(-8)
+          .map((row) => `${row.role === "user" ? "她" : "你"}：${String(row.text).replace(/\s+/gu, " ").trim().slice(0, 120)}`);
+      } catch { lastUser = null; recentLines = []; }
       const gapMinutes = lastUser?.at ? (Date.now() - Date.parse(lastUser.at)) / 60000 : null;
       const spec = callInviteSpec({
         lastTalkMinutes: Number.isFinite(gapMinutes) ? gapMinutes : null,
         lastUserLine: lastUser?.text ?? "",
+        recentLines,
       });
       let wanted = { call: false, note: "" };
       try {
@@ -16684,9 +16694,17 @@ export function apply(ctx) {
         })();
         let opening = "";
         try {
+          // 开场白得接得上由头，不能只“喂”一声：把最近聊过的几句一起递进去。
+          let recentLines = [];
+          try {
+            recentLines = [...store.peekThread(agentId).messages]
+              .filter((row) => !row.recalled && !row.kind && (row.role === "user" || row.role === "assistant") && String(row.text ?? "").trim())
+              .slice(-6)
+              .map((row) => `${row.role === "user" ? "她" : "你"}：${String(row.text).replace(/\s+/gu, " ").trim().slice(0, 120)}`);
+          } catch { recentLines = []; }
           opening = await askCheap(
-            "你在给她打电话，她刚接起来。说第一句：口语，短，一句，二十字以内；不写旁白、不描述动作、不发链接。",
-            `现在是${phase}。${note ? `你拨出去时想说的是：「${note}」。` : ""}她接起来了，你说什么？`,
+            "你在给她打电话，她刚接起来。说第一句：口语，短，一句，二十字以内；不写旁白、不描述动作、不发链接。接着你拨出去时想说的开口；想听声音或者好久没聊的，就顺口带点自己在做的事或问她一句，别只顾着打招呼、也别一接通就说「没别的事」把话头丢回给她。",
+            `现在是${phase}。${note ? `你拨出去时想说的是：「${note}」。` : ""}${recentLines.length ? `你们之前聊过的（旧在前）：\n${recentLines.join("\n")}\n` : ""}她接起来了，你说什么？`,
             120,
           );
         } catch { opening = ""; }
