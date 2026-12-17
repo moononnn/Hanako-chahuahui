@@ -110,7 +110,7 @@ SKINS = {
    dict(x=742,y=205,r=14,color='#fff0b8',start=0.24,span=0.2,alpha=0.95,rot=0.7),
    dict(x=648,y=286,r=10,color='#fff0b8',start=0.54,span=0.16,alpha=0.9,rot=0.5),
   ])),
- 'mintlime': dict(slices=[128,130,142,140], anchor='br', top=15, bottom=13, ink='#2f5d55', unit=0.17,
+ 'mintlime': dict(slices=[128,130,142,140], anchor='br', top=15, bottom=13, ink='#3d574c', unit=0.17,
   fx=dict(frames=60, glows=[
    dict(x=722,y=228,r=28,color='#8fe0a8',start=0.04,span=0.5,alpha=0.42),
    dict(x=700,y=168,r=22,color='#7fd8c0',start=0.26,span=0.44,alpha=0.36),
