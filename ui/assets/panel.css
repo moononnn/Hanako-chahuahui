@@ -434,12 +434,12 @@ body.slot-embedded .slot-band-title {
 .state-badge--custom, .state-pin--custom { --badge-bg: #f6f0fa; --badge-ring: rgba(160, 125, 190, .26); --badge-ink: #6e4b83; --badge-chip: #e6d7f0; }
 
 /* 状态徽章的动效（2026-12-17）：幅度很小，各有一点性子。系统要求减少动态效果时停掉。 */
-.state-badge--online .state-mark svg,
-.state-pin--online svg { fill: currentColor; stroke: none; animation: badge-dot 3.2s ease-in-out infinite; }
+.state-badge--online .state-mark svg { fill: currentColor; stroke: none; animation: badge-dot 3.2s ease-in-out infinite; }
+/* 头像角上的「在线」不照搬圆片里再包一个点（那样像个靶心）：恢复成标准的实心绿点。 */
+.state-pin.state-pin--online { background: #5dae8e; animation: badge-dot 3.2s ease-in-out infinite; }
+.state-pin--online svg { display: none; }
 .state-badge--online .state-mark::before,
-.state-badge--online .state-mark::after,
-.state-pin--online::before,
-.state-pin--online::after {
+.state-badge--online .state-mark::after {
   content: "";
   position: absolute;
   inset: 0;
@@ -449,8 +449,7 @@ body.slot-embedded .slot-band-title {
   pointer-events: none;
   animation: badge-halo 3.2s ease-out infinite;
 }
-.state-badge--online .state-mark::after,
-.state-pin--online::after { animation-delay: 1.6s; }
+.state-badge--online .state-mark::after { animation-delay: 1.6s; }
 .state-badge--away .state-mark svg, .state-pin--away svg { animation: badge-write 2.6s ease-in-out infinite; }
 .state-badge--idle .state-mark svg, .state-pin--idle svg { stroke-width: 1.8; animation: badge-swim 3.2s ease-in-out infinite; }
 .state-badge--idle .state-mark svg path:nth-child(2),
