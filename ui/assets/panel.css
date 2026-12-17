@@ -419,7 +419,6 @@ body.slot-embedded .slot-band-title {
 .state-mark { flex: none; width: 14px; height: 14px; display: grid; place-items: center; }
 .state-mark svg, .state-pin svg { width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .state-badge--online, .state-pin--online { --badge-bg: #e1f3e8; --badge-line: #9bd2b3; --badge-ink: #33785a; }
-.state-badge--busy, .state-pin--busy { --badge-bg: #fff0d8; --badge-line: #e7bd78; --badge-ink: #98651f; }
 .state-badge--away, .state-pin--away { --badge-bg: #f5eadf; --badge-line: #dfc2a6; --badge-ink: #8d6542; }
 .state-badge--idle, .state-pin--idle { --badge-bg: #edf0f3; --badge-line: #c6cdd4; --badge-ink: #66727d; }
 .state-badge--resting, .state-pin--resting { --badge-bg: #fff1df; --badge-line: #e8c394; --badge-ink: #95622e; }

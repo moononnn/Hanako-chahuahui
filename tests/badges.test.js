@@ -56,8 +56,8 @@ test("badgeText 遇到空徽章返回空串，界面上不显示", () => {
 });
 
 test("徽章说明要报出当前佩戴结果，ta 才有参照物判断该不该换", () => {
-  const worn = badgeGuide({ current: { type: "common", id: "busy" } });
-  assert.match(worn, /你现在佩戴的是「忙碌中」/, "得告诉 ta 现在戴着什么");
+  const worn = badgeGuide({ current: { type: "common", id: "resting" } });
+  assert.match(worn, /你现在佩戴的是「休息中」/, "得告诉 ta 现在戴着什么");
   assert.match(worn, /隐藏标记/, "换的时候仍然要教写法");
   // 已经戴着的，别催着每轮都改。
   assert.match(worn, /不要每轮都换/);
@@ -207,5 +207,14 @@ test("消息服务那三块不当状态徽章：有新消息、刚聊完、等�
   for (const current of [null, { type: "common", id: "online" }]) {
     const guide = badgeGuide({ current });
     for (const word of ["等回音", "有新消息", "刚聊完"]) assert.equal(guide.includes(word), false, word);
+  }
+});
+
+test("忙自己的跟忙碌中重了，删掉忙碌中只留忙自己的（2026-12-17）", () => {
+  assert.equal(COMMON_BADGES.some((row) => row.id === "busy"), false);
+  assert.equal(normalizeBadge({ type: "common", id: "busy" }), null);
+  assert.equal(parseBadgeMarker("[徽章:忙碌中]").badge, null);
+  for (const current of [null, { type: "common", id: "resting" }]) {
+    assert.equal(badgeGuide({ current }).includes("忙碌中"), false);
   }
 });
