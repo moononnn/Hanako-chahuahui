@@ -139,7 +139,7 @@ test("她夸完 ta，接下来几轮更来劲：间隔放宽到八分钟内的�
   assert.equal(items[0].emoji, "😆");
 });
 
-test("她轻踩完 ta，ta 也较劲：接下来几轮更愿意轻轻踩回去", async t => {
+test("她轻踩完 ta，没调过性格的 ta 先憋着：接下来几轮多贴几个轻踩回去", async t => {
   const recent = new Date(Date.now() - 12 * 60_000).toISOString();
   const app = await boot(t, { liked: { day: lifeDay(new Date()), count: 1, lastAt: recent } });
   const first = await sayAndReply(t, app, { text: "今天有点累", reply: "那先歇一会儿" });
@@ -148,8 +148,8 @@ test("她轻踩完 ta，ta 也较劲：接下来几轮更愿意轻轻踩回去",
   assert.equal(fed.status, 200);
   assert.equal(fed.body.action, "added");
   const after = await sayAndReply(t, app, { text: "哼，我就吹牛怎么了", reply: "你可真行\n[投喂:🙄]" });
-  assert.match(after.prompt, /较着劲/);
-  assert.match(after.prompt, /至少挑一条合适的话轻踩回去/);
+  assert.match(after.prompt, /你心里还憋着/);
+  assert.match(after.prompt, /多贴几个不一样的轻踩/);
   const items = after.userRow.partnerFeed?.items ?? [];
   assert.equal(items.length, 1);
   assert.equal(items[0].emoji, "🙄");
@@ -178,7 +178,7 @@ test("她轻踩完 ta，模型没写标记也会自动轻轻踩回去；她真�
   const target = first.messages.filter((row) => row.role === "assistant").at(-1);
   await app.request("POST", `/thread/${AGENT}/feed/${target.id}`, { json: { emoji: "🙄" } });
   const after = await sayAndReply(t, app, { text: "哼，我就吹牛怎么了", reply: "你可真行" });
-  assert.match(after.prompt, /较着劲/);
+  assert.match(after.prompt, /你心里还憋着/);
   const items = after.userRow.partnerFeed?.items ?? [];
   assert.equal(items.length, 1, "较劲时模型没写标记也补一下轻踩");
   const negative = FEED_MOODS.filter((row) => row.tone === "negative").map((row) => row.emoji);
