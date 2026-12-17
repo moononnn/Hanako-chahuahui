@@ -196,3 +196,16 @@ test("听歌徽章按事实摊：睡着 > 一起听 > 自己挑的牌子 > 听�
   assert.equal(resolvePartnerBadge({ joined: true, sleeping: true }).id, "sleeping", "睡着最大");
   assert.equal(resolvePartnerBadge({}).id, "online");
 });
+
+test("消息服务那三块不当状态徽章：有新消息、刚聊完、等回音都清掉了（2026-12-17）", () => {
+  for (const [id, label] of [["new", "有新消息"], ["recent", "刚聊完"], ["awaiting", "等回音"]]) {
+    assert.equal(COMMON_BADGES.some((row) => row.id === id), false, `${id} 还在徽章表里`);
+    assert.equal(normalizeBadge({ type: "common", id }), null);
+    assert.equal(parseBadgeMarker(`[徽章:${label}]`).badge, null);
+  }
+  // 例子文案也不能再教它们
+  for (const current of [null, { type: "common", id: "online" }]) {
+    const guide = badgeGuide({ current });
+    for (const word of ["等回音", "有新消息", "刚聊完"]) assert.equal(guide.includes(word), false, word);
+  }
+});
