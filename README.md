@@ -105,7 +105,7 @@ ta 有自己的作息、兴趣和歌单，会主动来找你说话；你可以�
 
 ## 权限与联网
 
-茶话会声明十五项能力：`app/agents.read`、`app/resources.read`、`app/models.infer`、`app/resources.write`、`app/media.generate`、`app/usage.read`、`app/process.spawn`、`app/services.provide`、`app/public-data.read`、`app/services.call`、`app/events.emit`、`app/ui.open-external`、`app/ui.clipboard-write`、`app/ui.microphone`、`app/tools.expose-to-model`。普通聊天至少需要前三项，其他能力只对应生图、用量、联动、导入、打开链接、剪贴板、麦克风和工具调用，不开某项就少某项功能。
+茶话会声明十四项能力：`app/agents.read`、`app/resources.read`、`app/models.infer`、`app/media.generate`、`app/usage.read`、`app/process.spawn`、`app/services.provide`、`app/public-data.read`、`app/services.call`、`app/events.emit`、`app/ui.open-external`、`app/ui.clipboard-write`、`app/ui.microphone`、`app/tools.expose-to-model`。普通聊天至少需要前三项，其他能力只对应生图、用量、联动、导入、打开链接、剪贴板、麦克风和工具调用，不开某项就少某项功能。
 
 给伙伴调用的工具：`chahuahui_personality`（性格修订）、`chahuahui_usage_query`（用量查询）、`chahuahui_listen_together`（一起听）、`chahuahui_image_pair`（成对图片暗号）；聊天里还会按需用到 `chahuahui_history_lookup`、`web_search`、`open_page`、`submit_test`、`read_bilibili_video`、`find_image`、`chahuahui_music_lookup`、`chahuahui_call`。
 
