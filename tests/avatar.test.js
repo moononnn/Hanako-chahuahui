@@ -1,5 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 
 import { AVATAR_TYPES, YUAN_AVATAR_FILES, createAvatarReader, defaultAvatarDirs, looksLikeImage, toBytes } from "../lib/avatar.js";
 
@@ -88,6 +91,35 @@ test("读了就缓存，一小会儿里不再去敲", async () => {
   const first = ctx.asked.length;
   await r.getAvatar("agent", "mio");
   assert.equal(ctx.asked.length, first, "第二次不该再发请求");
+});
+
+test("有 resources.copy 时头像走搬运到 dataDir，不再经 base64 读，临时文件读完就清", async () => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "chahuahui-avatar-"));
+  const files = { [`${ROOT}/agents/mio/avatars/agent.png`]: PNG };
+  const copied = [];
+  let readAsked = 0;
+  const ctx = {
+    dataDir,
+    resources: {
+      async read() { readAsked += 1; throw new Error("不该走 base64 读"); },
+      async copy(from, to) {
+        const hit = files[from.path.replace(/\\/g, "/")];
+        if (!hit) throw new Error("ENOENT");
+        copied.push({ from: from.kind, to: to.kind, dest: to.path });
+        fs.mkdirSync(path.dirname(to.path), { recursive: true });
+        fs.writeFileSync(to.path, hit);
+      },
+    },
+  };
+  const r = createAvatarReader({ ctx, agentsRoot: `${ROOT}/agents`, userRoot: `${ROOT}/user` });
+  const hit = await r.getAvatar("agent", "mio");
+  assert.equal(hit.contentType, "image/png");
+  assert.deepEqual(hit.bytes, PNG);
+  assert.equal(readAsked, 0, "有 copy 时不该再去读 base64 串");
+  assert.equal(copied.length, 1, "找到 png 就停，不空跑后面的扩展名");
+  assert.deepEqual(copied[0], { from: "local-file", to: "local-file", dest: copied[0].dest });
+  assert.deepEqual(fs.readdirSync(path.join(dataDir, "avatar-cache")), [], "临时文件读完就删");
+  fs.rmSync(dataDir, { recursive: true, force: true });
 });
 
 test("缓存过期后会重新读", async () => {
