@@ -3545,9 +3545,8 @@ test("状态徽章 B 版：软胶囊 + 小圆片，所有状态各有动效（20
     assert.match(panelCss, new RegExp(`@keyframes ${name} \\{`), name);
   }
   assert.match(panelCss, /@media \(prefers-reduced-motion: reduce\)[\s\S]{0,240}\.state-mark svg[^{]*\{ animation: none !important; \}/);
-  // 头像角上的在线不包圆片：直接是一颗实心绿点，不重复圆点图标
-  assert.match(panelCss, /\.state-pin\.state-pin--online \{ background: #5dae8e; animation: badge-dot/);
-  assert.match(panelCss, /\.state-pin--online svg \{ display: none; \}/);
+  // 头像角上不再顶「在线」：名字旁胶囊已经说清，角上只留给需要一眼看出的状态
+  assert.match(panelCss, /\.state-pin\.state-pin--online \{ display: none; \}/);
   // 图标：在线圆点、小铅笔、小鱼、日出、均衡器
   assert.match(panel, /online: \["M12 6a6 6 0 1 0 0 12a6 6 0 1 0 0-12Z"\]/);
   assert.match(panel, /away: \["M4\.8 19\.2 5\.6 15\.4/);

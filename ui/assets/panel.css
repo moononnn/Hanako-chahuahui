@@ -435,9 +435,8 @@ body.slot-embedded .slot-band-title {
 
 /* 状态徽章的动效（2026-12-17）：幅度很小，各有一点性子。系统要求减少动态效果时停掉。 */
 .state-badge--online .state-mark svg { fill: currentColor; stroke: none; animation: badge-dot 3.2s ease-in-out infinite; }
-/* 头像角上的「在线」不照搬圆片里再包一个点（那样像个靶心）：恢复成标准的实心绿点。 */
-.state-pin.state-pin--online { background: #5dae8e; animation: badge-dot 3.2s ease-in-out infinite; }
-.state-pin--online svg { display: none; }
+/* 头像角上的「在线」不挂：名字旁胶囊已经说清了，角上再顶一颗点（浅底深点或实心绿都一样）只像多长了个东西。 */
+.state-pin.state-pin--online { display: none; }
 .state-badge--online .state-mark::before,
 .state-badge--online .state-mark::after {
   content: "";
