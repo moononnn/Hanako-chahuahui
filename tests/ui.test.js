@@ -3530,3 +3530,28 @@ test("窄面板播放条：控制键先精简，点「更多」再展开，把�
   assert.match(panel, /event\.key === "Escape" && el\.musicBar\.classList\.contains\("more-open"\)\) setMusicBarMoreOpen\(false\)/);
   assert.match(panel, /el\.musicHide\.addEventListener\("click", \(\) => \{[\s\S]{0,160}setMusicBarMoreOpen\(false\)/);
 });
+
+test("状态徽章 B 版：软胶囊 + 小圆片，所有状态各有动效（2026-12-17）", () => {
+  // 胶囊：无实线边，靠内描边 + 内高光 + 柔阴影
+  assert.match(panelCss, /\.state-badge,\n\.chat-state-badge \{[^}]*height: 22px/);
+  assert.match(panelCss, /box-shadow: inset 0 0 0 1px var\(--badge-ring/);
+  // 图标放进小圆片
+  assert.match(panelCss, /\.state-mark \{[^}]*width: 15px; height: 15px; border-radius: 50%;[^}]*background: var\(--badge-chip/);
+  // 每块状态都有动效
+  for (const tone of ["online", "away", "idle", "resting", "sleeping", "waking", "quiet", "listening", "together", "custom"]) {
+    assert.match(panelCss, new RegExp(`\\.state-badge--${tone} \\.state-mark svg`), tone);
+  }
+  for (const name of ["badge-dot", "badge-halo", "badge-write", "badge-swim", "badge-tail", "badge-breathe", "badge-sunup", "badge-rays", "badge-float", "badge-heart", "badge-twinkle", "badge-eq", "badge-swing"]) {
+    assert.match(panelCss, new RegExp(`@keyframes ${name} \\{`), name);
+  }
+  assert.match(panelCss, /@media \(prefers-reduced-motion: reduce\)[\s\S]{0,240}\.state-mark svg[^{]*\{ animation: none !important; \}/);
+  // 图标：在线圆点、小铅笔、小鱼、日出、均衡器
+  assert.match(panel, /online: \["M12 6a6 6 0 1 0 0 12a6 6 0 1 0 0-12Z"\]/);
+  assert.match(panel, /away: \["M4\.8 19\.2 5\.6 15\.4/);
+  assert.match(panel, /idle: \["M4 12c2\.2-3\.1 5\.5-4 8\.7-2\.7/);
+  assert.match(panel, /listening: \["M7 8v8", "M12 5v14", "M17 9v6"\]/);
+  // 手机端图标同表
+  const mobileClient = fs.readFileSync(new URL("../ui/assets/mobile-client.js", import.meta.url), "utf8");
+  assert.match(mobileClient, /away: \["M4\.8 19\.2 5\.6 15\.4/);
+  assert.match(mobileClient, /listening: \["M7 8v8", "M12 5v14", "M17 9v6"\]/);
+});
