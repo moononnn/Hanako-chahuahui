@@ -24,16 +24,22 @@ function freshStore() {
   return { store: createStore(dir), dir };
 }
 
-test("气泡装扮只认白名单里那几套，认不出的一律回原味", () => {
+test("气泡装扮只认白名单里那几套，认不出的一律回留白", () => {
   assert.deepEqual(BUBBLE_SKINS.map((skin) => skin.id), [
-    "plain", "outline", "sakura", "polka",
+    "plain",
     "ill-croc", "ill-fox", "ill-berry", "ill-whale",
-    "art-rabbit", "art-capybara", "art-chick", "art-jellyfish", "art-cloud",
-    "rainbow", "holo", "neon", "art-pixel",
+    "art-rabbit", "art-capybara", "art-chick", "art-jellyfish",
+    "art-mossdeer", "art-paperduck", "art-patchbear", "art-pixelcat",
+    "art-silldaisy", "art-lilybird", "art-mintlime", "art-mintchime", "art-crochetflower",
+    "rainbow",
   ]);
   // 2026-12-07 下架 px-heart（像素方框）：随包字体授权不符，整款拿掉
   assert.equal(normalizeBubbleSkin("px-heart"), "plain", "像素方框已下架");
-  assert.equal(normalizeBubbleSkin("sakura"), "sakura");
+  assert.equal(normalizeBubbleSkin("rainbow"), "rainbow");
+  // 2026-12-17 下架六款非插画与晴空云糖：非插画只留彩虹糖
+  for (const id of ["outline", "sakura", "polka", "holo", "neon", "art-pixel", "art-cloud"]) {
+    assert.equal(normalizeBubbleSkin(id), "plain", `${id} 已下架`);
+  }
   for (const id of ["celadon", "jelly", "bear", "marshmallow", "star", "rain", "pixel", "art-letter", "art-aquarium"]) {
     assert.equal(normalizeBubbleSkin(id), "plain", `${id} 已下架`);
   }
@@ -62,8 +68,8 @@ test("分组只给设置页分段用，每套都得落在已有的那个组里",
 test("装扮存进全局设置，读出来还是认得的那套", () => {
   const { store } = freshStore();
   assert.equal(store.getGlobalSettings().bubbleSkin, "plain");
-  store.setGlobalSettings({ bubbleSkin: "neon" });
-  assert.equal(store.getGlobalSettings().bubbleSkin, "neon");
+  store.setGlobalSettings({ bubbleSkin: "art-jellyfish" });
+  assert.equal(store.getGlobalSettings().bubbleSkin, "art-jellyfish");
   store.setGlobalSettings({ bubbleSkin: "star" });
   assert.equal(store.getGlobalSettings().bubbleSkin, "plain");
   // 手改的坏值：读的时候归一回原味，不让它带着走进界面
@@ -231,11 +237,14 @@ test("伙伴只能挑写了心情的那几套，原味不在池子里", () => {
 });
 
 test("心情查得到对应的皮肤，查不到就回空——不硬塞", () => {
-  assert.ok(skinsForMood("happy").includes("sakura"));
-  assert.ok(skinsForMood("calm").includes("outline"));
-  // 「委屈」「生气」由新画廊那两款认领了：十三格心情从此都有能穿上的款。
+  assert.ok(skinsForMood("happy").includes("ill-berry"));
+  assert.ok(skinsForMood("calm").includes("ill-fox"));
+  // 「委屈」「生气」「无聊」等格子都由插画款认领回来了：十三格心情都有能穿上的款。
   assert.ok(skinsForMood("hurt").includes("art-rabbit"));
-  assert.ok(skinsForMood("angry").includes("art-pixel"));
+  assert.ok(skinsForMood("angry").includes("art-pixelcat"));
+  assert.ok(skinsForMood("bored").includes("art-paperduck"));
+  assert.ok(skinsForMood("anxious").includes("art-mossdeer"));
+  assert.ok(skinsForMood("annoyed").includes("art-pixelcat"));
   assert.deepEqual(skinsForMood("nope"), []);
   assert.deepEqual(skinsForMood(""), []);
   assert.deepEqual(skinsForMood(undefined), []);
@@ -254,8 +263,8 @@ test("moods 里写的都得是心情日盘里真有的格子", async () => {
 test("伙伴的皮肤账单独存一本，不混进心情账", () => {
   const { store } = freshStore();
   assert.equal(store.getPartnerSkinBook("agent-a").skin, null);
-  store.savePartnerSkinBook("agent-a", { skin: "outline", moodId: "calm", dayKey: "2026-10-28", pickedAt: "2026-10-28T12:00:00.000Z" });
-  assert.equal(store.getPartnerSkinBook("agent-a").skin, "outline");
+  store.savePartnerSkinBook("agent-a", { skin: "art-chick", moodId: "excited", dayKey: "2026-10-28", pickedAt: "2026-10-28T12:00:00.000Z" });
+  assert.equal(store.getPartnerSkinBook("agent-a").skin, "art-chick");
   store.savePartnerSkinBook("agent-a", { skin: "star", moodId: "calm", dayKey: "2026-10-28" });
   assert.equal(store.getPartnerSkinBook("agent-a").skin, null);
   // 坏值读的时候归一，不带着走进界面

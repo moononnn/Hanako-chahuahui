@@ -11,10 +11,12 @@ const mobileClient = fs.readFileSync(new URL("../ui/assets/mobile-client.js", im
 const galleryUrl = new URL("../ui/assets/bubble-gallery.css", import.meta.url);
 const galleryCss = fs.readFileSync(galleryUrl, "utf8");
 
-/** 新画廊那八款：id 与另一实例约定的一致，变量表另走一份样式文件。 */
+/** 画廊里的十七款：id 与另一实例约定的一致，变量表另走一份样式文件。 */
 export const ART_SKIN_IDS = [
   "art-rabbit", "art-capybara", "art-jellyfish", "art-chick",
   "art-cloud", "art-letter", "art-pixel", "art-aquarium",
+  "art-mossdeer", "art-paperduck", "art-patchbear", "art-pixelcat",
+  "art-silldaisy", "art-lilybird", "art-mintlime", "art-mintchime", "art-crochetflower",
 ];
 
 test("水母月牙的金色轮廓完全留在固定右下角，两侧镜像都不会把它切进延展条", () => {
@@ -26,9 +28,11 @@ test("水母月牙的金色轮廓完全留在固定右下角，两侧镜像都�
   assert.equal(galleryCss.match(new RegExp(`--art-slices: ${top} ${right} ${bottom} ${left};`, "gu"))?.length, 2);
 });
 
-const ACTIVE_ART_SKIN_IDS = ART_SKIN_IDS.filter(id => !["art-letter", "art-aquarium"].includes(id));
+// 2026-12-17 下架晴空云糖、像素心跳和几款非插画后，还在架上的画廊款：
+// 原本八款里去掉 art-cloud、art-pixel，另两款（art-letter、art-aquarium）更早就不在清单里。
+const ACTIVE_ART_SKIN_IDS = ART_SKIN_IDS.filter(id => !["art-letter", "art-aquarium", "art-cloud", "art-pixel"].includes(id));
 
-test("在售插画与像素款都分在对应组", () => {
+test("在售插画款都分在对应组", () => {
   const ids = new Set(BUBBLE_SKIN_GROUPS.map((group) => group.id));
   for (const id of ACTIVE_ART_SKIN_IDS) {
     const skin = bubbleSkinById(id);
@@ -51,9 +55,10 @@ test("仍保留的画廊款有合法心情，且进得了伙伴自选池", async
     for (const mood of skin.moods) assert.ok(known.has(mood), `${id} 写了不存在的心情 ${mood}`);
     assert.ok(PARTNER_SKIN_IDS.includes(id), `${id} 该能进伙伴自选池`);
   }
-  // 委屈、生气这两格现在有人认领了
+  // 委屈、生气、无聊、紧绷都有插画款认领了
   assert.ok(skinsForMood("hurt").length > 0);
   assert.ok(skinsForMood("angry").length > 0);
+  assert.ok(skinsForMood("bored").length > 0);
 });
 
 test("新画廊的样式表在聊天页、设置页、手机页三处都挂上", () => {
@@ -95,7 +100,7 @@ test("新画廊的样式表：两侧变量、样张与减动效护栏都要齐",
   assert.match(galleryCss, /\.bubble\.ill-tight/);
 });
 
-test("八款原画、底壳、静态角和动态角齐全，短句尺度也确实有局部变化", () => {
+test("十七款原画、底壳、静态角和动态角齐全，短句尺度也确实有局部变化", () => {
   const folder = new URL("../ui/assets/illustrated-bubbles/", import.meta.url);
   const manifest = JSON.parse(fs.readFileSync(new URL("art-manifest.json", folder), "utf8"));
   assert.equal(manifest.length, ART_SKIN_IDS.length);
@@ -120,7 +125,7 @@ test("局部插画排除撤回、语音转写与贴图影音，不让壳压到�
   assert.ok(galleryCss.includes("padding-right: max(16px, calc(var(--art-photo-right)"));
   assert.ok(galleryCss.includes("padding-left: max(16px, calc(var(--art-photo-left)"));
   assert.ok(galleryCss.includes("--skin-ta-bg: var(--bubble-ta-bg"), "语音转写保留不透明底色");
-  assert.ok(galleryCss.includes("min-inline-size: min(84px, 100%)"), "设置样张不撑破窄卡");
+  assert.ok(galleryCss.includes("min-inline-size: min(58px, 100%)"), "设置样张统一宽度，不撑破窄卡");
   assert.ok(mobile.includes('#chat[data-me-skin^="art-"] .row.me .bubble.ch-media'));
   assert.ok(mobile.includes('#chat[data-ta-skin^="art-"] .row.ta .bubble.ch-media'));
 });

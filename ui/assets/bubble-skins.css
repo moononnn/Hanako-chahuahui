@@ -834,7 +834,7 @@
    已经贴着边、没法再往下压）。收到 .15 后顶部留白 37px，和伙伴那侧的观感对得上。 */
 [data-me-skin^="ill-"], [data-ta-skin^="ill-"] { --ill-unit: .15; }
 .skin-sample-bubble[data-me-skin^="ill-"],
-.skin-sample-bubble[data-ta-skin^="ill-"] { --ill-unit: .12; }
+.skin-sample-bubble[data-ta-skin^="ill-"] { --ill-unit: .10; }
 
 /* ── 变量归口：把两侧各自的资源收成一份中性名字 ──
    下面的规则只认 --ill-*：me 拿 --skin-me-*、ta 拿 --skin-ta-*，
@@ -907,17 +907,17 @@
 }
 /* 图片顶到壳上沿时下面那圈留白显得偏多，图往下锹一点点 */
 
-/* 聊天里的插画气泡：最小宽度 = （角色角宽 + 322）× --ill-unit，
-   即 unit .15 时小鳄 99、小狐 100、草莓 87、云鲸 98；缩档到 .11 时跟着变小
-   （小鳄 73、小狐 74、草莓 64、云鲸 72）。
-   2026-11-14 试过三稿：原先的 min(168px, 100%) 因百分比在 fit-content 父级里
-   解析不出确定值、从未生效；写死下限 204～235px 又把短句拉成一大条白；
-   现在是「角宽 + 322 格」，只保证角色不溢出、文字有地方站。 */
+/* 聊天里的插画气泡：最小宽度 = 两侧切片合起来的宽度 + 一点余量。
+   不再用写死的「角宽 + 322 格」：那个算出来小鳄 99、小狐 100，两个字的短句
+   也被撑成一大条，半天看不完一条人话（2026-12-17 她反馈只打一两个字时很空，
+   对照图里小鳄的样张就是最低宽度在撑）。现在只保证九切片左右两片不叠到一起，
+   剩下的宽度交给文字自己：两三个字就能收到 60 出头，短句不再空。
+   改前小鳄 99（unit .15）/ 73（.11）。 */
 :is(
   :is([data-me-skin="ill-croc"], [data-me-skin="ill-fox"], [data-me-skin="ill-berry"], [data-me-skin="ill-whale"]) .row.me .bubble,
   :is([data-ta-skin="ill-croc"], [data-ta-skin="ill-fox"], [data-ta-skin="ill-berry"], [data-ta-skin="ill-whale"]) .row.ta .bubble
 ):not(.voice-transcript, .is-recalled, :has(.sticker, video, audio)) {
-  min-inline-size: calc((var(--ill-corner-w) + 322) * var(--ill-unit) * 1px);
+  min-inline-size: calc((var(--ill-left) + var(--ill-right)) * var(--ill-unit) * 1px + 8px);
 }
 /* 短句子另缩一档：壳是位图九切片，左右两片合起来就要 75px，
    光拉最小宽度救不了，气泡被撑到 100 仍然一大片空。
@@ -927,7 +927,7 @@
 /* 设置页那枚小样张：壳小一号，文字留够地方，别把两列卡撑破 */
 .skin-sample-bubble:is([data-me-skin="ill-croc"], [data-me-skin="ill-fox"], [data-me-skin="ill-berry"], [data-me-skin="ill-whale"]).me,
 .skin-sample-bubble:is([data-ta-skin="ill-croc"], [data-ta-skin="ill-fox"], [data-ta-skin="ill-berry"], [data-ta-skin="ill-whale"]).ta {
-  min-inline-size: min(104px, 100%);
+  min-inline-size: min(58px, 100%);
   padding: var(--ill-text-top, calc(var(--ill-top) * var(--ill-unit) * 1px + 3px)) 12px 14px;
 }
 

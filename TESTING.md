@@ -1,3 +1,29 @@
+## 第二批五款插画气泡（窗台雏菊 / 铃兰小鸟 / 薄荷青柠 / 薄荷风铃 / 钩织小花，2026-12-17）
+
+- 来处：她说「再做几款嘛……想有一个是花朵有关的」。先出六张生图预览（窗台雏菊、铃兰小鸟、薄荷青柠、薄荷风铃、荷叶青蛙、钩织小花）；她挑完让改两处（雏菊去掉蜜蜂、薄荷叶从右上挪到左上），荷叶青蛙不要，定下五款。
+- 原画来源：`media_generate-image` 出 2172×724 RGBA。窗台雏菊用 `bubble-preview-sill-daisy-v2.png`（inpaint 去蜜蜂）、薄荷青柠用 `bubble-preview-mint-lime-v2.png`（把薄荷叶镜移到左上并修补右上边框）；铃兰小鸟/薄荷风铃/钩织小花用原图。归一 768 宽后，因为对角装饰纵向上重叠（铃兰左 149 vs 右 102、薄荷左 117 vs 右 118），`lilybird` 补了 80 行、`mintlime` 补了 24 行水平空白带把两角隔开（只拉伸平直中段，不动装饰），成品为 `OH-媒体库/bubble-src-r2-*.png`。
+- 接入：`scripts/build-bubble-gallery.py` 的 `SKINS` 增 5 款，全部走 `fx` 壁纸式光效（60 帧 @20fps，底图不动，glow/mote/star）：
+  - silldaisy `[78,136,166,110]` br 15/13 unit .17 ink #6b5233；花心暖光 + 花粉粒 + 2 星
+  - lilybird `[156,150,162,150]` br 16/12 unit .17 ink #52633f；铃兰暖光 + 浅黄/浅绿光点
+  - mintlime `[128,130,142,140]` br 15/13 unit .17 ink #2f5d55；青柠/薄荷冷光 + 上升小气泡
+  - mintchime `[144,130,106,112]` tr 22/12 unit .20 ink #3f6357；玻璃风铃/露珠闪 + 薄荷凉光
+  - crochetflower `[108,165,138,115]` br 15/13 unit .17 ink #695238；纽扣暖光呼吸 + 绒毛光点
+- 清单与测试配套：`lib/bubble-skins.js` 14 → 19；`tests/bubble-gallery.test.js` ART_SKIN_IDS 12 → 17；`tests/bubble-skins.test.js` 名单、`tests/illustrated-bubbles.test.js` 数量 19、`tests/bubble-gallery-browser.mjs` stems/names/sources 17 款、normal.length 85。
+- 规则文档：`DESIGN-bubble-skins.md` 已先落盘（尺寸/留白/最小宽度/样张/动效/验收命令），AGENTS.md 气泡条指向它。
+- 验证：相关 12 个测试文件 554/554 通过；`BUBBLE_TEST_WIDTH=1000` 画廊浏览器回归通过（85 区 / 17 款，新五款 motionPixels：silldaisy 108、lilybird 82、mintlime 64、mintchime 54、crochetflower 70）；`390` 第一次 headless 偶发 `No headless endpoint`，显式 `BUBBLE_TEST_BROWSER` 重跑通过（87/72/61/57/65）。看了 1000/390 截图：短句、长句、样张角饰不拉伸，正文无溢出。宿主内主观观感待她再看；未跑全量、未发布。
+
+## 四款新插画气泡补位（2026-12-17）
+
+- 来处：她下架非插画六款与晴空云糖后说“森系、纸船、手作、像素都来点”。四张生图透明底原画（苔藓小鹿、纸船小鸭、拼布小熊、像素小橘）给她过目后她说好看，进来补位。
+- 原画：`media_generate-image` 一次出四张 RGBA PNG（资料库 `OH-媒体库/bubble-src-*.png`，自带 alpha，无需抠图）。`scripts/build-bubble-gallery.py` 归一 768 宽后切：苔藓小鹿 `[120,150,70,120]` tr（苔叶与白花轻晃）；纸船小鸭 `[70,180,105,130]` br（鸭、船、水波一起摇，脸不受影响）；拼布小熊 `[120,125,184,205]` bl（耳朵、手脚、纽扣，脸保留）；像素小橘 `[45,165,135,45]` br（耳朵、尾巴星点，脸保留）。各 33 帧动图 + 静态角 + 底壳。
+- 动效撕裂返工（她试了小鹿与小橘后报「像没开垂直刷新、画面割裂」）：查出的真问题是 mask 伸进了九切片拼接时清掉的贴边保留带（角上 8px），位移在拼缝处被硬切，播放时接缝上出现裂隙。四款 masks 都收回角内、四边留出位移归零：`mossdeer [(638,0,718,24),(702,68,758,110)]`、`paperduck [(644,142,748,214)]`、`patchbear [(25,152,160,196),(28,232,192,300)]`、`pixelcat [(620,174,716,208),(694,212,742,268)]`；逐帧可见差值（预乘 alpha，>16）在 mask 框外 0 像素。
+- 硬变形返工（她换上小熊后报「肚子和耳朵硬生生变形了一下」）：上一版用整块 mask 卷动熊/鸭/猫的身体，头几天旧款那种只动耳朵、触须之类小部位的做法没沿用。改成小部位动：小熊只晃两只耳朵与纽扣 `[(10,156,55,206),(86,150,136,200),(140,258,178,300)]`；纸船小鸭只动翅膀和水波 `[(658,160,686,190),(600,198,650,226)]`；像素小橘只动耳朵与尾巴 `[(614,171,694,202),(688,224,735,268)]`（脸仍保护），小鹿不变。重建后可见差值越出 mask 框 0 像素；477 单测与 1000/390 画廊浏览器回归再通过（motionPixels：mossdeer 80/91、paperduck 43/43、patchbear 112/113、pixelcat 86/85）。
+- 壁纸式轻动效（最终，她仍觉生硬并提议借鉴壁纸）：底图彻底不动，`build-bubble-gallery.py` 加 `fx` 路径，用正弦包络逐帧烘柔光呼吸/飘粒/四芒星/像素星点（60 帧 @20fps、首尾归零无缝循环，减少动态仍回静态角）；亮底上近白发光几乎看不见（alpha 叠加与 screen 试过都淡），改用饱和暖金/水蓝的柔光+实心微粒+星点，脸仍不碰。详见四款 fx 配置。
+- 上下留白（她先报上下空隙大、后又截图说除小鹿外三款上面留白尤其多）：先四款 top/bottom 收小（鹿 20/10、鸭 18/10、熊 20/12、橘 18/11），再把鸭/熊/橘的 top 收到 13/14/13（贴齐底部 10/12/11；图片气泡守卫要求 top≥13，所以鸭橘定 13、熊 14），小鹿保留 20/10；四款 top 主要给顶角装饰让位，底部锚定的三款不再空出一大截。只用 build 重生 CSS，未改素材。
+- 设置样张宽度统一（她截图反馈预览有的长有的短）：上一步将 art 样张 min 也改成按切片计算，各款切片不同就长短短不一（实际算得 48～71px）。改回固定值：所有插画样张（ill-* / art-*）`min-inline-size: 58px`，样张缩放均 .10（小鹿/小鸭保留 .176 以免角色缩没）；58px 能容最宽的两片切片（兔 48.5、鲸 53.9）。聊天短句仍按切片自适应（约 54～66px）。
+- 接入：`lib/bubble-skins.js` 插画装饰组加 `art-mossdeer/art-paperduck/art-patchbear/art-pixelcat`（配 label/hint/moods；补回 bored/angry/annoyed/anxious，十三格心情又重新有候选），清单 10 → 14；`bubble-gallery.css` 只新增四款变量块；旧 8 款素材因重跑被重编码，已用 git 恢复原字节并只把 4 条新 manifest 追回去。
+- 验证（最终）：`node --test tests/bubble-skins.test.js tests/bubble-skin-mood.test.js tests/illustrated-bubbles.test.js tests/skin-change.test.js tests/bubble-gallery.test.js tests/ui.test.js tests/ui-loading.test.js tests/mobile-ui.test.js tests/load.test.js tests/mobile-gateway-http.test.js tests/mobile-routes.test.js tests/settings-round-ui.test.js` → 554/554；`BUBBLE_TEST_WIDTH=1000` 与 `390` 各跑 `node tests/bubble-gallery-browser.mjs` 通过（60 区 / 12 款，motionPixels：mossdeer 182/200、paperduck 162/153、patchbear 304/297、pixelcat 256/259）。宿主内主观观感待她再看；未跑全量、未发布。
+
 ## 邀她听歌与「能不能一起听」的判断（2026-12-14）
 
 - 来处：她先问“为什么一次都没接到过主动邀我听歌”；然后纠正了我一次（我以为限制是“ta 放歌就不邀”，实际她说的是她放歌时最想有人一起听），最后又补一句：这事不能做成固定触发，要看状态、心情、熟悉度、这首它喜不喜欢。
