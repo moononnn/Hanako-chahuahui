@@ -1422,7 +1422,7 @@
     document.querySelectorAll(".modal-layer").forEach((layer) => layer.addEventListener("click", (event) => { if (event.target === layer) closeModal(layer.id); }));
     document.addEventListener("keydown", (event) => { if (event.key === "Escape") document.querySelectorAll(".modal-layer:not([hidden])").forEach((m) => closeModal(m.id)); });
 
-    const AVATAR_TTL_MS = 5 * 60 * 1000;
+    const AVATAR_TTL_MS = 30 * 60 * 1000;
 
     const avatarInFlight = new Map();
     const avatarUrls = new Set();

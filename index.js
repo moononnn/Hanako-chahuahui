@@ -794,8 +794,8 @@ const PERSONA_TTL_MS = 10 * 60 * 1000;
  */
 let USER_NAME = "对方";
 const USER_NAME_FALLBACK = "对方";
-/** 头像图片的读取范围：伙伴的、她自己的 */
-const AVATAR_TTL_MS = 5 * 60 * 1000;
+/** 头像图片的读取范围：伙伴的、她自己的。30 分钟一轮就行，她不会整天换头像（2026-12-17） */
+const AVATAR_TTL_MS = 30 * 60 * 1000;
 function describeError(error) {
   if (error == null) return { message: "null/undefined error" };
   if (typeof error === "string") return { message: error };
@@ -19207,7 +19207,7 @@ export function apply(ctx) {
           if (!avatar) return c.json({ ok: false, error: { message: "没有头像" } }, 404);
           return c.body(avatar.bytes, 200, {
             "Content-Type": avatar.contentType,
-            "Cache-Control": "private, max-age=300",
+            "Cache-Control": "private, max-age=1800",
           });
         } catch (error) {
           return c.json({ ok: false, error: describeError(error) }, 500);

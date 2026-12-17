@@ -865,7 +865,7 @@
      * 请求要带 App 票据，不能用裸 img src（宿主会判 403），所以走 blob。
      * 拉不到就不放图，退回一个字。
      */
-    const AVATAR_TTL_MS = 5 * 60 * 1000;
+    const AVATAR_TTL_MS = 30 * 60 * 1000;
     /** 只缓存成功头像；同 id 的冷加载与刷新共用一笔请求。 */
     const avatarCache = new Map();
     const avatarInFlight = new Map();

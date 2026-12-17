@@ -94,6 +94,11 @@ function avatarBox(root) {
   ph.className = "ph"; im.className = "im"; im.hidden = true; box.append(ph, im);
   root?.appendChild(box); return box;
 }
+/** 「过期」按页面源码里的 AVATAR_TTL_MS 走：TTL 从 5 分钟改到 30 分钟后，用例不跟着漏。 */
+function ttlFromSource(source) {
+  const match = /const AVATAR_TTL_MS = ([^;]+);/.exec(source);
+  try { return Function(`return (${match[1]})`)(); } catch { return 5 * 60 * 1000; }
+}
 function avatarHarness(source = panel) {
   let calls = 0, now = 1000, counter = 0;
   const requests = [], revoked = [], images = [], root = new Node(); root.root = true;
@@ -117,7 +122,7 @@ function avatarHarness(source = panel) {
   vm.runInContext(`const avatarCache = new Map();\n${state.replace(/const avatarCache = new Map\(\);/, "")}\n${source === panel ? functionSource(panel, "applyAvatarImage", true) + "\n" + functionSource(panel, "paintAvatar") + "\n" + functionSource(panel, "retryAvatarPaint") : ""}`, context);
   return {
     context, root, requests, revoked, images, listeners,
-    get calls() { return calls; }, expire() { now += 300001; },
+    get calls() { return calls; }, expire() { now += ttlFromSource(source) + 1; },
     load: (id) => context.loadAvatar(id), paint: (...args) => context.paintAvatar(...args),
     async settleAll(ok = true, size = 10) { requests.forEach((r) => r.resolve(response(ok, size))); await flush(); },
   };
