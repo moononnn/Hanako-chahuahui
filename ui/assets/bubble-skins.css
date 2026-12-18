@@ -1209,40 +1209,51 @@
 }
 
 /* 金箔：文字原来贴着下沿，往上挪一点（上 5px 下 13px，总高度不变）；
-   同时给气泡挂 --jinbo-sweep-on: 1，面板据此挂一枚跟着指针走的扫金层。 */
+   同时给气泡挂 --jinbo-turn-on: 1，面板据此挂一枚「金边翻箔」的亮箔层。 */
 [data-me-skin="jinbo"] .row.me .bubble,
 [data-ta-skin="jinbo"] .row.ta .bubble {
   padding: 5px 18px 13px;
-  --jinbo-sweep-on: 1;
+  --jinbo-turn-on: 1;
 }
 .skin-sample-bubble[data-me-skin="jinbo"].me,
 .skin-sample-bubble[data-ta-skin="jinbo"].ta {
   padding: 3.5px 13px 6.5px;
 }
-/* 扫金：鼠标移到金箔气泡上，指针附近亮起一小片暖金细粉，
-   像手扫过洒了金粉的纸面，底下的碎金箔和纸纹也一起被点亮。
-   光斑没有硬边和圆环，靠一张静态细粉图和柔边椭圆遮罩；
-   指针往哪走，--jinbo-x / --jinbo-y 就把这片亮处带到哪。 */
-.jinbo-sweep { display: none; }
+/* 金边翻箔（2026-12-18，合并原「碎金翻亮」与「金边流光」）：
+   光标到哪儿，附近一截金边先亮，拐角处的碎金箔也跟着翻成亮金；
+   鼠标离开，金边和碎箔一起暗回去，中间纸面不铺光。
+   亮箔层只从原壳里提取金箔像素，用同样的九切片和位置叠回去，
+   所以宽窄气泡都对齐，动的只是明暗。--jinbo-x / --jinbo-y
+   让柔边椭圆遮罩跟着指针走；没被遮罩照到的金箔保持原样。 */
+.jinbo-turn { display: none; }
 :is(
-  [data-me-skin="jinbo"] .row.me .bubble .jinbo-sweep,
-  [data-ta-skin="jinbo"] .row.ta .bubble .jinbo-sweep
+  [data-me-skin="jinbo"] .row.me .bubble .jinbo-turn,
+  [data-ta-skin="jinbo"] .row.ta .bubble .jinbo-turn
 ) {
   display: block;
   position: absolute;
-  inset: 2px 6px;
+  inset: 0;
   z-index: -1;
   pointer-events: none;
-  background:
-    url("light-bubbles/jinbo-dust.png") 0 50% / auto 230% repeat-x,
-    radial-gradient(ellipse 46px 82% at var(--jinbo-x, 50%) var(--jinbo-y, 50%), rgba(255, 243, 205, .14) 0%, rgba(255, 218, 138, .08) 46%, rgba(255, 205, 110, 0) 100%);
-  -webkit-mask-image: radial-gradient(ellipse 46px 82% at var(--jinbo-x, 50%) var(--jinbo-y, 50%), #000 0%, #000 28%, rgba(0, 0, 0, .68) 58%, rgba(0, 0, 0, .22) 84%, transparent 100%);
-  mask-image: radial-gradient(ellipse 46px 82% at var(--jinbo-x, 50%) var(--jinbo-y, 50%), #000 0%, #000 28%, rgba(0, 0, 0, .68) 58%, rgba(0, 0, 0, .22) 84%, transparent 100%);
+  border-style: solid;
+  border-color: transparent;
+  border-width: 3px;
+  border-image-repeat: stretch;
+  border-image-slice: 53 113 73 146 fill;
+  border-image-width:
+    calc(53 * var(--water-unit) * 1px)
+    calc(113 * var(--water-unit) * 1px)
+    calc(73 * var(--water-unit) * 1px)
+    calc(146 * var(--water-unit) * 1px);
+  -webkit-mask-image: radial-gradient(ellipse 82px 118% at var(--jinbo-x, 50%) var(--jinbo-y, 50%), #000 0 28%, rgba(0, 0, 0, .8) 57%, rgba(0, 0, 0, .24) 84%, transparent 100%);
+  mask-image: radial-gradient(ellipse 82px 118% at var(--jinbo-x, 50%) var(--jinbo-y, 50%), #000 0 28%, rgba(0, 0, 0, .8) 57%, rgba(0, 0, 0, .24) 84%, transparent 100%);
   mix-blend-mode: screen;
-  filter: saturate(1.16) brightness(1.2);
-  animation: jinbo-sweep-in .18s ease-out;
+  filter: brightness(1.72) saturate(1.24) drop-shadow(0 0 5px rgba(255, 226, 157, .7));
+  animation: jinbo-turn-in .18s ease-out;
 }
-@keyframes jinbo-sweep-in {
+[data-me-skin="jinbo"] .row.me .bubble .jinbo-turn { border-image-source: url("light-bubbles/jinbo-bright-me.webp"); }
+[data-ta-skin="jinbo"] .row.ta .bubble .jinbo-turn { border-image-source: url("light-bubbles/jinbo-bright-ta.webp"); }
+@keyframes jinbo-turn-in {
   from { opacity: 0; }
   to { opacity: 1; }
 }

@@ -5333,12 +5333,12 @@
       maybeLoadOlder();
     }, { passive: true });
 
-    // 气泡的鼠标跟随光（2026-12-18）：珠贝的竖列珠光和金箔的扫金共用
+    // 气泡的鼠标跟随光（2026-12-18）：珠贝的竖列珠光和金箔的金边翻箔共用
     // 一个委托监听、一枚随悬停气泡走的 span 和两个坐标变量。
     // 面板不认皮肤：CSS 给支持的皮肤挂对应的开关，这里只认开关。
     const HOVER_BEAMS = [
       { flag: "--pearl-beam-on", className: "pearl-beam", x: "--pearl-x", y: "--pearl-y" },
-      { flag: "--jinbo-sweep-on", className: "jinbo-sweep", x: "--jinbo-x", y: "--jinbo-y" },
+      { flag: "--jinbo-turn-on", className: "jinbo-turn", x: "--jinbo-x", y: "--jinbo-y" },
     ];
     let beamRaf = 0;
     let beamNext = null;
