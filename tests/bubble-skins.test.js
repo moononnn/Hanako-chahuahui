@@ -10,6 +10,7 @@ import {
   BUBBLE_SKIN_GROUPS,
   PARTNER_SKIN_IDS,
   bubbleSkinById,
+  freshBubbleSkins,
   normalizeBubbleSkin,
   skinsForMood,
 } from "../lib/bubble-skins.js";
@@ -80,6 +81,18 @@ test("插画装饰的细分类齐全，每款插画落在有名字的小类里",
   for (const skin of BUBBLE_SKINS.filter((row) => row.group !== "illustrated")) {
     assert.equal(skin.sub, undefined, `${skin.id} 不该带插画小类`);
   }
+});
+
+test("最近上新的气泡有标记，14 天内给伙伴提示、过期自动不提", () => {
+  const fresh = freshBubbleSkins(new Date(2026, 11, 18, 10));
+  assert.deepEqual(fresh.map((skin) => skin.id), [
+    "qunqing", "shiqing", "shilv", "zhilv", "tenghuang", "zhusha", "yanzhi",
+    "liuli", "zheguang", "xinghe", "jinbo", "jiguang",
+  ]);
+  assert.ok(fresh.every((skin) => Array.isArray(skin.moods) && skin.moods.length), "上新的款得是伙伴能挑的");
+  assert.equal(freshBubbleSkins(new Date(2026, 10, 18, 10)).length, 0, "上新之前不该算在内");
+  assert.equal(freshBubbleSkins(new Date(2027, 0, 1, 10)).length, 12, "第 14 天还在窗口里");
+  assert.equal(freshBubbleSkins(new Date(2027, 0, 2, 10)).length, 0, "满 15 天自动过期");
 });
 
 test("装扮存进全局设置，读出来还是认得的那套", () => {

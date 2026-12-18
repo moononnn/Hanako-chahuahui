@@ -131,6 +131,26 @@ test('放权那天才写换装说明；不换也明确说可以', () => {
   assert.ok(on.includes(withHint.hint), '候选池里要把每款的样子/动效描述一并递给它');
 });
 
+test('最近上新的气泡写进提示词：候选里标出来，愿意试新可以优先，过期自动不提', () => {
+  const freshNow = new Date(2026, 11, 18, 10, 0, 0);
+  const freshDay = moodDay('excited', { date: '2026-12-18' });
+  const plan = planSkinChange({ skinBook: skinBook('art-capybara', 'tired'), moodDay: freshDay, changeBook: emptyBook, now: freshNow });
+  assert.ok(plan.allowed);
+  assert.ok(plan.fresh.some((row) => row.id === 'zheguang'), '折光刚上新，应在清单里');
+  assert.ok(plan.pool.some((row) => row.fresh), '今天心情合适的候选里应有刚上新的款');
+  const text = bubbleContextText({ mine: 'art-capybara', hers: 'jiguang', plan, herName: '她' });
+  assert.match(text, /最近上新了几套气泡/);
+  assert.ok(text.includes('朱砂') && text.includes('折光'), '上新清单要带名字');
+  assert.match(text, /最近上新）/);
+  assert.match(text, /要是想试新/);
+  assert.match(text, /不用为了试新而换/);
+
+  const stale = planSkinChange({ skinBook: skinBook('art-capybara', 'tired'), moodDay: freshDay, changeBook: emptyBook, now: new Date(2027, 0, 2, 10, 0, 0) });
+  assert.equal(stale.fresh.length, 0);
+  const staleText = bubbleContextText({ mine: 'art-capybara', hers: 'jiguang', plan: stale, herName: '她' });
+  assert.doesNotMatch(staleText, /最近上新/);
+});
+
 test('普通聊天她聊到气泡：不跨心境线也可放行，但冷却照旧', () => {
   const day = moodDay('tired');
   const blocked = planSkinChange({ skinBook: skinBook('art-capybara', 'tired'), moodDay: day, changeBook: emptyBook, now: NOW });
