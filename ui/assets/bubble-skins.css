@@ -959,6 +959,24 @@
   mix-blend-mode: screen;
 }
 
+/* 扫光错峰（2026-12-18）：满屏消息不再齐刷刷同时闪。
+   按行轮换 9 组相位和周期，周期 9.2～12.7s，单次从左走到右约 4.4～6.1s，
+   比原先约 2.9s 慢一截；负延迟让每条消息一出现就在扫光的不同阶段。
+   同一款式规则只认 row 上的两个变量，不改样式、不建节点。 */
+.chat .row {
+  --sweep-delay: -1.2s;
+  --sweep-duration: 10.5s;
+}
+.chat .row:nth-child(9n+1) { --sweep-delay: -0.6s; --sweep-duration: 10.8s; }
+.chat .row:nth-child(9n+2) { --sweep-delay: -4.9s; --sweep-duration: 9.7s; }
+.chat .row:nth-child(9n+3) { --sweep-delay: -8.1s; --sweep-duration: 11.6s; }
+.chat .row:nth-child(9n+4) { --sweep-delay: -2.3s; --sweep-duration: 12.2s; }
+.chat .row:nth-child(9n+5) { --sweep-delay: -6.8s; --sweep-duration: 9.2s; }
+.chat .row:nth-child(9n+6) { --sweep-delay: -10.4s; --sweep-duration: 11.1s; }
+.chat .row:nth-child(9n+7) { --sweep-delay: -3.4s; --sweep-duration: 12.7s; }
+.chat .row:nth-child(9n+8) { --sweep-delay: -7.6s; --sweep-duration: 10.1s; }
+.chat .row:nth-child(9n+9) { --sweep-delay: -1.4s; --sweep-duration: 10.5s; }
+
 [data-me-skin="liuli"] .row.me .bubble::after,
 [data-ta-skin="liuli"] .row.ta .bubble::after,
 .skin-sample-bubble[data-me-skin="liuli"].me::after,
@@ -966,7 +984,7 @@
   /* 400% 宽、亮带收在 41%～53%：首尾两端整条亮带完全在气泡外，
      滑到边上不会亮出一个圆弧再突然消失（2026-12-18 实机反馈）。 */
   background: linear-gradient(112deg, transparent 41%, rgba(255, 255, 255, .82) 45%, rgba(214, 247, 244, .6) 48.5%, transparent 53%) 0 0 / 400% 100% no-repeat;
-  animation: water-liuli-sweep 6s ease-in-out infinite;
+  animation: water-liuli-sweep var(--sweep-duration, 10.5s) ease-in-out var(--sweep-delay, -1.2s) infinite;
 }
 [data-me-skin="zheguang"] .row.me .bubble::after,
 [data-ta-skin="zheguang"] .row.ta .bubble::after,
@@ -975,7 +993,7 @@
   background:
     linear-gradient(112deg, transparent 40%, rgba(255, 255, 255, .9) 44.5%, rgba(196, 238, 255, .68) 49%, transparent 54%) 0 0 / 400% 100% no-repeat,
     radial-gradient(ellipse 38% 80% at 50% 50%, rgba(255, 255, 255, .34), transparent 70%) 0 0 / 100% 100% no-repeat;
-  animation: water-zheguang-sweep 6s ease-in-out infinite;
+  animation: water-zheguang-sweep var(--sweep-duration, 10.5s) ease-in-out var(--sweep-delay, -1.2s) infinite;
 }
 @keyframes water-liuli-sweep {
   0%, 24% { background-position: 100% 0; }
