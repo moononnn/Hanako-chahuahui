@@ -1209,29 +1209,42 @@
 }
 
 /* 金箔：文字原来贴着下沿，往上挪一点（上 5px 下 13px，总高度不变）；
-   同时给气泡挂 --jinbo-dust-on: 1，让面板的「拂金」知道这块纸能撒金粉。 */
+   同时给气泡挂 --jinbo-sweep-on: 1，面板据此挂一枚跟着指针走的扫金层。 */
 [data-me-skin="jinbo"] .row.me .bubble,
 [data-ta-skin="jinbo"] .row.ta .bubble {
   padding: 5px 18px 13px;
-  --jinbo-dust-on: 1;
+  --jinbo-sweep-on: 1;
 }
 .skin-sample-bubble[data-me-skin="jinbo"].me,
 .skin-sample-bubble[data-ta-skin="jinbo"].ta {
   padding: 3.5px 13px 6.5px;
 }
-.jinbo-dust-layer { display: none; }
+/* 扫金：鼠标移到金箔气泡上，指针附近亮起一小片暖金细粉，
+   像手扫过洒了金粉的纸面，底下的碎金箔和纸纹也一起被点亮。
+   光斑没有硬边和圆环，靠一张静态细粉图和柔边椭圆遮罩；
+   指针往哪走，--jinbo-x / --jinbo-y 就把这片亮处带到哪。 */
+.jinbo-sweep { display: none; }
 :is(
-  [data-me-skin="jinbo"] .row.me .bubble .jinbo-dust-layer,
-  [data-ta-skin="jinbo"] .row.ta .bubble .jinbo-dust-layer
+  [data-me-skin="jinbo"] .row.me .bubble .jinbo-sweep,
+  [data-ta-skin="jinbo"] .row.ta .bubble .jinbo-sweep
 ) {
   display: block;
   position: absolute;
-  left: -16px;
-  top: -16px;
-  width: calc(100% + 32px);
-  height: calc(100% + 32px);
-  pointer-events: none;
+  inset: 2px 6px;
   z-index: -1;
+  pointer-events: none;
+  background:
+    url("light-bubbles/jinbo-dust.png") 0 50% / auto 230% repeat-x,
+    radial-gradient(ellipse 46px 82% at var(--jinbo-x, 50%) var(--jinbo-y, 50%), rgba(255, 243, 205, .14) 0%, rgba(255, 218, 138, .08) 46%, rgba(255, 205, 110, 0) 100%);
+  -webkit-mask-image: radial-gradient(ellipse 46px 82% at var(--jinbo-x, 50%) var(--jinbo-y, 50%), #000 0%, #000 28%, rgba(0, 0, 0, .68) 58%, rgba(0, 0, 0, .22) 84%, transparent 100%);
+  mask-image: radial-gradient(ellipse 46px 82% at var(--jinbo-x, 50%) var(--jinbo-y, 50%), #000 0%, #000 28%, rgba(0, 0, 0, .68) 58%, rgba(0, 0, 0, .22) 84%, transparent 100%);
+  mix-blend-mode: screen;
+  filter: saturate(1.16) brightness(1.2);
+  animation: jinbo-sweep-in .18s ease-out;
+}
+@keyframes jinbo-sweep-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
 }
 
 /* 星河：不再整条光带平移。四层错落星点，各用自己注册的透明度变量，

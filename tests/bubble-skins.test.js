@@ -239,11 +239,11 @@ test("水光、星河金箔极光、流萤珠贝都走生图壳九切片，各�
     assert.equal(skin?.group, "effects", `${id} 得在光效组`);
     assert.ok(skin?.moods?.length, `${id} 得给伙伴留心情`);
   }
-  for (const file of ["liuli-me.webp", "liuli-ta.webp", "zheguang.webp", "xinghe-me.webp", "xinghe-ta.webp", "jinbo-me.webp", "jinbo-ta.webp", "jiguang.webp", "jiguang-ribbons.webp", "jiguang-ribbons-still.png", "liuying-me.webp", "liuying-ta.webp", "zhubei-me.webp", "zhubei-ta.webp", "zhubei-glitter.webp", "zhubei-glitter-still.png", "zhubei-dust.png"]) {
+  for (const file of ["liuli-me.webp", "liuli-ta.webp", "zheguang.webp", "xinghe-me.webp", "xinghe-ta.webp", "jinbo-me.webp", "jinbo-ta.webp", "jiguang.webp", "jiguang-ribbons.webp", "jiguang-ribbons-still.png", "liuying-me.webp", "liuying-ta.webp", "zhubei-me.webp", "zhubei-ta.webp", "zhubei-glitter.webp", "zhubei-glitter-still.png", "zhubei-dust.png", "jinbo-dust.png"]) {
     const p = new URL(`../ui/assets/light-bubbles/${file}`, import.meta.url);
     assert.ok(fs.existsSync(p), `缺素材 ${file}`);
   }
-  for (const url of ["liuli-me.webp", "liuli-ta.webp", "zheguang.webp", "xinghe-me.webp", "xinghe-ta.webp", "jinbo-me.webp", "jinbo-ta.webp", "jiguang.webp", "jiguang-ribbons.webp", "jiguang-ribbons-still.png", "liuying-me.webp", "liuying-ta.webp", "zhubei-me.webp", "zhubei-ta.webp", "zhubei-glitter.webp", "zhubei-glitter-still.png", "zhubei-dust.png"]) {
+  for (const url of ["liuli-me.webp", "liuli-ta.webp", "zheguang.webp", "xinghe-me.webp", "xinghe-ta.webp", "jinbo-me.webp", "jinbo-ta.webp", "jiguang.webp", "jiguang-ribbons.webp", "jiguang-ribbons-still.png", "liuying-me.webp", "liuying-ta.webp", "zhubei-me.webp", "zhubei-ta.webp", "zhubei-glitter.webp", "zhubei-glitter-still.png", "zhubei-dust.png", "jinbo-dust.png"]) {
     assert.ok(skinsCss.includes(`url("light-bubbles/${url}")`), `样式表没引用 ${url}`);
   }
   assert.match(skinsCss, /border-image-slice: 78 124 88 156 fill;/);
@@ -273,25 +273,31 @@ test("琉璃和折光的扫光首尾都在气泡外，不在边上留圆弧", ()
   assert.match(skinsCss, /animation: water-zheguang-sweep var\(--sweep-duration, 10\.5s\) ease-in-out var\(--sweep-delay, -1\.2s\) infinite;/);
 });
 
-test("珠贝的手电筒珠光跟着指针走，面板里不抄皮肤名单", () => {
+test("珠贝的手电筒珠光和金箔扫金共用一枚跟随光层，面板里不抄皮肤名单", () => {
   assert.match(skinsCss, /--pearl-beam-on: 1;/);
   assert.match(skinsCss, /\.pearl-beam \{ display: none; \}/);
   assert.match(skinsCss, /mask-image: linear-gradient\(90deg, transparent calc\(var\(--pearl-x, 50%\) - 38px\)/);
   assert.match(skinsCss, /\[data-me-skin="zhubei"\] \.row\.me \.bubble \.pearl-beam/);
-  assert.match(panel, /el\.stream\.addEventListener\("pointermove", updatePearl/);
+  assert.match(panel, /el\.stream\.addEventListener\("pointermove", updateBeam/);
   assert.match(panel, /--pearl-x/);
   assert.match(panel, /--pearl-beam-on/);
-  assert.match(panel, /className = "pearl-beam"/);
+  assert.match(panel, /className: "pearl-beam"/);
   assert.doesNotMatch(panel, /"zhubei"/, "面板只认 CSS 开关，皮肤名单归 CSS");
 });
 
-test("金箔文字上移，拂金只认 CSS 开关并在面板里不抄皮肤名单", () => {
-  assert.match(skinsCss, /\[data-me-skin="jinbo"\] \.row\.me \.bubble,\n\[data-ta-skin="jinbo"\] \.row\.ta \.bubble \{\n  padding: 5px 18px 13px;\n  --jinbo-dust-on: 1;/);
-  assert.match(skinsCss, /\.jinbo-dust-layer \{ display: none; \}/);
-  assert.match(skinsCss, /\[data-me-skin="jinbo"\] \.row\.me \.bubble \.jinbo-dust-layer/);
-  assert.match(panel, /el\.stream\.addEventListener\("pointermove", updateGoldDust/);
-  assert.match(panel, /--jinbo-dust-on/);
-  assert.match(panel, /className = "jinbo-dust-layer"/);
+test("金箔文字上移，扫金共用悬停光层且面板不抄皮肤名单", () => {
+  assert.match(skinsCss, /\[data-me-skin="jinbo"\] \.row\.me \.bubble,\n\[data-ta-skin="jinbo"\] \.row\.ta \.bubble \{\n  padding: 5px 18px 13px;\n  --jinbo-sweep-on: 1;/);
+  assert.match(skinsCss, /\.jinbo-sweep \{ display: none; \}/);
+  assert.match(skinsCss, /url\("light-bubbles\/jinbo-dust\.png"\)/);
+  assert.match(skinsCss, /url\("light-bubbles\/jinbo-dust\.png"\) 0 50% \/ auto 230% repeat-x/);
+  assert.match(skinsCss, /mask-image: radial-gradient\(ellipse 46px 82% at var\(--jinbo-x, 50%\) var\(--jinbo-y, 50%\)/);
+  assert.match(skinsCss, /\[data-me-skin="jinbo"\] \.row\.me \.bubble \.jinbo-sweep/);
+  assert.doesNotMatch(skinsCss, /jinbo-dust-layer|--jinbo-dust-on/);
+  assert.match(panel, /--jinbo-sweep-on/);
+  assert.match(panel, /className: "jinbo-sweep"/);
+  assert.match(panel, /--jinbo-x/);
+  assert.match(panel, /--jinbo-y/);
+  assert.doesNotMatch(panel, /goldDust|GoldDust|jinbo-dust|updateGoldDust/);
   assert.doesNotMatch(panel, /"jinbo"/, "面板只认 CSS 开关，皮肤名单归 CSS");
 });
 
