@@ -467,7 +467,7 @@ import { sharedPlayBook, sharedPlayPrompt, extractSharedPlay, applySharedPlay, f
 import { NATIVE_IMAGE_BODY_ROWS, NATIVE_IMAGE_BYTES_PER_TURN, NATIVE_IMAGE_PER_TURN, MARK_RE, hasNativeImageMark, rewriteNativeImageMarks } from "./lib/native-vision.js";
 import { normalizeRetentionDays, planCleanup, summarizeStorage } from "./lib/image-retention.js";
 import { canAnswerPoke } from "./lib/poke.js";
-import { DEFAULT_BADGE, USER_STATUSES, badgeGuide, badgeText, musicBadge, normalizeBadge, normalizeUserBadge, parseBadgeMarker, resolvePartnerBadge, sameBadge, userStatusPrompt } from "./lib/badges.js";
+import { DEFAULT_BADGE, USER_STATUSES, badgeGuide, badgeText, musicBadge, normalizeBadge, normalizeUserBadge, parseBadgeMarker, resolvePartnerBadge, resolveUserBadge, sameBadge, userMusicBadge, userStatusPrompt } from "./lib/badges.js";
 import {
   classifyVisionFailure,
   globalVisionConfig,
@@ -4691,11 +4691,35 @@ export function apply(ctx) {
   }
 
   /**
+   * 她此刻的听歌事实（2026-12-18）：一起听（joined）优先于自己听。
+   * 自己听仍用 herListeningNow 的新鲜度：面板关掉、上报停了好久，不能一直挂「听歌中」。
+   */
+  function userMusicFacts() {
+    const together = musicPlayback.get()?.together;
+    const joined = Boolean(together && together.state === "joined");
+    const listening = joined ? false : herListeningNow().playing;
+    return { joined, listening };
+  }
+
+  /** 系统按事实自动摊在她头像上的听歌状态；没有就 null。 */
+  function userAutoBadge() {
+    return userMusicBadge(userMusicFacts());
+  }
+
+  /**
+   * 她头上最终露出来的状态：一起听 > 听歌中 > 手动挂的那块。
+   * 自动状态不写进 globalSettings.userBadge，停歌/散场后会自然露回手动那块。
+   */
+  function effectiveUserBadge() {
+    return resolveUserBadge({ own: store.getGlobalSettings().userBadge, ...userMusicFacts() });
+  }
+
+  /**
    * 她自己挂的状态（2026-12-17）：给伙伴的那一小段话。
-   * 没挂就是空串，不占提示词，也不替她猜一个。
+   * 没挂就是空串，不占提示词，也不替她猜一个；听歌状态自动摊上来时照事实说。
    */
   function userStatusLine() {
-    return userStatusPrompt(store.getGlobalSettings().userBadge);
+    return userStatusPrompt(effectiveUserBadge());
   }
 
   /**
@@ -15339,6 +15363,7 @@ export function apply(ctx) {
           ok: true,
           queue: repaired?.queue ?? musicQueue.get(),
           playback: repaired?.playback ?? current,
+          userBadge: effectiveUserBadge(),
           ...(repaired ? { repaired: true } : {}),
         });
       });
@@ -15566,7 +15591,7 @@ export function apply(ctx) {
         const queueNow = musicQueue.get();
         const nowPlaying = String(queueNow?.current?.id ?? "");
         if (said && nowPlaying && said !== nowPlaying) {
-          return c.json({ ok: true, stale: true, playback: musicPlayback.get(), queue: queueNow });
+          return c.json({ ok: true, stale: true, playback: musicPlayback.get(), queue: queueNow, userBadge: effectiveUserBadge() });
         }
         const next = musicPlayback.set(body && typeof body === "object" ? body : {});
         /*
@@ -15575,7 +15600,7 @@ export function apply(ctx) {
          * 不然它永远停在前 20 秒，那句“我也喜欢”就永远说不出口。
          */
         if (queueNow?.current?.id) musicDropby.saw(queueNow.current);
-        return c.json({ ok: true, playback: next });
+        return c.json({ ok: true, playback: next, userBadge: effectiveUserBadge() });
       });
 
       /**
@@ -15601,6 +15626,7 @@ export function apply(ctx) {
           return c.json({
             ok: true,
             playback: restored?.playback ?? next,
+            userBadge: effectiveUserBadge(),
             ...(restored ? { queue: restored.queue, restored: restored.restored } : {}),
           });
         }
@@ -15620,7 +15646,7 @@ export function apply(ctx) {
         if (action === "leave") {
           // 不是这一场的人（或已经散过）：只回现状，绝不动她的队列。
           if (!current.together || current.together.agentId !== agentId) {
-            return c.json({ ok: true, playback: current, idle: true });
+            return c.json({ ok: true, playback: current, idle: true, userBadge: effectiveUserBadge() });
           }
           const session = current.together;
           const next = musicPlayback.set({
@@ -15634,6 +15660,7 @@ export function apply(ctx) {
           return c.json({
             ok: true,
             playback: restored?.playback ?? next,
+            userBadge: effectiveUserBadge(),
             ...(restored ? { queue: restored.queue, restored: restored.restored } : {}),
           });
         }
@@ -15685,7 +15712,7 @@ export function apply(ctx) {
             scheduleReply(agentId, { plan, messageId: message.id });
           }
           // 队列不动：她这会儿放什么，邀的就是什么。
-          return c.json({ ok: true, playback: next, queue: musicQueue.get() });
+          return c.json({ ok: true, playback: next, queue: musicQueue.get(), userBadge: effectiveUserBadge() });
         }
 
         if (action === "accept" || action === "join" || action === "decline") {
@@ -15713,7 +15740,7 @@ export function apply(ctx) {
           }
           // 已经接过了：幂等回成功，不重复切队列。
           if (together.state === "joined") {
-            return c.json({ ok: true, playback: current, queue: musicQueue.get(), already: true });
+            return c.json({ ok: true, playback: current, queue: musicQueue.get(), already: true, userBadge: effectiveUserBadge() });
           }
           /*
            * ta 问「我也能一起听吗」，她点了「一起听」（2026-12-14）。
@@ -15724,11 +15751,11 @@ export function apply(ctx) {
             if (action === "decline") {
               const next = musicPlayback.set({ together: { ...together, state: "declined", reply: String(body?.reply ?? "").slice(0, 200) } });
               patchTogetherAskResult(agentId, together, "declined");
-              return c.json({ ok: true, playback: next });
+              return c.json({ ok: true, playback: next, userBadge: effectiveUserBadge() });
             }
             const next = musicPlayback.set({ together: { ...together, state: "joined", joinedAt: new Date().toISOString() } });
             patchTogetherAskResult(agentId, together, "joined");
-            return c.json({ ok: true, playback: next, queue: musicQueue.get(), joined: true });
+            return c.json({ ok: true, playback: next, queue: musicQueue.get(), joined: true, userBadge: effectiveUserBadge() });
           }
           if (together.state !== "invited") {
             return c.json({ ok: false, error: { message: "这一场已经结束了" } }, 409);
@@ -15738,7 +15765,7 @@ export function apply(ctx) {
             const next = musicPlayback.set({
               together: { ...together, state: "declined", reply: String(body?.reply ?? "").slice(0, 200) },
             });
-            return c.json({ ok: true, playback: next });
+            return c.json({ ok: true, playback: next, userBadge: effectiveUserBadge() });
           }
 
           /*
@@ -15766,7 +15793,7 @@ export function apply(ctx) {
             lyricsLine: "",
             lyricsAt: 0,
           });
-          return c.json({ ok: true, playback: next, queue, track: queue.current });
+          return c.json({ ok: true, playback: next, queue, track: queue.current, userBadge: effectiveUserBadge() });
         }
 
         return c.json({ ok: false, error: { message: "不认识这个动作" } }, 400);
@@ -15861,7 +15888,8 @@ export function apply(ctx) {
             // 聊天窗要用的外观开关（跟轮询走，她在设置里改完最迟一轮就生效）
             messageAvatars: Boolean(globalSettings.messageAvatars),
             // 她自己挂的状态（2026-12-17）：消息头像角上的小角标靠它画。
-            userBadge: normalizeUserBadge(globalSettings.userBadge),
+            // 听歌时系统自动摊「听歌中」/「一起听」，这里给的是自动顶上去之后的最终结果（2026-12-18）。
+            userBadge: effectiveUserBadge(),
             messageRefine: Boolean(globalSettings.messageRefine),
             // 等待回复时用哪套动效：dots（三个点，原来的）/ cup（杯中有话）
             typingIndicator: globalSettings.typingIndicator === "cup" ? "cup" : "dots",
@@ -19010,7 +19038,17 @@ export function apply(ctx) {
       // 没装 / 没启用 / 递不过去就只留茶话会这边，不打扰她。
       // ── 关于我（2026-11-27）：她自己的那份最小设定 ──
       // 全局一份，所有伙伴共用：她是同一个人。照片单独存，不进设置本体。
-      app.get("/profile", (c) => c.json({ ok: true, profile: readUserProfile(), status: normalizeUserBadge(store.getGlobalSettings().userBadge), statusChoices: USER_STATUSES.map(({ id, label, description, tone, icon }) => ({ id, label, description, tone, icon })) }));
+      app.get("/profile", (c) => {
+        const status = normalizeUserBadge(store.getGlobalSettings().userBadge);
+        return c.json({
+          ok: true,
+          profile: readUserProfile(),
+          status,
+          // 音乐正在放/一起听正开着时，头上自动摊的那块（不是手动存的）；设置页据此说明一句。
+          autoStatus: userAutoBadge(),
+          statusChoices: USER_STATUSES.map(({ id, label, description, tone, icon }) => ({ id, label, description, tone, icon })),
+        });
+      });
       // 我的状态（2026-12-17）：她自己挂的牌子，全局一份；传 null 就是摘掉。
       app.post("/profile/status", async (c) => {
         try {
@@ -19018,13 +19056,13 @@ export function apply(ctx) {
           const raw = body?.status ?? null;
           if (raw === null) {
             store.setGlobalSettings({ userBadge: null });
-            return c.json({ ok: true, status: null });
+            return c.json({ ok: true, status: null, autoStatus: userAutoBadge() });
           }
           const next = normalizeUserBadge(raw);
           if (!next) return c.json({ ok: false, error: { message: "这个状态认不得" } }, 400);
           next.updatedAt = new Date().toISOString();
           store.setGlobalSettings({ userBadge: next });
-          return c.json({ ok: true, status: normalizeUserBadge(next) });
+          return c.json({ ok: true, status: normalizeUserBadge(next), autoStatus: userAutoBadge() });
         } catch (cause) { return error(c, cause); }
       });
       app.post("/profile", async (c) => {

@@ -156,7 +156,7 @@ async function load() {
   try {
     const data = await request("GET", "profile");
     paint(data.profile);
-    paintStatus(data.status, data.statusChoices);
+    paintStatus(data.status, data.statusChoices, data.autoStatus);
   } catch { /* 打不开就先空着，保存时再试 */ }
 }
 
@@ -221,6 +221,7 @@ void load();
  */
 let myStatus = null;
 let myStatusChoices = [];
+let myAutoStatus = null;
 
 /** 预设胶囊上的小图标：跟聊天里角标同一套路径，选的时候一眼看出长啥样。 */
 const STATUS_ICON_PATHS = {
@@ -255,8 +256,9 @@ function statusLabelOf(status) {
   return status ? String(status.type === "custom" ? status.title : status.label ?? "") : "";
 }
 
-function paintStatus(status, choices = myStatusChoices) {
+function paintStatus(status, choices = myStatusChoices, autoStatus = myAutoStatus) {
   myStatus = status ?? null;
+  myAutoStatus = autoStatus && typeof autoStatus === "object" ? autoStatus : null;
   if (Array.isArray(choices)) myStatusChoices = choices;
   const list = node("my-status-chips");
   if (list) {
@@ -294,14 +296,26 @@ function paintStatus(status, choices = myStatusChoices) {
   const descInput = node("my-status-desc");
   if (descInput) descInput.value = myStatus?.type === "custom" ? (myStatus.description ?? "") : "";
   const note = node("my-status-note");
-  if (note) note.textContent = myStatus ? `现在挂着：「${statusLabelOf(myStatus)}」` : "现在没挂状态。";
+  if (note) {
+    if (myAutoStatus) {
+      // 听歌时系统自动顶上来（2026-12-18）：手动那块还在，歌停了/散场了会自动露回去。
+      const autoLabel = statusLabelOf(myAutoStatus);
+      const manualLabel = myStatus ? statusLabelOf(myStatus) : "";
+      const what = myAutoStatus.id === "together" ? "正和人一起听歌" : "正在听歌";
+      note.textContent = `这会儿${what}，头像上自动显示「${autoLabel}」${manualLabel ? `；停下后回到你挂的「${manualLabel}」` : "；停下后不挂状态"}。`;
+    } else if (myStatus) {
+      note.textContent = `现在挂着：「${statusLabelOf(myStatus)}」`;
+    } else {
+      note.textContent = "现在没挂状态。";
+    }
+  }
 }
 
 async function saveStatus(status) {
   const note = node("my-status-note");
   try {
     const data = await request("POST", "profile/status", { status });
-    paintStatus(data.status);
+    paintStatus(data.status, data.statusChoices, data.autoStatus);
   } catch (error) {
     if (note) note.textContent = `没存上：${error.message}`;
   }

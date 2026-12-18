@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { createStore } from "../lib/store.js";
+import { resolveUserBadge, userMusicBadge, userStatusPrompt } from "../lib/badges.js";
 import { bootChahuahui } from "./helpers/app-harness.js";
 
 const read = (rel) => readFileSync(new URL(`../${rel}`, import.meta.url), "utf8");
@@ -62,7 +63,8 @@ test("接口、提示词、面板和设置页都接上了我的状态", () => {
 
   assert.match(app, /app\.post\("\/profile\/status"/);
   assert.match(app, /statusChoices: USER_STATUSES/);
-  assert.match(app, /userBadge: normalizeUserBadge\(globalSettings\.userBadge\)/);
+  assert.match(app, /userBadge: effectiveUserBadge\(\)/);
+  assert.match(app, /autoStatus: userAutoBadge\(\)/);
   assert.match(app, /userStatusLine\(\)/);
   assert.match(app, /\[systemPromptBase, userProfileBrief\(readUserProfile\(\)\), userStatusLine\(\)/);
 
@@ -70,13 +72,84 @@ test("接口、提示词、面板和设置页都接上了我的状态", () => {
   assert.match(settings, /id="my-status-custom-save"/);
   assert.match(settings, /params\.get\("tab"\)/);
   assert.match(settingsJs, /request\("POST", "profile\/status"/);
+  assert.match(settingsJs, /myAutoStatus/);
 
-  assert.match(panel, /userBadge = data\.userBadge \?\? null/);
+  assert.match(panel, /userBadge = data\.userBadge \?\? null|applyUserBadge\(data\.userBadge\)/);
   assert.match(panel, /function paintMessageBadge\(box, badge\)/);
+  assert.match(panel, /function applyUserBadge\(next\)/);
   assert.match(panel, /function openAboutMeSettings\(\)/);
   assert.match(panel, /settings\.html\?embedded=1&tab=aboutme/);
   assert.match(panel, /box\.dataset\.who = agentId === "__user" \? "user" : "partner"/);
   assert.match(panelCss, /\.msg-av \{[^}]*overflow: visible;/s, "角标要露在头像外头");
   assert.match(panelCss, /\.state-pin--free/);
   assert.match(panelCss, /\.state-pin--tired/);
+});
+
+test("她听歌自动挂「听歌中」，一起听优先，停了/散了落回手动那块（2026-12-18）", () => {
+  const own = { type: "common", id: "busy" };
+  assert.equal(resolveUserBadge({ own }).id, "busy", "没听歌时还是手动那块");
+  const listening = resolveUserBadge({ own, listening: true });
+  assert.equal(listening.id, "listening");
+  assert.equal(listening.label, "听歌中");
+  assert.equal(listening.auto, true);
+  assert.equal(listening.tone, "listening");
+  const joined = resolveUserBadge({ own, listening: true, joined: true });
+  assert.equal(joined.id, "together", "一起听顶掉听歌中");
+  assert.equal(joined.label, "一起听");
+  assert.equal(resolveUserBadge({ own: null }), null, "既没挂也没听歌就是空");
+
+  const togetherPrompt = userStatusPrompt(userMusicBadge({ joined: true }));
+  assert.match(togetherPrompt, /一起听/);
+  assert.match(togetherPrompt, /不是她亲手挂的/);
+  assert.doesNotMatch(togetherPrompt, /你自己挂了个状态|她自己挂了个状态/);
+  const listenPrompt = userStatusPrompt(userMusicBadge({ listening: true }));
+  assert.match(listenPrompt, /正在听歌/);
+  assert.match(listenPrompt, /听歌中/);
+});
+
+test("听歌状态跟着事实走：/partners 和 /profile 都给自动结果，手动状态不被覆盖", async (t) => {
+  const app = await bootChahuahui({ seed(store) {
+    store.setGlobalSettings({
+      weatherEnabled: false, rhythmProactiveEnabled: false,
+      userBadge: { type: "common", id: "busy" },
+    });
+  } });
+  t.after(() => rmSync(app.dataDir, { recursive: true, force: true }));
+
+  let res = await app.request("GET", "/partners");
+  assert.equal(res.body.userBadge.id, "busy");
+
+  // 开始放歌：她自己挂的「在忙」暂居幕后，头上自动摊「听歌中」。
+  res = await app.request("POST", "/music/playback", { json: { playing: true, trackId: "track-1" } });
+  assert.equal(res.status, 200);
+  assert.equal(res.body.userBadge.id, "listening");
+  res = await app.request("GET", "/partners");
+  assert.equal(res.body.userBadge.label, "听歌中");
+  let profile = await app.request("GET", "/profile");
+  assert.equal(profile.body.status.id, "busy", "存着的手动状态没被听歌改掉");
+  assert.equal(profile.body.autoStatus.id, "listening", "设置页另拿到自动状态作说明");
+
+  // 一起听（joined）优先于单独听的「听歌中」。
+  res = await app.request("POST", "/music/playback", { json: {
+    together: { agentId: "nova", state: "joined", by: "user", since: new Date().toISOString() },
+  } });
+  assert.equal(res.status, 200);
+  assert.equal(res.body.userBadge.id, "together");
+  res = await app.request("GET", "/partners");
+  assert.equal(res.body.userBadge.label, "一起听");
+  profile = await app.request("GET", "/profile");
+  assert.equal(profile.body.autoStatus.id, "together");
+
+  // 停歌、散场：自动状态收起来，露出原来手动挂的「在忙」。
+  res = await app.request("POST", "/music/playback", { json: { playing: false, together: null } });
+  assert.equal(res.status, 200);
+  assert.equal(res.body.userBadge.id, "busy");
+  res = await app.request("GET", "/partners");
+  assert.equal(res.body.userBadge.id, "busy");
+  profile = await app.request("GET", "/profile");
+  assert.equal(profile.body.autoStatus, null);
+
+  // 听歌状态不能手动存进预设表。
+  res = await app.request("POST", "/profile/status", { json: { status: { type: "common", id: "listening" } } });
+  assert.equal(res.status, 400);
 });

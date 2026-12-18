@@ -1562,6 +1562,7 @@
         lyricsAt: Math.round(seconds),
       }).then((data) => {
         if (data?.playback) musicPlayback = data.playback;
+        if (data?.userBadge !== undefined) applyUserBadge(data.userBadge);
         // 上报的回包里就带着一起听的状态：ta 刚答了邀请也会从这里回来。
         paintMusicTogether();
         // ta 那边把歌切走了（2026-12-03）：这份上报是旧那首，没被采信，
@@ -2071,6 +2072,7 @@
         });
         if (owner !== current || togetherInviteIdOf(opening) !== togetherInviteIdOf(musicPlayback?.together)) return false;
         if (data?.playback) musicPlayback = data.playback;
+        if (data?.userBadge !== undefined) applyUserBadge(data.userBadge);
         if (data?.queue) applyMusicQueue(data.queue);
         paintMusicTogether();
         paintMusicTracks();
@@ -2139,6 +2141,7 @@
       if (!current) return false;
       try {
         const data = await api("POST", "music/together", { action: "leave", agentId: current });
+        if (data?.userBadge !== undefined) applyUserBadge(data.userBadge);
         if (data?.queue) {
           applyRestoredMusic(data);
           setStatus(data.queue.tracks?.length
@@ -2168,6 +2171,7 @@
     async function cancelListenInvite() {
       try {
         const data = await api("POST", "music/together", { action: "end" });
+        if (data?.userBadge !== undefined) applyUserBadge(data.userBadge);
         if (data?.queue) {
           applyRestoredMusic(data);
           setStatus("这一场散了，你自己的歌单回来了（先停着，想听再点）");
@@ -2193,6 +2197,7 @@
         });
         if (togetherInviteIdOf(together) !== togetherInviteIdOf(musicPlayback?.together)) return false;
         if (data?.playback) musicPlayback = data.playback;
+        if (data?.userBadge !== undefined) applyUserBadge(data.userBadge);
         paintMusicTogether();
         setStatus("跟 ta 说了这次先不听了");
         return true;
@@ -2216,6 +2221,7 @@
         if (current !== agentId || musicTrack?.id !== track.id || el.musicAudio.paused) return;
         const data = await api("POST", "music/together", { action: "invite", agentId, trackId: track.id });
         if (data?.playback) musicPlayback = data.playback;
+        if (data?.userBadge !== undefined) applyUserBadge(data.userBadge);
         paintMusicTogether();
         // 邀请现在会落进消息流（2026-12-03）：重新拉一遍，让那张卡当场出现在聊天里。
         await reloadCurrentThread();
@@ -3930,7 +3936,9 @@
           : code === 3 ? "解不开这个音频"
             : "播放器出错了";
       setStatus(`${hint}（${code || "未知"}）`);
-      void api("POST", "music/playback", { playing: false }).catch(() => {});
+      void api("POST", "music/playback", { playing: false }).then((data) => {
+        if (data?.userBadge !== undefined) applyUserBadge(data.userBadge);
+      }).catch(() => {});
     });
 
     function renderEmojiGrid() {
@@ -5551,6 +5559,12 @@
       for (const box of el.stream.querySelectorAll(".msg-av")) {
         paintMessageBadge(box, box.dataset.who === "user" ? userBadge : currentPartnerBadge());
       }
+    }
+
+    /** 接后端给的「我的状态」：听歌/一起听会自动顶上来，歌停了/散了又落回手动那块（2026-12-18）。 */
+    function applyUserBadge(next) {
+      userBadge = next && typeof next === "object" ? next : null;
+      refreshMessageAvatarBadges();
     }
 
     /** 这条消息是谁发的头像（她自己的走 __user，伙伴的走ta的 id）。 */
@@ -8253,7 +8267,7 @@
       const data = await api("GET", "partners");
       if (loadSeq !== partnersLoadSeq || orderRevision !== partnerOrderRevision || draggedPartnerId || orderSavePending) return;
       partners = data.partners || [];
-      userBadge = data.userBadge ?? null;
+      applyUserBadge(data.userBadge);
       lastPartnerId = data.lastPartnerId || null;
       if (current) {
         const activePartner = partners.find((p) => p.id === current);
@@ -8487,6 +8501,7 @@
     async function refreshMusicTogether() {
       try {
         const data = await api("GET", "music/queue");
+        if (data?.userBadge !== undefined) applyUserBadge(data.userBadge);
         const prevMine = current && musicPlayback?.together?.agentId === current ? musicPlayback.together : null;
         const wasJoined = prevMine?.state === "joined";
         if (data?.playback) musicPlayback = data.playback;
