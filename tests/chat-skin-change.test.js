@@ -61,6 +61,42 @@ test("普通聊天聊到气泡：放权日能挑一套新的，候选带样子�
   assert.equal(change.recent.at(-1).from, "art-capybara");
 });
 
+test("她点名让换且隔天不到 48 小时：仍能挑光效换掉，不再卡在心情候选里", async (t) => {
+  const now = new Date();
+  const prev = new Date(now.getTime() - 22 * 3600_000);
+  const app = await bootChahuahui({
+    seed(store) {
+      store.setPartnerSettings(AGENT, {
+        phone: { holding: true, untilMs: now.getTime() + 3600_000 },
+        rhythm: { readMinMs: 1, readMaxMs: 2 },
+        voice: { enabled: false },
+      });
+      store.savePartnerMood(AGENT, { moodId: "annoyed", date: dayKey(now), settledAt: now.toISOString() });
+      store.savePartnerSkinBook(AGENT, { skin: "art-pixelcat", moodId: "annoyed", dayKey: dayKey(now), pickedAt: now.toISOString() });
+      store.saveSkinChangeBook(AGENT, {
+        lastSelfAt: prev.toISOString(),
+        recent: [{ at: prev.toISOString(), from: "ill-croc", to: "art-mintlime", moodId: "calm", valence: 0 }],
+        hers: { skin: null, at: null, changedAt: null },
+      });
+    },
+  });
+  t.after(() => fs.rmSync(app.dataDir, { recursive: true, force: true }));
+  const res = await app.request("POST", "/turns", {
+    json: { agentId: AGENT, watching: true, text: "光效的那几款，你选一个你喜欢的换上吧？", clientMessageId: "chat_skin_request_0001" },
+  });
+  assert.equal(res.status, 200);
+  const call = await app.models.waitForCallWhere((request) => String(request.systemPrompt ?? "").includes(CHAT_SCENE), "普通聊天请求");
+  const prompt = String(call.request.systemPrompt ?? "");
+  assert.match(prompt, /明确让你自己挑一套喜欢的气泡换上/);
+  assert.match(prompt, /liuli（光效·琉璃/);
+  assert.match(prompt, /\[换气泡:/);
+
+  app.models.release(call, "那我挑琉璃，干净耐看。\n[换气泡: liuli]");
+  await waitFor(() => app.store.getPartnerSkinBook(AGENT).skin === "liuli", "伙伴在点名请求里换到琉璃");
+  const reply = app.store.getThread(AGENT).messages.filter((row) => row.role === "assistant").at(-1);
+  assert.doesNotMatch(String(reply?.text ?? ""), /换气泡/u, "标记不能漏进正文");
+});
+
 test("没聊气泡也没放权：回复里的换气泡标记只会被剥掉，不会真换", async (t) => {
   const app = await bootChahuahui({ seed(store) { seed(store, { moodId: "tired", skinMood: "tired" }); } });
   t.after(() => fs.rmSync(app.dataDir, { recursive: true, force: true }));

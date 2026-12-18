@@ -74,7 +74,7 @@ import {
 import { createStore, createDiagnostics } from "./lib/store.js";
 import { BUBBLE_SKINS, BUBBLE_SKIN_GROUPS, normalizeBubbleSkin, PARTNER_SKIN_IDS } from "./lib/bubble-skins.js";
 import { pickPartnerSkin } from "./lib/bubble-skin-mood.js";
-import { planSkinChange, bubbleContextText, parseSkinChange, noteSelfSkinChange, noteHerSkin, herSkinJustChanged } from "./lib/skin-change.js";
+import { planSkinChange, bubbleContextText, parseSkinChange, noteSelfSkinChange, noteHerSkin, herSkinJustChanged, asksBubbleChange } from "./lib/skin-change.js";
 import { registerUsageQuery } from "./lib/usage-query.js";
 import { collectUsage } from "./lib/usage-stats.js";
 import { recordUsageCall } from "./lib/usage-book.js";
@@ -12254,13 +12254,17 @@ export function apply(ctx) {
     const chatSkinChangeBook = store.getSkinChangeBook(agentId);
     // 只看这轮聊天有没有聊到气泡；scene.skin 还会被「她刚换了自己的皮肤」带真，
     // 那种时候不该凭空多给伙伴一次换装名额。
-    const chatBubbleTopic = /气泡|皮肤|聊天框|对话框|聊天背景/u.test(memoryQuery);
+    // 她明确让 ta 自己换（「你选一个换上吧」「得你自己换呀」）时单独认成 request：
+    // 候选放宽到全部款、也不被 48 小时间隔卡死，但一天一次 / 一周三回照旧。
+    const chatBubbleRequest = asksBubbleChange(latestUser?.text);
+    const chatBubbleTopic = chatBubbleRequest || /气泡|皮肤|聊天框|对话框|聊天背景/u.test(memoryQuery);
     const chatSkinPlan = planSkinChange({
       skinBook: chatSkinBook,
       moodDay: store.getTodayMood(agentId, { now: chatSkinNow, sleepHours: hoursToday(store.getPartnerSettings(agentId)?.sleep, chatSkinNow) }),
       changeBook: chatSkinChangeBook,
       now: chatSkinNow,
       allowTopic: chatBubbleTopic,
+      allowRequest: chatBubbleRequest,
     });
     const systemPromptBase = buildSystemPrompt({
       scene,
@@ -12292,7 +12296,7 @@ export function apply(ctx) {
       // ta 自己这会儿在听什么（2026-12-04）：分别听，不是一起听。
       musicSelfText: selfMusicContextText(agentId),
       // 气泡：她知道两边现在各穿什么；放权日也把候选和标记交给她，聊天里同样能自己换一套。
-      skinText: (scene.skin || chatSkinPlan.allowed || chatHerSkin.changed) && bubbleContextText({
+      skinText: (scene.skin || chatBubbleTopic || chatSkinPlan.allowed || chatHerSkin.changed) && bubbleContextText({
         mine: chatSkinBook.skin ?? null,
         hers: chatHerSkin.herSkin,
         hersChanged: chatHerSkin.changed,

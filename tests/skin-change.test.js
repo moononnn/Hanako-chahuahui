@@ -8,7 +8,7 @@ import { skinsForMood, bubbleSkinById } from '../lib/bubble-skins.js';
 import {
   VALENCE_JUMP, SELF_CHANGE_GAP_MS, SELF_CHANGE_WEEK_MAX, SKIN_CHANGE_MARK, HER_CHANGE_WINDOW_MS,
   readSkinChangeBook, planSkinChange, parseSkinChange, bubbleContextText,
-  noteSelfSkinChange, noteHerSkin, herSkinJustChanged,
+  noteSelfSkinChange, noteHerSkin, herSkinJustChanged, asksBubbleChange,
 } from '../lib/skin-change.js';
 
 /** 气泡换装的自主权（2026-11-26）：只在心情跨线那天放权，一天一次、两天一间隔、一周三回封顶。 */
@@ -154,6 +154,54 @@ test('最近上新的气泡写进提示词：候选里标出来，愿意试新�
   assert.equal(stale.fresh.length, 0);
   const staleText = bubbleContextText({ mine: 'art-capybara', hers: 'jiguang', plan: stale, herName: '她' });
   assert.doesNotMatch(staleText, /最近上新/);
+});
+
+test('认得出她明确让换气泡的说法，但不把随口夸气泡当成命令', () => {
+  assert.equal(asksBubbleChange('光效的那几款，你选一个你喜欢的换上吧？'), true);
+  assert.equal(asksBubbleChange('我可给你换不了，得你自己换呀'), true);
+  assert.equal(asksBubbleChange('你换个气泡试试'), true);
+  assert.equal(asksBubbleChange('把气泡换成极光'), true);
+  assert.equal(asksBubbleChange('这个气泡挺好看'), false);
+  assert.equal(asksBubbleChange('晚上吃的啥呀'), false);
+});
+
+test('她明确让换气泡：跨当天心情候选、跳过 48 小时间隔，仍守一天一次', () => {
+  const now = new Date('2026-12-18T15:15:00+08:00');
+  const book = {
+    lastSelfAt: '2026-12-17T08:28:45.529Z',
+    recent: [{ at: '2026-12-17T08:28:45.529Z', from: 'ill-croc', to: 'art-mintlime', moodId: 'calm', valence: 0 }],
+    hers: { skin: 'zheguang', at: '2026-12-18T07:08:49.708Z', changedAt: '2026-12-18T07:08:49.708Z' },
+  };
+  const plan = planSkinChange({
+    skinBook: skinBook('art-pixelcat', 'annoyed', '2026-12-17T22:54:07.976Z'),
+    moodDay: moodDay('annoyed', { date: '2026-12-18' }),
+    changeBook: book, now, allowTopic: true, allowRequest: true,
+  });
+  assert.equal(plan.allowed, true);
+  assert.equal(plan.reason, 'request');
+  assert.equal(plan.requested, true);
+  // 今天心情「烦躁」原本只配像素小橘（还正穿在身上），点名让换后应放宽到全部候选
+  assert.ok(plan.pool.some((row) => row.id === 'liuli'), '光效款要能挑');
+  assert.ok(plan.pool.some((row) => row.id === 'zheguang'), '其他光效也要能挑');
+  assert.ok(plan.pool.every((row) => row.id !== 'art-pixelcat'), '身上这套仍排除');
+  const text = bubbleContextText({ mine: 'art-pixelcat', hers: 'zheguang', plan, herName: '她' });
+  assert.match(text, /明确让你自己挑一套喜欢的气泡换上/);
+  assert.match(text, /liuli（光效·琉璃/);
+  assert.match(text, /别假装已经换好了/);
+
+  // 同一天再点名也不给第二次；且要提前说穿换不了，别再答应或假装换了
+  const used = noteSelfSkinChange(book, { from: 'art-pixelcat', to: 'liuli', moodId: 'annoyed', valence: -0.59, now });
+  const again = planSkinChange({
+    skinBook: skinBook('liuli', 'annoyed', now.toISOString()),
+    moodDay: moodDay('annoyed', { date: '2026-12-18' }),
+    changeBook: used, now: new Date(now.getTime() + 3600_000), allowRequest: true,
+  });
+  assert.equal(again.allowed, false);
+  assert.equal(again.reason, 'already-today');
+  assert.equal(again.requested, true);
+  const blockedText = bubbleContextText({ mine: 'liuli', hers: 'zheguang', plan: again, herName: '她' });
+  assert.match(blockedText, /今天已经自己换过一次了/);
+  assert.match(blockedText, /别假装已经换了/);
 });
 
 test('普通聊天她聊到气泡：不跨心境线也可放行，但冷却照旧', () => {
