@@ -5619,8 +5619,9 @@
       const visual = badgeVisual(badge);
       pin.className = `state-pin state-pin--${visual.tone}`;
       pin.replaceChildren(makeBadgeIcon(visual.icon));
-      const desc = String(badge?.description ?? "").trim();
-      pin.dataset.tip = desc ? `${label} · ${desc}` : label;
+      const tip = badgeTipText(badge);
+      if (tip) pin.dataset.tip = tip; else delete pin.dataset.tip;
+      pin.removeAttribute("title");
       pin.setAttribute("role", "img");
       pin.setAttribute("aria-label", `当前状态：${label}`);
     }
@@ -8084,6 +8085,14 @@
       return svg;
     }
 
+    /** 徽章与头像角标共用的悬停文字：跟聊天头像角标一样，写成「名字 · 说明」。 */
+    function badgeTipText(badge) {
+      const label = String(badge?.title || badge?.label || "").trim();
+      const desc = String(badge?.description ?? "").trim();
+      if (label && desc) return `${label} · ${desc}`;
+      return label || desc;
+    }
+
     function paintStatePin(node, badge) {
       if (!node) return;
       const label = String(badge?.title || badge?.label || "").trim();
@@ -8092,7 +8101,9 @@
       node.replaceChildren();
       if (label) node.appendChild(makeBadgeIcon(visual.icon));
       node.className = `state-pin state-pin--${visual.tone}`;
-      node.title = label ? `当前状态：${label}` : "";
+      const tip = badgeTipText(badge);
+      if (tip) node.dataset.tip = tip; else delete node.dataset.tip;
+      node.removeAttribute("title");
       node.setAttribute("aria-label", label ? `当前状态：${label}` : "当前状态未知");
     }
 
@@ -8112,7 +8123,9 @@
         text.textContent = label;
         node.append(mark, text);
       }
-      node.title = String(badge?.description || "").trim() || (label ? `当前状态：${label}` : "");
+      const tip = badgeTipText(badge);
+      if (tip) node.dataset.tip = tip; else delete node.dataset.tip;
+      node.removeAttribute("title");
       node.setAttribute("aria-label", label ? `当前状态：${label}` : "当前状态未知");
     }
 

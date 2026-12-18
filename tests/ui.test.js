@@ -3558,3 +3558,16 @@ test("状态徽章 B 版：软胶囊 + 小圆片，所有状态各有动效（20
   assert.match(mobileClient, /away: \["M4\.8 19\.2 5\.6 15\.4/);
   assert.match(mobileClient, /listening: \["M7 8v8", "M12 5v14", "M17 9v6"\]/);
 });
+
+test("状态徽章与头像角标整颗可悬停：走自绘提示，格式跟聊天头像一致（2026-12-18）", () => {
+  const tipFn = panel.slice(panel.indexOf("function badgeTipText"), panel.indexOf("async function savePartnerOrder"));
+  assert.match(tipFn, /if \(label && desc\) return `\$\{label\} · \$\{desc\}`;/, "提示写成「状态名 · 说明」");
+  assert.match(tipFn, /function paintStatePin\(node, badge\)/);
+  assert.match(tipFn, /function paintStateBadge\(node, badge\)/);
+  assert.equal((tipFn.match(/node\.dataset\.tip = tip; else delete node\.dataset\.tip;/g) || []).length, 2, "整颗胶囊和头像角标都挂 data-tip");
+  assert.match(tipFn, /node\.removeAttribute\("title"\)/g, "不能再留原生 title");
+  assert.doesNotMatch(tipFn, /node\.title =/, "悬停提示不再走系统灰框");
+  assert.match(panel, /pin\.dataset\.tip = tip; else delete pin\.dataset\.tip;/);
+  assert.match(panel, /event\.target\?\.closest\?\.\("\[data-tip\]"\)/);
+  assert.match(panelCss, /\.app-tip \{[\s\S]*?background: rgba\(50, 63, 56, \.95\);/);
+});
