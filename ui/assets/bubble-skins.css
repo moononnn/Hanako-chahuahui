@@ -1310,6 +1310,277 @@
 }
 
 /* ============================================================
+   2026-12-18 光效 · 流萤 / 珠贝
+   流萤：暮色苔绿水彩壳，萤火分五层各自游动、错开明灭；
+   珠贝：暖奶白珠母贝壳，边沿粉蓝紫珠光呼吸，上面铺细碎闪粉。
+   两张壳都出自生图，归一 768 宽存 WebP；我侧尾巴右下，伙伴侧镜像到左下。
+   ============================================================ */
+[data-me-skin="liuying"] {
+  --skin-me-bg: transparent;
+  --skin-me-border-color: transparent;
+  --skin-me-fg: #f7f1dc;
+  --skin-me-shadow: none;
+}
+[data-ta-skin="liuying"] {
+  --skin-ta-bg: transparent;
+  --skin-ta-border-color: transparent;
+  --skin-ta-fg: #f8f3e3;
+  --skin-ta-shadow: none;
+}
+[data-me-skin="zhubei"] {
+  --skin-me-bg: transparent;
+  --skin-me-border-color: transparent;
+  --skin-me-fg: #57494c;
+  --skin-me-shadow: none;
+}
+[data-ta-skin="zhubei"] {
+  --skin-ta-bg: transparent;
+  --skin-ta-border-color: transparent;
+  --skin-ta-fg: #594b4e;
+  --skin-ta-shadow: none;
+}
+
+:is(
+  [data-me-skin="liuying"] .row.me .bubble,
+  [data-ta-skin="liuying"] .row.ta .bubble,
+  [data-me-skin="zhubei"] .row.me .bubble,
+  [data-ta-skin="zhubei"] .row.ta .bubble
+) {
+  position: relative;
+  isolation: isolate;
+  overflow: visible;
+  padding: 9px 18px;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+:is(
+  .skin-sample-bubble[data-me-skin="liuying"].me,
+  .skin-sample-bubble[data-ta-skin="liuying"].ta,
+  .skin-sample-bubble[data-me-skin="zhubei"].me,
+  .skin-sample-bubble[data-ta-skin="zhubei"].ta
+) {
+  position: relative;
+  isolation: isolate;
+  overflow: visible;
+  padding: 5px 13px;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+
+[data-me-skin="liuying"] .row.me .bubble,
+[data-ta-skin="liuying"] .row.ta .bubble { --water-unit: .15; }
+.skin-sample-bubble[data-me-skin="liuying"].me,
+.skin-sample-bubble[data-ta-skin="liuying"].ta { --water-unit: .105; }
+[data-me-skin="zhubei"] .row.me .bubble,
+[data-ta-skin="zhubei"] .row.ta .bubble { --water-unit: .17; }
+.skin-sample-bubble[data-me-skin="zhubei"].me,
+.skin-sample-bubble[data-ta-skin="zhubei"].ta { --water-unit: .12; }
+
+:is(
+  [data-me-skin="liuying"] .row.me .bubble,
+  [data-ta-skin="liuying"] .row.ta .bubble,
+  [data-me-skin="zhubei"] .row.me .bubble,
+  [data-ta-skin="zhubei"] .row.ta .bubble,
+  .skin-sample-bubble[data-me-skin="liuying"].me,
+  .skin-sample-bubble[data-ta-skin="liuying"].ta,
+  .skin-sample-bubble[data-me-skin="zhubei"].me,
+  .skin-sample-bubble[data-ta-skin="zhubei"].ta
+)::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  border-style: solid;
+  border-color: transparent;
+  border-image-repeat: stretch;
+  pointer-events: none;
+}
+
+[data-me-skin="liuying"] .row.me .bubble::before,
+.skin-sample-bubble[data-me-skin="liuying"].me::before { border-image-source: url("light-bubbles/liuying-me.webp"); }
+[data-ta-skin="liuying"] .row.ta .bubble::before,
+.skin-sample-bubble[data-ta-skin="liuying"].ta::before { border-image-source: url("light-bubbles/liuying-ta.webp"); }
+:is(
+  [data-me-skin="liuying"] .row.me .bubble,
+  [data-ta-skin="liuying"] .row.ta .bubble,
+  .skin-sample-bubble[data-me-skin="liuying"].me,
+  .skin-sample-bubble[data-ta-skin="liuying"].ta
+)::before {
+  border-image-slice: 96 176 112 142 fill;
+  border-image-width: calc(96 * var(--water-unit) * 1px) calc(176 * var(--water-unit) * 1px) calc(112 * var(--water-unit) * 1px) calc(142 * var(--water-unit) * 1px);
+  filter: drop-shadow(0 5px 12px rgba(8, 32, 28, .28));
+}
+
+[data-me-skin="zhubei"] .row.me .bubble::before,
+.skin-sample-bubble[data-me-skin="zhubei"].me::before { border-image-source: url("light-bubbles/zhubei-me.webp"); }
+[data-ta-skin="zhubei"] .row.ta .bubble::before,
+.skin-sample-bubble[data-ta-skin="zhubei"].ta::before { border-image-source: url("light-bubbles/zhubei-ta.webp"); }
+:is(
+  [data-me-skin="zhubei"] .row.me .bubble,
+  [data-ta-skin="zhubei"] .row.ta .bubble,
+  .skin-sample-bubble[data-me-skin="zhubei"].me,
+  .skin-sample-bubble[data-ta-skin="zhubei"].ta
+)::before {
+  border-image-slice: 68 122 78 124 fill;
+  border-image-width: calc(68 * var(--water-unit) * 1px) calc(122 * var(--water-unit) * 1px) calc(78 * var(--water-unit) * 1px) calc(124 * var(--water-unit) * 1px);
+  filter: drop-shadow(0 5px 11px rgba(120, 96, 108, .16));
+}
+
+:is(
+  [data-me-skin="liuying"] .row.me .bubble,
+  [data-ta-skin="liuying"] .row.ta .bubble,
+  [data-me-skin="zhubei"] .row.me .bubble,
+  [data-ta-skin="zhubei"] .row.ta .bubble,
+  .skin-sample-bubble[data-me-skin="liuying"].me,
+  .skin-sample-bubble[data-ta-skin="liuying"].ta,
+  .skin-sample-bubble[data-me-skin="zhubei"].me,
+  .skin-sample-bubble[data-ta-skin="zhubei"].ta
+)::after {
+  content: "";
+  position: absolute;
+  width: auto;
+  height: auto;
+  overflow: hidden;
+  transform: none;
+  z-index: -1;
+  pointer-events: none;
+}
+
+/* 流萤：五只萤火各自注册透明度变量，按不同节奏明灭；
+   同一层上让背景位置各自绕小圈慢慢游，不做整层平移光带。 */
+@property --liuying-a { syntax: "<number>"; inherits: false; initial-value: .8; }
+@property --liuying-b { syntax: "<number>"; inherits: false; initial-value: .68; }
+@property --liuying-c { syntax: "<number>"; inherits: false; initial-value: .74; }
+@property --liuying-d { syntax: "<number>"; inherits: false; initial-value: .7; }
+@property --liuying-e { syntax: "<number>"; inherits: false; initial-value: .62; }
+:is(
+  [data-me-skin="liuying"] .row.me .bubble,
+  [data-ta-skin="liuying"] .row.ta .bubble,
+  .skin-sample-bubble[data-me-skin="liuying"].me,
+  .skin-sample-bubble[data-ta-skin="liuying"].ta
+)::after {
+  inset: calc(25 * var(--water-unit) * 1px) calc(76 * var(--water-unit) * 1px) calc(29 * var(--water-unit) * 1px);
+  border-radius: calc(72 * var(--water-unit) * 1px);
+  mix-blend-mode: screen;
+  background-image:
+    radial-gradient(circle at 11% 31%, rgba(255, 245, 170, var(--liuying-a)) 0 1px, rgba(190, 255, 120, var(--liuying-a)) 2.2px, rgba(170, 255, 100, 0) 8px),
+    radial-gradient(circle at 89% 39%, rgba(240, 255, 168, var(--liuying-b)) 0 1px, rgba(170, 245, 120, var(--liuying-b)) 2.2px, rgba(150, 235, 100, 0) 8px),
+    radial-gradient(circle at 18% 76%, rgba(255, 224, 116, var(--liuying-c)) 0 1px, rgba(255, 200, 90, var(--liuying-c)) 2.2px, rgba(255, 190, 80, 0) 8px),
+    radial-gradient(circle at 82% 78%, rgba(220, 255, 157, var(--liuying-d)) 0 1px, rgba(170, 240, 110, var(--liuying-d)) 2.2px, rgba(150, 230, 100, 0) 8px),
+    radial-gradient(circle at 50% 14%, rgba(255, 247, 194, var(--liuying-e)) 0 .95px, rgba(230, 250, 150, var(--liuying-e)) 2.1px, rgba(210, 245, 130, 0) 7.5px);
+  background-size: 100% 100%;
+  background-repeat: no-repeat;
+  background-position: 0.0px 3.4px, 4.2px -0.5px, -1.7px -2.9px, -3.8px 0.0px, 2.8px -2.9px;
+  animation:
+    liuying-firefly-a 3.8s ease-in-out -0.3s infinite,
+    liuying-firefly-b 4.5s ease-in-out -1.5s infinite,
+    liuying-firefly-c 5.2s ease-in-out -2.6s infinite,
+    liuying-firefly-d 4.1s ease-in-out -0.9s infinite,
+    liuying-firefly-e 4.9s ease-in-out -3.4s infinite,
+    liuying-wander 11s ease-in-out infinite;
+}
+@keyframes liuying-firefly-a {
+  0%, 100% { --liuying-a: .06; }
+  18% { --liuying-a: .3; }
+  45% { --liuying-a: 1; }
+  60% { --liuying-a: .86; }
+  79% { --liuying-a: .16; }
+}
+@keyframes liuying-firefly-b {
+  0%, 100% { --liuying-b: .05; }
+  22% { --liuying-b: .26; }
+  39% { --liuying-b: .94; }
+  55% { --liuying-b: .78; }
+  74% { --liuying-b: .18; }
+}
+@keyframes liuying-firefly-c {
+  0%, 100% { --liuying-c: .08; }
+  16% { --liuying-c: .36; }
+  47% { --liuying-c: 1; }
+  63% { --liuying-c: .84; }
+  82% { --liuying-c: .14; }
+}
+@keyframes liuying-firefly-d {
+  0%, 100% { --liuying-d: .06; }
+  20% { --liuying-d: .28; }
+  41% { --liuying-d: .9; }
+  57% { --liuying-d: .74; }
+  76% { --liuying-d: .16; }
+}
+@keyframes liuying-firefly-e {
+  0%, 100% { --liuying-e: .05; }
+  24% { --liuying-e: .32; }
+  52% { --liuying-e: .98; }
+  68% { --liuying-e: .82; }
+  86% { --liuying-e: .14; }
+}
+@keyframes liuying-wander {
+  0% { background-position: 0.0px 3.4px, 4.2px -0.5px, -1.7px -2.9px, -3.8px 0.0px, 2.8px -2.9px; }
+  25% { background-position: 5.0px 0.0px, -0.5px -3.8px, -5.3px 0.9px, 0.0px 4.2px, -3.9px -2.1px; }
+  50% { background-position: 0.0px -3.4px, -4.2px 0.5px, 1.7px 2.9px, 3.8px 0.0px, -2.8px 2.9px; }
+  75% { background-position: -5.0px 0.0px, 0.5px 3.8px, 5.3px -0.9px, 0.0px -4.2px, 3.9px 2.1px; }
+  100% { background-position: 0.0px 3.4px, 4.2px -0.5px, -1.7px -2.9px, -3.8px 0.0px, 2.8px -2.9px; }
+}
+
+/* 珠贝：边沿两团粉/蓝珠光慢慢呼吸；细碎闪粉是一张循环动画 WebP，
+   小星芒和细闪点各自错峰亮起，像珠母贝壳上撒了一层闪粉。 */
+@property --zhubei-g1 { syntax: "<number>"; inherits: false; initial-value: .34; }
+@property --zhubei-g2 { syntax: "<number>"; inherits: false; initial-value: .3; }
+:is(
+  [data-me-skin="zhubei"] .row.me .bubble,
+  [data-ta-skin="zhubei"] .row.ta .bubble,
+  .skin-sample-bubble[data-me-skin="zhubei"].me,
+  .skin-sample-bubble[data-ta-skin="zhubei"].ta
+)::after {
+  inset: calc(14 * var(--water-unit) * 1px) calc(68 * var(--water-unit) * 1px);
+  border-radius: calc(86 * var(--water-unit) * 1px);
+  mix-blend-mode: normal;
+  background:
+    url("light-bubbles/zhubei-glitter.webp") 0 50% / auto 100% repeat-x,
+    radial-gradient(ellipse 34% 64% at 7% 38%, rgba(255, 193, 220, var(--zhubei-g1)) 0, rgba(255, 193, 220, 0) 70%) 0 0 / 100% 100% no-repeat,
+    radial-gradient(ellipse 32% 64% at 93% 62%, rgba(162, 211, 246, var(--zhubei-g2)) 0, rgba(162, 211, 246, 0) 72%) 100% 100% / 100% 100% no-repeat;
+  animation:
+    zhubei-sheen-a 7.2s ease-in-out -1.0s infinite,
+    zhubei-sheen-b 8.6s ease-in-out -2.8s infinite;
+}
+@keyframes zhubei-sheen-a {
+  0%, 100% { --zhubei-g1: .22; }
+  46% { --zhubei-g1: .72; }
+  72% { --zhubei-g1: .56; }
+}
+@keyframes zhubei-sheen-b {
+  0%, 100% { --zhubei-g2: .18; }
+  54% { --zhubei-g2: .68; }
+  80% { --zhubei-g2: .52; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :is(
+    [data-me-skin="liuying"] .row.me .bubble,
+    [data-ta-skin="liuying"] .row.ta .bubble,
+    [data-me-skin="zhubei"] .row.me .bubble,
+    [data-ta-skin="zhubei"] .row.ta .bubble,
+    .skin-sample-bubble[data-me-skin="liuying"].me,
+    .skin-sample-bubble[data-ta-skin="liuying"].ta,
+    .skin-sample-bubble[data-me-skin="zhubei"].me,
+    .skin-sample-bubble[data-ta-skin="zhubei"].ta
+  )::after { animation: none; }
+  :is(
+    [data-me-skin="zhubei"] .row.me .bubble::after,
+    [data-ta-skin="zhubei"] .row.ta .bubble::after,
+    .skin-sample-bubble[data-me-skin="zhubei"].me::after,
+    .skin-sample-bubble[data-ta-skin="zhubei"].ta::after
+  ) { background-image: url("light-bubbles/zhubei-glitter-still.png"), radial-gradient(ellipse 34% 64% at 7% 38%, rgba(255, 193, 220, var(--zhubei-g1)) 0, rgba(255, 193, 220, 0) 70%), radial-gradient(ellipse 32% 64% at 93% 62%, rgba(162, 211, 246, var(--zhubei-g2)) 0, rgba(162, 211, 246, 0) 72%); }
+  .skin-pick:has(.skin-sample-bubble:is([data-me-skin="liuying"], [data-ta-skin="liuying"], [data-me-skin="zhubei"], [data-ta-skin="zhubei"])) .skin-pick-text small::after {
+    content: "系统已减少动态，当前静态显示。";
+    display: block;
+    margin-top: 4px;
+  }
+}
+
+/* ============================================================
    插画气泡：四款带角色角的气泡（2026-11-12 新增）
    ------------------------------------------------------------
    只用 CSS：没有脚本、没有 SVG、没有滤镜、没有 SMIL，动效是原生动画图。

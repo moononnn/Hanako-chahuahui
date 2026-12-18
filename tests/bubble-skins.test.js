@@ -32,7 +32,7 @@ test("气泡装扮只认白名单里那几套，认不出的一律回留白", ()
     "art-rabbit", "art-capybara", "art-chick", "art-jellyfish",
     "art-mossdeer", "art-paperduck", "art-patchbear", "art-pixelcat",
     "art-silldaisy", "art-lilybird", "art-mintlime", "art-mintchime", "art-crochetflower",
-    "rainbow", "liuli", "zheguang", "xinghe", "jinbo", "jiguang",
+    "rainbow", "liuli", "zheguang", "xinghe", "jinbo", "jiguang", "liuying", "zhubei",
   ]);
   // 2026-12-07 下架 px-heart（像素方框）：随包字体授权不符，整款拿掉
   assert.equal(normalizeBubbleSkin("px-heart"), "plain", "像素方框已下架");
@@ -87,11 +87,11 @@ test("最近上新的气泡有标记，14 天内给伙伴提示、过期自动�
   const fresh = freshBubbleSkins(new Date(2026, 11, 18, 10));
   assert.deepEqual(fresh.map((skin) => skin.id), [
     "qunqing", "shiqing", "shilv", "zhilv", "tenghuang", "zhusha", "yanzhi",
-    "liuli", "zheguang", "xinghe", "jinbo", "jiguang",
+    "liuli", "zheguang", "xinghe", "jinbo", "jiguang", "liuying", "zhubei",
   ]);
   assert.ok(fresh.every((skin) => Array.isArray(skin.moods) && skin.moods.length), "上新的款得是伙伴能挑的");
   assert.equal(freshBubbleSkins(new Date(2026, 10, 18, 10)).length, 0, "上新之前不该算在内");
-  assert.equal(freshBubbleSkins(new Date(2027, 0, 1, 10)).length, 12, "第 14 天还在窗口里");
+  assert.equal(freshBubbleSkins(new Date(2027, 0, 1, 10)).length, 14, "第 14 天还在窗口里");
   assert.equal(freshBubbleSkins(new Date(2027, 0, 2, 10)).length, 0, "满 15 天自动过期");
 });
 
@@ -233,17 +233,17 @@ test("国画淡彩七款只换颜色，两侧变量齐全、不挂动画", () =>
   assert.equal(normalizeBubbleSkin("zheshi"), "plain");
 });
 
-test("水光与星河金箔极光都走生图壳九切片，各有动画和减少动态回退", () => {
-  for (const id of ["liuli", "zheguang", "xinghe", "jinbo", "jiguang"]) {
+test("水光、星河金箔极光、流萤珠贝都走生图壳九切片，各有动画和减少动态回退", () => {
+  for (const id of ["liuli", "zheguang", "xinghe", "jinbo", "jiguang", "liuying", "zhubei"]) {
     const skin = BUBBLE_SKINS.find((row) => row.id === id);
     assert.equal(skin?.group, "effects", `${id} 得在光效组`);
     assert.ok(skin?.moods?.length, `${id} 得给伙伴留心情`);
   }
-  for (const file of ["liuli-me.webp", "liuli-ta.webp", "zheguang.webp", "xinghe-me.webp", "xinghe-ta.webp", "jinbo-me.webp", "jinbo-ta.webp", "jiguang.webp", "jiguang-ribbons.webp", "jiguang-ribbons-still.png"]) {
+  for (const file of ["liuli-me.webp", "liuli-ta.webp", "zheguang.webp", "xinghe-me.webp", "xinghe-ta.webp", "jinbo-me.webp", "jinbo-ta.webp", "jiguang.webp", "jiguang-ribbons.webp", "jiguang-ribbons-still.png", "liuying-me.webp", "liuying-ta.webp", "zhubei-me.webp", "zhubei-ta.webp", "zhubei-glitter.webp", "zhubei-glitter-still.png"]) {
     const p = new URL(`../ui/assets/light-bubbles/${file}`, import.meta.url);
     assert.ok(fs.existsSync(p), `缺素材 ${file}`);
   }
-  for (const url of ["liuli-me.webp", "liuli-ta.webp", "zheguang.webp", "xinghe-me.webp", "xinghe-ta.webp", "jinbo-me.webp", "jinbo-ta.webp", "jiguang.webp", "jiguang-ribbons.webp", "jiguang-ribbons-still.png"]) {
+  for (const url of ["liuli-me.webp", "liuli-ta.webp", "zheguang.webp", "xinghe-me.webp", "xinghe-ta.webp", "jinbo-me.webp", "jinbo-ta.webp", "jiguang.webp", "jiguang-ribbons.webp", "jiguang-ribbons-still.png", "liuying-me.webp", "liuying-ta.webp", "zhubei-me.webp", "zhubei-ta.webp", "zhubei-glitter.webp", "zhubei-glitter-still.png"]) {
     assert.ok(skinsCss.includes(`url("light-bubbles/${url}")`), `样式表没引用 ${url}`);
   }
   assert.match(skinsCss, /border-image-slice: 78 124 88 156 fill;/);
@@ -251,7 +251,9 @@ test("水光与星河金箔极光都走生图壳九切片，各有动画和减�
   assert.match(skinsCss, /border-image-slice: 45 124 47 124 fill;/);
   assert.match(skinsCss, /border-image-slice: 53 113 73 146 fill;/);
   assert.match(skinsCss, /border-image-slice: 79 233 140 121 fill;/);
-  for (const name of ["water-liuli-sweep", "water-zheguang-sweep", "xinghe-twinkle-a", "xinghe-twinkle-b", "xinghe-twinkle-c", "xinghe-twinkle-d", "jinbo-glint-a", "jinbo-glint-b", "jinbo-glint-c", "jinbo-glint-d"]) {
+  assert.match(skinsCss, /border-image-slice: 96 176 112 142 fill;/);
+  assert.match(skinsCss, /border-image-slice: 68 122 78 124 fill;/);
+  for (const name of ["water-liuli-sweep", "water-zheguang-sweep", "xinghe-twinkle-a", "xinghe-twinkle-b", "xinghe-twinkle-c", "xinghe-twinkle-d", "jinbo-glint-a", "jinbo-glint-b", "jinbo-glint-c", "jinbo-glint-d", "liuying-firefly-a", "liuying-firefly-b", "liuying-firefly-c", "liuying-firefly-d", "liuying-firefly-e", "liuying-wander", "zhubei-sheen-a", "zhubei-sheen-b"]) {
     assert.match(skinsCss, new RegExp(`@keyframes ${name} \\{`), `缺动画 ${name}`);
   }
 });
