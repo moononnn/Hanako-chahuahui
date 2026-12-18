@@ -261,7 +261,10 @@ test("水光、星河金箔极光、流萤珠贝都走生图壳九切片，各�
 test("琉璃和折光的扫光首尾都在气泡外，不在边上留圆弧", () => {
   assert.match(skinsCss, /transparent 41%, rgba\(255, 255, 255, \.82\) 45%[^\n]*\/ 400% 100% no-repeat/);
   assert.match(skinsCss, /transparent 40%, rgba\(255, 255, 255, \.9\) 44\.5%[^\n]*\/ 400% 100% no-repeat/);
-  // 2026-12-18：满屏不再同时闪；按行轮换相位/周期，单次扫光也放慢。
+  // 2026-12-18：扫光层不再用胶囊圆角裁切，改用柔边遮罩淡出，铺到气泡两端。
+  assert.match(skinsCss, /inset: calc\(42 \* var\(--water-unit\) \* 1px\) calc\(54 \* var\(--water-unit\) \* 1px\);/);
+  assert.match(skinsCss, /mask-image: radial-gradient\(ellipse 100% 100% at 50% 50%, #000 0%, #000 60%, rgba\(0, 0, 0, \.5\) 85%, transparent 100%\)/);
+  // 满屏不再同时闪；按行轮换相位/周期，单次扫光也放慢。
   assert.match(skinsCss, /\.chat \.row \{\n\s*--sweep-delay: -1\.2s;\n\s*--sweep-duration: 10\.5s;/);
   assert.match(skinsCss, /\.chat \.row:nth-child\(9n\+5\) \{ --sweep-delay: -6\.8s; --sweep-duration: 9\.2s; \}/);
   assert.match(skinsCss, /animation: water-liuli-sweep var\(--sweep-duration, 10\.5s\) ease-in-out var\(--sweep-delay, -1\.2s\) infinite;/);

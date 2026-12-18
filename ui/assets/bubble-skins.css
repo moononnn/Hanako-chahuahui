@@ -948,15 +948,19 @@
 )::after {
   content: "";
   position: absolute;
-  inset: calc(52 * var(--water-unit) * 1px) calc(104 * var(--water-unit) * 1px);
+  /* 比原来铺得更宽一点，扫光能走到气泡两端；边缘用柔和的径向遮罩淡出，
+     不再用胶囊圆角裁切，所以扫到末尾不会亮出一个圆弧再消失。 */
+  inset: calc(42 * var(--water-unit) * 1px) calc(54 * var(--water-unit) * 1px);
   width: auto;
   height: auto;
-  border-radius: 999px;
+  border-radius: 0;
   overflow: hidden;
   transform: none;
   z-index: -1;
   pointer-events: none;
   mix-blend-mode: screen;
+  -webkit-mask-image: radial-gradient(ellipse 100% 100% at 50% 50%, #000 0%, #000 60%, rgba(0, 0, 0, .5) 85%, transparent 100%);
+  mask-image: radial-gradient(ellipse 100% 100% at 50% 50%, #000 0%, #000 60%, rgba(0, 0, 0, .5) 85%, transparent 100%);
 }
 
 /* 扫光错峰（2026-12-18）：满屏消息不再齐刷刷同时闪。
