@@ -7,6 +7,7 @@ import {
   buildProactiveCandidates,
   formatPhotoCandidates,
   hasExplicitPhotoAsk,
+  isPhotoFollowup,
   resolvePhotoPick,
   shouldOfferPhotoWindow,
 } from "../lib/photo-candidates.js";
@@ -36,6 +37,20 @@ test("发图窗口：档位关着不窗口，刚发过图不窗口，她明确�
   assert.equal(hasExplicitPhotoAsk("图嘞"), true);
   assert.equal(hasExplicitPhotoAsk("今天加班到九点"), false);
   assert.equal(hasExplicitPhotoAsk("再发一下那首歌的链接"), true, "宁可多开一次窗，也让模型自己决定发不发");
+});
+
+test("催图看上下文：换气泡式「再试试」不算，真在等图时换种说法也认", () => {
+  const beforeBubble = [{ role: "assistant", text: "套上了我再看看对不对" }];
+  assert.equal(isPhotoFollowup({ latestText: "气泡样式只能你自己换哦…你再试试自己换嘛", recentMessages: beforeBubble }), false);
+  assert.equal(isPhotoFollowup({ latestText: "气泡换好了没", recentMessages: [{ role: "assistant", text: "我给你套上气泡了 你再看看" }] }), false);
+  assert.equal(isPhotoFollowup({ latestText: "再试试", recentMessages: [{ role: "assistant", text: "今天好累" }] }), false);
+  // 真在等图：前面有图/拍/发不出的上下文，后面换种催法也认
+  assert.equal(isPhotoFollowup({
+    latestText: "再试试？",
+    recentMessages: [{ role: "user", text: "你那个图我咋还没看到" }, { role: "assistant", text: "图一直在后台没发出去" }],
+  }), true);
+  assert.equal(isPhotoFollowup({ latestText: "好了没", recentMessages: [{ role: "assistant", text: "我这就去拍一张" }] }), true);
+  assert.equal(isPhotoFollowup({ latestText: "还没好吗", recentMessages: [{ role: "assistant", text: "照片还在生成" }] }), true);
 });
 
 test("候选画面：只从聊天里真的出现过的东西里挑", () => {
