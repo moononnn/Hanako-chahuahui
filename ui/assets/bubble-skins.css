@@ -320,31 +320,78 @@
    花哨那几套
    ============================================================ */
 
-/* ── 彩虹糖：白底，外面套一圈七色渐变的框 ──
-   双层 background 是这么叠的：内层白底只铺到 padding-box，
-   外层彩渐变铺到 border-box，边框本身设为透明，
-   于是边框那一圈露出来的就是彩虹。
-   框里再透一道内 glow：不然彩色边就像贴上去的胶条。 */
+/* ── 彩虹糖：白底七色光边，现在是真的在动 ──
+   2026-12-18 她想要真正的动态光效，旧版只有一圈静态彩边。
+   三层各管一件，互不抢：
+   1. 彩边用 conic-gradient 铺 border-box，给角度注册成 <angle> 属性，
+      一圈七色慢慢绕着边框转；
+   2. 白底上叠一条极淡的斜向糖光，慢慢横着扫过去，扫到两头时看不见，
+      所以循环时不会跳；
+   3. 外圈紫晕与内 glow 轻轻呼吸，字和 3px 边框粗细不动。
+   减少动态时统一停成静态彩边（见文件末尾的 reduced-motion）。 */
+@property --rainbow-angle {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
 [data-me-skin="rainbow"] {
+  --rainbow-angle: 0deg;
   --skin-me-bg:
+    linear-gradient(115deg, transparent 36%, rgba(255, 230, 150, .22) 44%, rgba(255, 170, 214, .2) 50%, rgba(124, 199, 255, .2) 56%, transparent 64%) 0 0 / 300% 100% padding-box,
     linear-gradient(#fffdf9, #fffdf9) padding-box,
-    linear-gradient(100deg, #ff9a9a, #ffd66e, #8ce6a0, #7cc7ff, #c79aff, #ff9ad5) border-box;
+    conic-gradient(from var(--rainbow-angle), #ff9a9a, #ffd66e, #8ce6a0, #7cc7ff, #c79aff, #ff9ad5, #ff9a9a) border-box;
   --skin-me-border-color: transparent;
   --skin-me-fg: #4a4458;
   --skin-me-shadow: 0 6px 20px rgba(150, 130, 200, .28), inset 0 0 16px rgba(186, 160, 255, .3);
 }
 [data-ta-skin="rainbow"] {
+  --rainbow-angle: 0deg;
   --skin-ta-bg:
+    linear-gradient(115deg, transparent 36%, rgba(255, 230, 150, .22) 44%, rgba(255, 170, 214, .2) 50%, rgba(124, 199, 255, .2) 56%, transparent 64%) 0 0 / 300% 100% padding-box,
     linear-gradient(#fbfaff, #fbfaff) padding-box,
-    linear-gradient(100deg, #7cc7ff, #c79aff, #ff9ad5, #ff9a9a, #ffd66e, #8ce6a0) border-box;
+    conic-gradient(from var(--rainbow-angle), #7cc7ff, #c79aff, #ff9ad5, #ff9a9a, #ffd66e, #8ce6a0, #7cc7ff) border-box;
   --skin-ta-border-color: transparent;
   --skin-ta-fg: #443f56;
   --skin-ta-shadow: 0 6px 20px rgba(150, 130, 200, .24), inset 0 0 16px rgba(170, 170, 255, .26);
 }
+@keyframes rainbow-candy-turn {
+  from { --rainbow-angle: 0deg; }
+  to { --rainbow-angle: 360deg; }
+}
+@keyframes rainbow-candy-sheen {
+  0%, 34% { background-position: 100% 0, 0 0, 0 0; }
+  72%, 100% { background-position: 0% 0, 0 0, 0 0; }
+}
+@keyframes rainbow-candy-breathe {
+  0%, 100% { box-shadow: 0 6px 18px rgba(150, 130, 200, .24), inset 0 0 13px rgba(186, 160, 255, .24); }
+  50% { box-shadow: 0 6px 26px rgba(156, 136, 214, .38), inset 0 0 21px rgba(190, 170, 255, .42); }
+}
 [data-me-skin="rainbow"] .row.me .bubble,
-[data-ta-skin="rainbow"] .row.ta .bubble { border-width: 3px; }
+[data-ta-skin="rainbow"] .row.ta .bubble {
+  border-width: 3px;
+  animation:
+    pop .18s ease-out,
+    rainbow-candy-turn 9s linear infinite,
+    rainbow-candy-sheen 5.8s ease-in-out infinite,
+    rainbow-candy-breathe 4.6s ease-in-out infinite;
+}
 .skin-sample-bubble[data-me-skin="rainbow"].me,
-.skin-sample-bubble[data-ta-skin="rainbow"].ta { border-width: 3px; }
+.skin-sample-bubble[data-ta-skin="rainbow"].ta {
+  border-width: 3px;
+  animation:
+    rainbow-candy-turn 9s linear infinite,
+    rainbow-candy-sheen 5.8s ease-in-out infinite,
+    rainbow-candy-breathe 4.6s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  /* 彩虹糖：减少动态时只留一圈静态七色边，不转也不扫光。 */
+  :is(
+    [data-me-skin="rainbow"] .row.me .bubble,
+    [data-ta-skin="rainbow"] .row.ta .bubble,
+    .skin-sample-bubble[data-me-skin="rainbow"].me,
+    .skin-sample-bubble[data-ta-skin="rainbow"].ta
+  ) { animation: none; }
+}
 
 /* ── 波点：浅底上一颗颗圆圆的小点 ──
    点只管当底纹：颗粒缩到 2.4px、间距放大到 28px、颜色减淡到四成，

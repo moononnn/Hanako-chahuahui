@@ -171,6 +171,21 @@ test("皮肤没给的那一项回落到原来的取色逻辑，原味等于什�
   assert.doesNotMatch(skinsCss, /\[data-ta-skin="plain"\] \{/);
 });
 
+test("彩虹糖的光边会转、糖光会扫、紫晕会呼吸，减少动态时停成静态彩边", () => {
+  assert.match(skinsCss, /@property --rainbow-angle \{[^}]*syntax: "<angle>";/);
+  assert.match(skinsCss, /conic-gradient\(from var\(--rainbow-angle\),/);
+  const turn = skinsCss.match(/@keyframes rainbow-candy-turn \{([\s\S]*?)\n\}/)?.[1] ?? "";
+  assert.match(turn, /--rainbow-angle: 0deg/);
+  assert.match(turn, /--rainbow-angle: 360deg/);
+  const rule = skinsCss.match(/\[data-me-skin="rainbow"\] \.row\.me \.bubble,[\s\S]*?\n\}/)?.[0] ?? "";
+  assert.ok(rule, "彩虹糖聊天里的气泡得挂动画");
+  assert.match(rule, /rainbow-candy-turn 9s linear infinite/);
+  assert.match(rule, /rainbow-candy-sheen 5\.8s ease-in-out infinite/);
+  assert.match(rule, /rainbow-candy-breathe 4\.6s ease-in-out infinite/);
+  assert.match(rule, /border-width: 3px/);
+  assert.match(skinsCss, /@media \(prefers-reduced-motion: reduce\) \{\n\s*\/\* 彩虹糖：减少动态时只留一圈静态七色边[\s\S]*?animation: none;/);
+});
+
 test("小熊的耳朵长在气泡上沿，短气泡也不飞出去", () => {
   // 耳朵是这套唯一的重活：一个换了形状的房子，不能只靠颜色认。
   const block = skinsCss.match(/\[data-me-skin="bear"\] \.row\.me \.bubble::before,[\s\S]*?\n\}/)?.[0] ?? "";
