@@ -273,13 +273,43 @@ test("琉璃和折光的扫光首尾都在气泡外，不在边上留圆弧", ()
   assert.match(skinsCss, /animation: water-zheguang-sweep var\(--sweep-duration, 10\.5s\) ease-in-out var\(--sweep-delay, -1\.2s\) infinite;/);
 });
 
-test("光效七款文字上移：气泡与设置样张都上收下放，对齐金箔（2026-12-18）", () => {
-  // 楷体字形在行框里偏低，生图壳子上半又比下半宽松；光效壳不能沿用对称的 9/9，不然字压在气泡下沿
-  assert.equal((skinsCss.match(/padding: 5px 18px 13px;/g) || []).length, 4, "三组光效主规则 + 金箔单独规则都上移 4px");
-  assert.equal((skinsCss.match(/padding: 2px 13px 8px;/g) || []).length, 3, "三组设置样张小气泡同步上移 3px");
-  assert.doesNotMatch(skinsCss, /padding: 9px 18px;/, "光效壳不再用对称的 9px 上下边距");
-  assert.match(skinsCss, /\[data-me-skin="jinbo"\] \.row\.me \.bubble,\n\[data-ta-skin="jinbo"\] \.row\.ta \.bubble \{\n  padding: 5px 18px 13px;\n  --jinbo-turn-on: 1;/);
-  assert.match(skinsCss, /\.skin-sample-bubble\[data-me-skin="jinbo"\]\.me,[\s\S]{0,100}padding: 3\.5px 13px 6\.5px;/);
+test("光效七款文字按壳体主体中心居中，每款单独定上下 padding（2026-12-18）", () => {
+  // 规范：文字墨迹中心对准去掉底部尾巴后的壳体主体中心（见 DESIGN-bubble-skins.md）。
+  // 壳体的尾巴长短不同（折光/极光几乎平底，金箔/珠贝尾巴长），不能整组套同一个上下边距；
+  // 主气泡总上下内边距保持 18px、设置样张小气泡保持 10px，气泡高度不变。
+  const mainPad = {
+    liuli: "8px 18px 10px",
+    zheguang: "10px 18px 8px",
+    xinghe: "9px 18px 9px",
+    jinbo: "8px 18px 10px",
+    jiguang: "10px 18px 8px",
+    liuying: "8px 18px 10px",
+    zhubei: "8px 18px 10px",
+  };
+  const samplePad = {
+    liuli: "4px 13px 6px",
+    zheguang: "5px 13px 5px",
+    xinghe: "4.5px 13px 5.5px",
+    jinbo: "3px 13px 7px",
+    jiguang: "5.5px 13px 4.5px",
+    liuying: "4px 13px 6px",
+    zhubei: "4px 13px 6px",
+  };
+  for (const [id, value] of Object.entries(mainPad)) {
+    assert.match(skinsCss, new RegExp(`\\[data-me-skin="${id}"\\] \\.row\\.me \\.bubble,\\n\\[data-ta-skin="${id}"\\] \\.row\\.ta \\.bubble \\{[^}]*padding: ${value.replace(/\./g, "\\.")};`), `${id} 主气泡上下边距`);
+    const top = parseFloat(value);
+    const bottom = parseFloat(value.split(/\s+/)[2] ?? value.split(/\s+/)[0]);
+    assert.equal(top + bottom, 18, `${id} 主气泡总上下内边距不变`);
+  }
+  for (const [id, value] of Object.entries(samplePad)) {
+    assert.match(skinsCss, new RegExp(`\\.skin-sample-bubble\\[data-me-skin="${id}"\\]\\.me,\\n\\.skin-sample-bubble\\[data-ta-skin="${id}"\\]\\.ta \\{\\s*padding: ${value.replace(/\./g, "\\.")};`), `${id} 样张上下边距`);
+    const top = parseFloat(value);
+    const bottom = parseFloat(value.split(/\s+/)[2] ?? value.split(/\s+/)[0]);
+    assert.equal(top + bottom, 10, `${id} 样张总上下内边距不变`);
+  }
+  assert.doesNotMatch(skinsCss, /padding: (?:9px 18px|5px 13px|2px 13px 8px|5px 18px 13px);/, "不再用统一对称或整组上移的旧值");
+  assert.match(skinsCss, /--jinbo-turn-on: 1/);
+  assert.match(skinsCss, /\[data-me-skin="jinbo"\] \.row\.me \.bubble,\n\[data-ta-skin="jinbo"\] \.row\.ta \.bubble \{\n  padding: 8px 18px 10px;\n  --jinbo-turn-on: 1;/);
 });
 
 test("珠贝的手电筒珠光和金箔金边翻箔共用一枚跟随光层，面板里不抄皮肤名单", () => {
@@ -303,8 +333,8 @@ test("珠贝的边沿珠光与悬停珠光铺到气泡两端，不再内缩裁�
   assert.doesNotMatch(skinsCss, /border-radius: calc\(86 \* var\(--water-unit\) \* 1px\);/);
 });
 
-test("金箔文字上移，金边翻箔沿用悬停光层且面板不抄皮肤名单", () => {
-  assert.match(skinsCss, /\[data-me-skin="jinbo"\] \.row\.me \.bubble,\n\[data-ta-skin="jinbo"\] \.row\.ta \.bubble \{\n  padding: 5px 18px 13px;\n  --jinbo-turn-on: 1;/);
+test("金箔文字居中，金边翻箔沿用悬停光层且面板不抄皮肤名单", () => {
+  assert.match(skinsCss, /\[data-me-skin="jinbo"\] \.row\.me \.bubble,\n\[data-ta-skin="jinbo"\] \.row\.ta \.bubble \{\n  padding: 8px 18px 10px;\n  --jinbo-turn-on: 1;/);
   assert.match(skinsCss, /\.jinbo-turn \{ display: none; \}/);
   assert.match(skinsCss, /\[data-me-skin="jinbo"\] \.row\.me \.bubble \.jinbo-turn \{ border-image-source: url\("light-bubbles\/jinbo-bright-me\.webp"\); \}/);
   assert.match(skinsCss, /\[data-ta-skin="jinbo"\] \.row\.ta \.bubble \.jinbo-turn \{ border-image-source: url\("light-bubbles\/jinbo-bright-ta\.webp"\); \}/);

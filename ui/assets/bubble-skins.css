@@ -864,8 +864,6 @@
   position: relative;
   isolation: isolate;
   overflow: visible;
-  /* 2026-12-18：楷体字形在行框里偏低，壳子上半又高出一截；上收下放让字回到视觉中心 */
-  padding: 5px 18px 13px;
   background: transparent;
   border: 0;
   box-shadow: none;
@@ -879,11 +877,19 @@
   position: relative;
   isolation: isolate;
   overflow: visible;
-  padding: 2px 13px 8px;
   background: transparent;
   border: 0;
   box-shadow: none;
 }
+/* 文字按壳的主体中心摆放（去掉底部尾巴），每款单独定上下内边距，总高度不变。 */
+[data-me-skin="liuli"] .row.me .bubble,
+[data-ta-skin="liuli"] .row.ta .bubble { padding: 8px 18px 10px; }
+[data-me-skin="zheguang"] .row.me .bubble,
+[data-ta-skin="zheguang"] .row.ta .bubble { padding: 10px 18px 8px; }
+.skin-sample-bubble[data-me-skin="liuli"].me,
+.skin-sample-bubble[data-ta-skin="liuli"].ta { padding: 4px 13px 6px; }
+.skin-sample-bubble[data-me-skin="zheguang"].me,
+.skin-sample-bubble[data-ta-skin="zheguang"].ta { padding: 5px 13px 5px; }
 
 [data-me-skin="liuli"] .row.me .bubble,
 [data-ta-skin="liuli"] .row.ta .bubble { --water-unit: .155; }
@@ -1085,7 +1091,6 @@
   position: relative;
   isolation: isolate;
   overflow: visible;
-  padding: 5px 18px 13px;
   background: transparent;
   border: 0;
   box-shadow: none;
@@ -1101,11 +1106,18 @@
   position: relative;
   isolation: isolate;
   overflow: visible;
-  padding: 2px 13px 8px;
   background: transparent;
   border: 0;
   box-shadow: none;
 }
+[data-me-skin="xinghe"] .row.me .bubble,
+[data-ta-skin="xinghe"] .row.ta .bubble { padding: 9px 18px 9px; }
+[data-me-skin="jiguang"] .row.me .bubble,
+[data-ta-skin="jiguang"] .row.ta .bubble { padding: 10px 18px 8px; }
+.skin-sample-bubble[data-me-skin="xinghe"].me,
+.skin-sample-bubble[data-ta-skin="xinghe"].ta { padding: 4.5px 13px 5.5px; }
+.skin-sample-bubble[data-me-skin="jiguang"].me,
+.skin-sample-bubble[data-ta-skin="jiguang"].ta { padding: 5.5px 13px 4.5px; }
 
 [data-me-skin="xinghe"] .row.me .bubble,
 [data-ta-skin="xinghe"] .row.ta .bubble { --water-unit: .21; }
@@ -1209,16 +1221,16 @@
   mix-blend-mode: screen;
 }
 
-/* 金箔：文字原来贴着下沿，往上挪一点（上 5px 下 13px，总高度不变）；
+/* 金箔：文字按壳主体中心摆放（上 8px 下 10px，总高度不变）；
    同时给气泡挂 --jinbo-turn-on: 1，面板据此挂一枚「金边翻箔」的亮箔层。 */
 [data-me-skin="jinbo"] .row.me .bubble,
 [data-ta-skin="jinbo"] .row.ta .bubble {
-  padding: 5px 18px 13px;
+  padding: 8px 18px 10px;
   --jinbo-turn-on: 1;
 }
 .skin-sample-bubble[data-me-skin="jinbo"].me,
 .skin-sample-bubble[data-ta-skin="jinbo"].ta {
-  padding: 3.5px 13px 6.5px;
+  padding: 3px 13px 7px;
 }
 /* 金边翻箔（2026-12-18，合并原「碎金翻亮」与「金边流光」）：
    光标到哪儿，附近一截金边先亮，拐角处的碎金箔也跟着翻成亮金；
@@ -1428,7 +1440,6 @@
   position: relative;
   isolation: isolate;
   overflow: visible;
-  padding: 5px 18px 13px;
   background: transparent;
   border: 0;
   box-shadow: none;
@@ -1442,11 +1453,18 @@
   position: relative;
   isolation: isolate;
   overflow: visible;
-  padding: 2px 13px 8px;
   background: transparent;
   border: 0;
   box-shadow: none;
 }
+[data-me-skin="liuying"] .row.me .bubble,
+[data-ta-skin="liuying"] .row.ta .bubble { padding: 8px 18px 10px; }
+[data-me-skin="zhubei"] .row.me .bubble,
+[data-ta-skin="zhubei"] .row.ta .bubble { padding: 8px 18px 10px; }
+.skin-sample-bubble[data-me-skin="liuying"].me,
+.skin-sample-bubble[data-ta-skin="liuying"].ta { padding: 4px 13px 6px; }
+.skin-sample-bubble[data-me-skin="zhubei"].me,
+.skin-sample-bubble[data-ta-skin="zhubei"].ta { padding: 4px 13px 6px; }
 
 [data-me-skin="liuying"] .row.me .bubble,
 [data-ta-skin="liuying"] .row.ta .bubble { --water-unit: .15; }
