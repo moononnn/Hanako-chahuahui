@@ -6,6 +6,7 @@ import vm from "node:vm";
 // 不能给个假返回值——否则「挑过没挑过」这条线在这里就断了。
 import { pickRingtone, normalizeRingtone } from "../lib/call-ringtone.js";
 import { FEED_FOODS, FEED_MOODS, normalizeFeedEmotionTheme } from "../lib/reactions.js";
+import { normalizeUserBadge } from "../lib/badges.js";
 
 const source = fs.readFileSync(new URL("../index.js", import.meta.url), "utf8");
 
@@ -120,7 +121,7 @@ test("伙伴列表路由：未读、忙碌和背景共用已读快照，不再�
     effectiveCityFor: () => ({ city: "", code: null, discoveries: false, illustrations: false, streetView: false, cleared: false }),
     partnerCityOverride: () => ({}),
     // 来电铃声（2026-12-14 晚）：路由里现算，真实函数直接注入，不在沙箱里另写一份。
-    pickRingtone, normalizeRingtone, normalizeFeedEmotionTheme, FEED_FOODS, FEED_MOODS,
+    pickRingtone, normalizeRingtone, normalizeFeedEmotionTheme, FEED_FOODS, FEED_MOODS, normalizeUserBadge,
     ACTION_STYLES: [], describeError: (error) => ({ message: error.message }),
   });
   const result = await handler({ json: (value) => value });

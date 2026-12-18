@@ -412,17 +412,18 @@ test("顺手点一下的提示词写清这是动作不是话，投喂/夸/踩三
   for (const emoji of ["☕", "😆", "🥹", "🙄", "😨", "😬"]) assert.ok(hint.includes(emoji), `提示词缺 ${emoji}`);
 });
 
-test("伙伴挑回应只从二十四枚里选，能避开最近的，也能只挑投喂/夸", () => {
+test("伙伴挑回应只从二十六枚里选，能避开最近的，也能只挑投喂/夸", () => {
+  const all = [...FEED_EMOJIS].length;
   const seen = new Set();
-  for (let i = 0; i < 24; i += 1) {
-    const picked = pickPartnerReaction({ agentId: "nova", recent: [], rnd: () => i / 24 });
+  for (let i = 0; i < all; i += 1) {
+    const picked = pickPartnerReaction({ agentId: "nova", recent: [], rnd: () => (i + 0.5) / all });
     assert.ok(FEED_EMOJIS.includes(picked));
     seen.add(picked);
   }
-  assert.equal(seen.size, 24);
+  assert.equal(seen.size, all);
   const negative = FEED_MOODS.filter((row) => row.tone === "negative").map((row) => row.emoji);
-  for (let i = 0; i < 24; i += 1) {
-    const picked = pickPartnerReaction({ agentId: "nova", recent: [], rnd: () => i / 24, allowNegative: false });
+  for (let i = 0; i < all; i += 1) {
+    const picked = pickPartnerReaction({ agentId: "nova", recent: [], rnd: () => (i + 0.5) / all, allowNegative: false });
     assert.ok(!negative.includes(picked), "没说能踩时不能挑轻踩");
   }
   const first = pickPartnerReaction({ agentId: "nova", recent: [], rnd: () => 0 });

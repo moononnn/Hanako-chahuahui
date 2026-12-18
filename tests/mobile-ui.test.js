@@ -7,6 +7,8 @@ import { buttonThemeFromSample } from "../ui/assets/background-adaptive.js";
 
 import {
   FEED_EMOJIS,
+  FEED_FOODS,
+  FEED_MOODS,
   LONG_PRESS_CLICK_SUPPRESS_MS,
   LONG_PRESS_MS,
   MOBILE_API_TIMEOUT_MS,
@@ -2056,10 +2058,12 @@ test("右键菜单：伙伴那条八枚投喂 + 复制/引用/收藏，自己那
   assert.equal(menu.hidden, false);
   assert.equal(emojiRowOf(h).children.length, 8, "八枚投喂");
   const feedRows = allByClass(menuOf(h), "message-feed-emojis");
+  const positive = FEED_MOODS.filter((row) => row.tone === "positive").map((row) => row.emoji);
+  const negative = FEED_MOODS.filter((row) => row.tone === "negative").map((row) => row.emoji);
   assert.deepEqual(feedRows.map((row) => row.children.map((button) => button.textContent)), [
-    [...FEED_EMOJIS].slice(0, 8),
-    [...FEED_EMOJIS].slice(8, 16),
-    [...FEED_EMOJIS].slice(16),
+    FEED_FOODS.map((row) => row.emoji),
+    positive,
+    negative,
   ], "投喂 / 心情 / 轻踩三排");
   assert.deepEqual(menuLabels(h), ["复制", "引用", "收藏"]);
 
