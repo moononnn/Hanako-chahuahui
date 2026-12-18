@@ -216,7 +216,9 @@ test("彩虹糖的光边会转、糖光会扫、紫晕会呼吸，减少动态�
   assert.match(rule, /rainbow-candy-turn 9s linear infinite/);
   assert.match(rule, /rainbow-candy-sheen 5\.8s ease-in-out infinite/);
   assert.match(rule, /rainbow-candy-breathe 4\.6s ease-in-out infinite/);
-  assert.match(rule, /border-width: 3px/);
+  assert.match(rule, /border-width: 2px;[\s\S]*?padding: 7px 16px;/, "主气泡缩到跟光效组其他款同高同宽");
+  const sampleRule = skinsCss.match(/\.skin-sample-bubble\[data-me-skin="rainbow"\]\.me,\n\.skin-sample-bubble\[data-ta-skin="rainbow"\]\.ta \{[^}]*\}/)?.[0] ?? "";
+  assert.match(sampleRule, /border-width: 2px;[\s\S]*?padding: 3px 11px;/, "设置样张小气泡同步缩小");
   assert.match(skinsCss, /@media \(prefers-reduced-motion: reduce\) \{\n\s*\/\* 彩虹糖：减少动态时只留一圈静态七色边[\s\S]*?animation: none;/);
 });
 

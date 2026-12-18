@@ -327,7 +327,9 @@
       一圈七色慢慢绕着边框转；
    2. 白底上叠一条极淡的斜向糖光，慢慢横着扫过去，扫到两头时看不见，
       所以循环时不会跳；
-   3. 外圈紫晕与内 glow 轻轻呼吸，字和 3px 边框粗细不动。
+   3. 外圈紫晕与内 glow 轻轻呼吸，字和 2px 边框粗细不动。
+   尺寸跟光效组其他款对齐：主气泡 7/16 + 2px 边 = 42px 高、左右共 36px；
+   样张 3/11 + 2px 边 = 28px 高、左右共 26px，不再比别的款胖一圈。
    减少动态时统一停成静态彩边（见文件末尾的 reduced-motion）。 */
 @property --rainbow-angle {
   syntax: "<angle>";
@@ -368,7 +370,8 @@
 }
 [data-me-skin="rainbow"] .row.me .bubble,
 [data-ta-skin="rainbow"] .row.ta .bubble {
-  border-width: 3px;
+  border-width: 2px;
+  padding: 7px 16px;
   animation:
     pop .18s ease-out,
     rainbow-candy-turn 9s linear infinite,
@@ -378,7 +381,8 @@
 }
 .skin-sample-bubble[data-me-skin="rainbow"].me,
 .skin-sample-bubble[data-ta-skin="rainbow"].ta {
-  border-width: 3px;
+  border-width: 2px;
+  padding: 3px 11px;
   animation:
     rainbow-candy-turn 9s linear infinite,
     rainbow-candy-sheen 5.8s ease-in-out infinite,
