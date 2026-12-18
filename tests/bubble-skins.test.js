@@ -26,7 +26,7 @@ function freshStore() {
 
 test("气泡装扮只认白名单里那几套，认不出的一律回留白", () => {
   assert.deepEqual(BUBBLE_SKINS.map((skin) => skin.id), [
-    "plain",
+    "plain", "qunqing", "shiqing", "shilv", "zhilv", "tenghuang", "zhusha", "yanzhi",
     "ill-croc", "ill-fox", "ill-berry", "ill-whale",
     "art-rabbit", "art-capybara", "art-chick", "art-jellyfish",
     "art-mossdeer", "art-paperduck", "art-patchbear", "art-pixelcat",
@@ -184,6 +184,19 @@ test("彩虹糖的光边会转、糖光会扫、紫晕会呼吸，减少动态�
   assert.match(rule, /rainbow-candy-breathe 4\.6s ease-in-out infinite/);
   assert.match(rule, /border-width: 3px/);
   assert.match(skinsCss, /@media \(prefers-reduced-motion: reduce\) \{\n\s*\/\* 彩虹糖：减少动态时只留一圈静态七色边[\s\S]*?animation: none;/);
+});
+
+test("国画淡彩七款只换颜色，两侧变量齐全、不挂动画", () => {
+  const ids = ["qunqing", "shiqing", "shilv", "zhilv", "tenghuang", "zhusha", "yanzhi"];
+  for (const id of ids) {
+    const skin = BUBBLE_SKINS.find((row) => row.id === id);
+    assert.equal(skin?.group, "everyday", `${id} 得在日常简约组`);
+    assert.equal(BUBBLE_SKIN_GROUPS.find((g) => g.id === "everyday")?.label, "日常简约");
+    assert.doesNotMatch(skinsCss, new RegExp(`\\[data-(?:me|ta)-skin="${id}"\\] \\{[^}]*animation:`), `${id} 不该挂动画`);
+  }
+  // 花青、赭石这轮没选，别混进清单里
+  assert.equal(normalizeBubbleSkin("huaqing"), "plain");
+  assert.equal(normalizeBubbleSkin("zheshi"), "plain");
 });
 
 test("小熊的耳朵长在气泡上沿，短气泡也不飞出去", () => {

@@ -393,6 +393,102 @@
   ) { animation: none; }
 }
 
+/* ============================================================
+   2026-12-18 日常简约：国画颜料淡彩七款
+   群青、石青、石绿、汁绿、藤黄、朱砂、胭脂。只换颜色，不加纹理也不挂动画。
+   ============================================================ */
+
+[data-me-skin="qunqing"] {
+  --skin-me-bg: linear-gradient(168deg, #e4e9f8 0%, #cdd8f0 100%);
+  --skin-me-border-color: #7f91be;
+  --skin-me-fg: #283754;
+  --skin-me-shadow: 0 3px 10px rgba(80, 100, 150, .16), inset 0 1px 0 rgba(255, 255, 255, .85);
+}
+[data-ta-skin="qunqing"] {
+  --skin-ta-bg: linear-gradient(168deg, #ebeff9 0%, #dce5f4 100%);
+  --skin-ta-border-color: #93a3cb;
+  --skin-ta-fg: #2f3f5d;
+  --skin-ta-shadow: 0 3px 10px rgba(80, 100, 150, .13), inset 0 1px 0 rgba(255, 255, 255, .88);
+}
+
+[data-me-skin="shiqing"] {
+  --skin-me-bg: linear-gradient(168deg, #ddf0f3 0%, #c4e2e9 100%);
+  --skin-me-border-color: #6b9ea9;
+  --skin-me-fg: #204850;
+  --skin-me-shadow: 0 3px 10px rgba(60, 120, 130, .15), inset 0 1px 0 rgba(255, 255, 255, .85);
+}
+[data-ta-skin="shiqing"] {
+  --skin-ta-bg: linear-gradient(168deg, #e6f5f7 0%, #d2ebef 100%);
+  --skin-ta-border-color: #84b0ba;
+  --skin-ta-fg: #265159;
+  --skin-ta-shadow: 0 3px 10px rgba(60, 120, 130, .12), inset 0 1px 0 rgba(255, 255, 255, .88);
+}
+
+[data-me-skin="shilv"] {
+  --skin-me-bg: linear-gradient(168deg, #dff2e7 0%, #c6e4d5 100%);
+  --skin-me-border-color: #6fa18a;
+  --skin-me-fg: #274b3a;
+  --skin-me-shadow: 0 3px 10px rgba(65, 120, 95, .15), inset 0 1px 0 rgba(255, 255, 255, .85);
+}
+[data-ta-skin="shilv"] {
+  --skin-ta-bg: linear-gradient(168deg, #e8f6ed 0%, #d4ebdd 100%);
+  --skin-ta-border-color: #88b29f;
+  --skin-ta-fg: #2e5342;
+  --skin-ta-shadow: 0 3px 10px rgba(65, 120, 95, .12), inset 0 1px 0 rgba(255, 255, 255, .88);
+}
+
+[data-me-skin="zhilv"] {
+  --skin-me-bg: linear-gradient(168deg, #edf5d9 0%, #deedc1 100%);
+  --skin-me-border-color: #94ae6a;
+  --skin-me-fg: #3c4d25;
+  --skin-me-shadow: 0 3px 10px rgba(105, 130, 65, .15), inset 0 1px 0 rgba(255, 255, 255, .85);
+}
+[data-ta-skin="zhilv"] {
+  --skin-ta-bg: linear-gradient(168deg, #f2f8e4 0%, #e7f2d1 100%);
+  --skin-ta-border-color: #a4bb80;
+  --skin-ta-fg: #42542c;
+  --skin-ta-shadow: 0 3px 10px rgba(105, 130, 65, .12), inset 0 1px 0 rgba(255, 255, 255, .88);
+}
+
+[data-me-skin="tenghuang"] {
+  --skin-me-bg: linear-gradient(168deg, #fbf1cf 0%, #f6e5b0 100%);
+  --skin-me-border-color: #cbaa50;
+  --skin-me-fg: #584820;
+  --skin-me-shadow: 0 3px 10px rgba(160, 130, 50, .16), inset 0 1px 0 rgba(255, 255, 255, .82);
+}
+[data-ta-skin="tenghuang"] {
+  --skin-ta-bg: linear-gradient(168deg, #fcf5dc 0%, #f8eac1 100%);
+  --skin-ta-border-color: #d4b66a;
+  --skin-ta-fg: #5e4e27;
+  --skin-ta-shadow: 0 3px 10px rgba(160, 130, 50, .13), inset 0 1px 0 rgba(255, 255, 255, .85);
+}
+
+[data-me-skin="zhusha"] {
+  --skin-me-bg: linear-gradient(168deg, #fbdfd6 0%, #f4c6bd 100%);
+  --skin-me-border-color: #c9806f;
+  --skin-me-fg: #5c2c24;
+  --skin-me-shadow: 0 3px 10px rgba(175, 95, 75, .16), inset 0 1px 0 rgba(255, 255, 255, .8);
+}
+[data-ta-skin="zhusha"] {
+  --skin-ta-bg: linear-gradient(168deg, #fce8e1 0%, #f7d2ca 100%);
+  --skin-ta-border-color: #d39181;
+  --skin-ta-fg: #612f27;
+  --skin-ta-shadow: 0 3px 10px rgba(175, 95, 75, .13), inset 0 1px 0 rgba(255, 255, 255, .84);
+}
+
+[data-me-skin="yanzhi"] {
+  --skin-me-bg: linear-gradient(168deg, #f8e1eb 0%, #efcbd9 100%);
+  --skin-me-border-color: #c28398;
+  --skin-me-fg: #5c2a3d;
+  --skin-me-shadow: 0 3px 10px rgba(170, 80, 110, .15), inset 0 1px 0 rgba(255, 255, 255, .82);
+}
+[data-ta-skin="yanzhi"] {
+  --skin-ta-bg: linear-gradient(168deg, #fae9f1 0%, #f2d7e2 100%);
+  --skin-ta-border-color: #cd95a6;
+  --skin-ta-fg: #602e41;
+  --skin-ta-shadow: 0 3px 10px rgba(170, 80, 110, .12), inset 0 1px 0 rgba(255, 255, 255, .85);
+}
+
 /* ── 波点：浅底上一颗颗圆圆的小点 ──
    点只管当底纹：颗粒缩到 2.4px、间距放大到 28px、颜色减淡到四成，
    压在字底下也不抢字。之前那版点又大又密，读一行像在数豆子。
