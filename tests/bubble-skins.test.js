@@ -26,12 +26,12 @@ function freshStore() {
 
 test("气泡装扮只认白名单里那几套，认不出的一律回留白", () => {
   assert.deepEqual(BUBBLE_SKINS.map((skin) => skin.id), [
-    "plain",
+    "plain", "porcelain", "ricepaper", "gridnote",
     "ill-croc", "ill-fox", "ill-berry", "ill-whale",
     "art-rabbit", "art-capybara", "art-chick", "art-jellyfish",
     "art-mossdeer", "art-paperduck", "art-patchbear", "art-pixelcat",
     "art-silldaisy", "art-lilybird", "art-mintlime", "art-mintchime", "art-crochetflower",
-    "rainbow",
+    "rainbow", "firefly", "sunsetglow", "moonmist",
   ]);
   // 2026-12-07 下架 px-heart（像素方框）：随包字体授权不符，整款拿掉
   assert.equal(normalizeBubbleSkin("px-heart"), "plain", "像素方框已下架");
@@ -184,6 +184,22 @@ test("彩虹糖的光边会转、糖光会扫、紫晕会呼吸，减少动态�
   assert.match(rule, /rainbow-candy-breathe 4\.6s ease-in-out infinite/);
   assert.match(rule, /border-width: 3px/);
   assert.match(skinsCss, /@media \(prefers-reduced-motion: reduce\) \{\n\s*\/\* 彩虹糖：减少动态时只留一圈静态七色边[\s\S]*?animation: none;/);
+});
+
+test("新补的日常简约与光效三款都有两侧配色，光效款挂上慢动画并在减少动态时停", () => {
+  for (const id of ["porcelain", "ricepaper", "gridnote", "firefly", "sunsetglow", "moonmist"]) {
+    assert.ok(BUBBLE_SKINS.some((skin) => skin.id === id), `清单里缺 ${id}`);
+  }
+  for (const id of ["firefly", "sunsetglow", "moonmist"]) {
+    const rule = skinsCss.match(new RegExp(`\\[data-(?:me|ta)-skin="${id}"\\] \\.row\\.[^\\n]*\\.bubble,[\\s\\S]*?\\n\\}`))?.[0] ?? "";
+    assert.ok(rule, `${id} 的聊天气泡得挂动画`);
+    assert.match(rule, new RegExp(`${id === "firefly" ? "firefly-drift" : id === "sunsetglow" ? "sunset-drift" : "moonmist-drift"}`));
+  }
+  for (const name of ["firefly-drift", "firefly-breathe", "sunset-drift", "sunset-breathe", "moonmist-drift", "moonmist-breathe", "moonmist-twinkle"]) {
+    assert.match(skinsCss, new RegExp(`@keyframes ${name} \\{`), `缺动画 ${name}`);
+  }
+  assert.match(skinsCss, /\[data-me-skin="moonmist"\][\s\S]*?::before \{[\s\S]*?z-index: -1;/);
+  assert.match(skinsCss, /2026-12-18 新补的日常简约三款与光效三款[\s\S]*?prefers-reduced-motion: reduce[\s\S]*?animation: none;/);
 });
 
 test("小熊的耳朵长在气泡上沿，短气泡也不飞出去", () => {
