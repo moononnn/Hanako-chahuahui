@@ -51,7 +51,7 @@ test("憋着那股劲会记下 stack，提示词教它多贴几个不一样的�
   assert.equal(noteFeedMomentum("🙄").stack, undefined);
   const hint = buildFeedHint({ tilt: "spiky", stack: true });
   assert.match(hint, /两三个|多贴/);
-  assert.match(hint, /\[投喂:🙄\]\[投喂:😒\]/);
+  assert.match(hint, /\[回应:🙄\]\[回应:😒\]/);
   assert.doesNotMatch(buildFeedHint({ tilt: "spiky" }), /两三个/);
 });
 

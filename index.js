@@ -8412,9 +8412,9 @@ export function apply(ctx) {
       diagnostics({ event: "feed.like.skip", agentId, reason: gate.reason, messageId });
       return null;
     }
-    // 模型写的 [投喂:🙄] 里的 emoji 在列表里就用它；没写或写歪了退回投喂/夸，不乱踩。
+    // 模型写的 [回应:🙄]（旧的 [投喂:🙄] 也认）里的 emoji 在列表里就用它；没写或写歪了才本地兜底。
     // 只有正被她轻踩、处于较劲状态时，兜底才允许挑轻踩。
-    // 来劲/较劲的自动回礼：暖的挑投喂/正面心情，较劲的挑轻踩，绝不跨边。
+    // 来劲/较劲的自动回礼：暖的只挑正面心情，较劲的只挑轻踩，绝不跨边。
     // 多贴几个踩（2026-12-17）：憋着没当场发作那股劲（momentum.stack）下，一轮最多回敬三个不同的轻踩。
     const tone = auto && momentum ? (momentum.tilt === "spiky" ? "negative" : "positive") : "";
     const wanted = (Array.isArray(emojiHint) ? emojiHint : [emojiHint])

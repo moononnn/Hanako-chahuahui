@@ -375,11 +375,12 @@ test("劲头写进提示词：夸来劲更愿意贴，踩较劲更愿意轻踩�
   assert.doesNotMatch(plain, /来劲|较着劲/);
 });
 
-test("自动回礼只挑本边：暖挑投喂/正面，较劲只挑轻踩；重话不自动", () => {
+test("自动回礼只挑本边：暖回正面心情，较劲只挑轻踩；重话不自动", () => {
+  const positive = FEED_MOODS.filter((row) => row.tone === "positive").map((row) => row.emoji);
   const negative = FEED_MOODS.filter((row) => row.tone === "negative").map((row) => row.emoji);
   for (let i = 0; i < 24; i += 1) {
     const warmPick = pickPartnerReaction({ agentId: "nova", recent: [], tone: "positive", rnd: () => i / 24 });
-    assert.ok(FEED_EMOJIS.includes(warmPick) && !negative.includes(warmPick), `暖回礼挑了 ${warmPick}`);
+    assert.ok(positive.includes(warmPick), `暖回礼要回正面心情，挑到了 ${warmPick}`);
     const spikyPick = pickPartnerReaction({ agentId: "nova", recent: [], tone: "negative", rnd: () => i / 24 });
     assert.ok(negative.includes(spikyPick), `较劲回礼要挑轻踩，挑到了 ${spikyPick}`);
   }
@@ -394,6 +395,9 @@ test("顺手点一下的标记摘干净，挑中的 emoji 留下来；正文里�
   assert.deepEqual(parseFeedMarker("[投喂:🍵]\n说得好"), { found: true, text: "说得好", emoji: "🍵" });
   assert.deepEqual(parseFeedMarker("[投喂:🙄]\n你吹牛"), { found: true, text: "你吹牛", emoji: "🙄" });
   assert.deepEqual(parseFeedMarker("[投喂:不在菜单]\n嗯"), { found: true, text: "嗯" });
+  // 新协议词「回应」；旧的投喂写法照旧认（2026-12-18）。
+  assert.deepEqual(parseFeedMarker("[回应:🙄]\n你吹牛"), { found: true, text: "你吹牛", emoji: "🙄" });
+  assert.deepEqual(parseFeedMarker("[回应:😆][回应:😒]"), { found: true, text: "", emoji: "😆", emojis: ["😆", "😒"] });
   assert.equal(parseFeedMarker("【投喂】").found, true);
   assert.equal(parseFeedMarker("这句真好").found, false);
   // 没带括号的「投喂」是正文，不能当协议摘掉
@@ -404,11 +408,12 @@ test("顺手点一下的标记摘干净，挑中的 emoji 留下来；正文里�
 
 test("顺手点一下的提示词写清这是动作不是话，投喂/夸/踩三排都能挑", () => {
   const hint = buildFeedHint();
-  assert.match(hint, /\[投喂:😆\]/);
+  assert.match(hint, /\[回应:😆\]/);
+  assert.match(hint, /别总是往投喂里挑/);
   assert.match(hint, /别每条都点/);
   assert.match(hint, /日常小事/);
   assert.match(hint, /轻踩：/);
-  assert.match(hint, /完全可以轻踩/);
+  assert.match(hint, /大方从轻踩里挑/);
   for (const emoji of ["☕", "😆", "🥹", "🙄", "😨", "😬"]) assert.ok(hint.includes(emoji), `提示词缺 ${emoji}`);
 });
 

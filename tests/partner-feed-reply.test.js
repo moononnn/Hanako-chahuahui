@@ -166,8 +166,8 @@ test("她夸完 ta，模型没写标记也会在下一轮补一个正面回应�
   const items = after.userRow.partnerFeed?.items ?? [];
   assert.equal(items.length, 1, "模型忘了写标记也要自动回一个");
   assert.equal(items[0].kind, "liked");
-  const negative = FEED_MOODS.filter((row) => row.tone === "negative").map((row) => row.emoji);
-  assert.ok(FEED_EMOJIS.includes(items[0].emoji) && !negative.includes(items[0].emoji), "暖回礼只能挑投喂或正面心情");
+  const positive = FEED_MOODS.filter((row) => row.tone === "positive").map((row) => row.emoji);
+  assert.ok(positive.includes(items[0].emoji), "暖回礼只从正面心情里挑，不再总拿吃的喝的凑");
   const after2 = await sayAndReply(t, app, { text: "那我再夸你一句", reply: "别夸了别夸了" });
   assert.equal(after2.userRow.partnerFeed ?? null, null, "同一股劲不自动贴第二次");
 });
