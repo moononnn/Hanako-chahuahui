@@ -20417,8 +20417,8 @@ export function apply(ctx) {
     if (DEV_TOOLS) ctx.tools.register({
       name: "chahuahui_mood_probe",
       description:
-        "只读查看茶话会的「心情账 + 安慰流水」：今天什么心情、今天记了几笔安慰、"
-        + "哪几种话说了几遍、过去几天的走势、牌子挂了多久。不调模型、不写聊天、不动账本。",
+        "只读查看茶话会的「心情账 + 心情流水 + 安慰流水」：今天什么心情、每天早上的心情底子、"
+        + "今天记了几笔安慰、哪几种话说了几遍、过去几天的走势、牌子挂了多久。不调模型、不写聊天、不动账本。",
       parameters: {
         type: "object",
         properties: {

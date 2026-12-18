@@ -4,6 +4,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { appendMoodLog, formatMoodReport, readMoodLog, summarizeMoodLog } from "../lib/mood-log.js";
+import { createStore } from "../lib/store.js";
+import { dayKey } from "../lib/days.js";
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), "chahuahui-moodlog-"));
 
@@ -79,4 +81,55 @@ test("还没跨天时不硬编走势", () => {
   const text = formatMoodReport({ days: [], today: { moodLabel: "平静", valence: 0, intensity: 0.4, repairs: 0, deepUsed: 0 } });
   assert.match(text, /再聊几天/);
   assert.ok(!text.includes("按天："));
+});
+
+test("每天早上的心情底子也进后台流水，按天看得到早上和收尾", () => {
+  const dir = tmp();
+  appendMoodLog(dir, {
+    agentId: "hanako", kind: "daily", moodId: "annoyed", valence: -0.59, baseline: -0.59,
+    intensity: 0.42, streak: 1, sleepHours: 5.5, source: "settle", now: new Date(2026, 11, 18, 9, 0, 0),
+  });
+  const rows = readMoodLog(dir, { agentId: "hanako" });
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].kind, "daily");
+  assert.equal(rows[0].valence, -0.59);
+  assert.equal(rows[0].baseline, -0.59);
+  assert.equal(rows[0].intensity, 0.42);
+  assert.equal(rows[0].streak, 1);
+  assert.equal(rows[0].sleepHours, 5.5);
+  assert.equal(rows[0].source, "settle");
+  const days = summarizeMoodLog(rows);
+  assert.equal(days[0].daily.moodId, "annoyed");
+  assert.equal(days[0].daily.valence, -0.59);
+  assert.equal(days[0].comfort, 0, "daily 不能被算成一笔安慰");
+  assert.equal(days[0].moodAtEnd, "annoyed");
+  const text = formatMoodReport({ days });
+  assert.match(text, /早上「烦躁」/);
+  assert.match(text, /没有安慰流水/);
+  assert.match(text, /收在「烦躁」/);
+});
+
+test("真跨天结算会落一条 daily 流水，同一天不重复记", () => {
+  const dir = tmp();
+  const store = createStore(dir);
+  const yesterday = new Date(2026, 11, 17, 10, 0, 0);
+  store.savePartnerMood("hanako", {
+    date: dayKey(yesterday), moodId: "calm", intensity: 0.5, valence: 0, baseline: 0, streak: 0,
+    settledAt: yesterday.toISOString(), updatedAt: yesterday.toISOString(), events: 0,
+  });
+  const today = new Date(2026, 11, 18, 10, 0, 0);
+  const day = store.getTodayMood("hanako", { now: today, sleepHours: 5.5 });
+  const rows = readMoodLog(dir, { agentId: "hanako" }).filter((row) => row.kind === "daily");
+  assert.equal(rows.length, 1);
+  const row = rows[0];
+  assert.equal(row.day, dayKey(today));
+  assert.equal(row.moodId, day.moodId);
+  assert.equal(row.valence, day.valence);
+  assert.equal(row.baseline, day.baseline);
+  assert.equal(row.intensity, day.intensity);
+  assert.equal(row.streak, day.streak);
+  assert.equal(row.sleepHours, 5.5);
+  // 同一天再问几次也不重复落账
+  store.getTodayMood("hanako", { now: new Date(today.getTime() + 3600000), sleepHours: 5.5 });
+  assert.equal(readMoodLog(dir, { agentId: "hanako" }).filter((r) => r.kind === "daily").length, 1);
 });
