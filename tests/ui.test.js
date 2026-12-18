@@ -3559,6 +3559,13 @@ test("状态徽章 B 版：软胶囊 + 小圆片，所有状态各有动效（20
   assert.match(mobileClient, /listening: \["M7 8v8", "M12 5v14", "M17 9v6"\]/);
 });
 
+test("状态显示不可选中也不显文本光标：胶囊、角标、共享牌和未读徽章保持普通箭头（2026-12-18）", () => {
+  assert.match(panelCss, /\.state-badge,\n\.chat-state-badge \{[^}]*?cursor: default;\n  user-select: none;\n  -webkit-user-select: none;\n\}/);
+  assert.match(panelCss, /\.state-pin \{[^}]*?cursor: default;\n  user-select: none;\n  -webkit-user-select: none;/);
+  assert.match(panelCss, /\.chat-shared-badge \{[^}]*?cursor: default;\n  user-select: none;\n  -webkit-user-select: none;/);
+  assert.match(panelCss, /\.friend \.badge \{[^}]*?cursor: default;\n  user-select: none;\n  -webkit-user-select: none;/);
+});
+
 test("状态徽章与头像角标整颗可悬停：走自绘提示，格式跟聊天头像一致（2026-12-18）", () => {
   const tipFn = panel.slice(panel.indexOf("function badgeTipText"), panel.indexOf("async function savePartnerOrder"));
   assert.match(tipFn, /if \(label && desc\) return `\$\{label\} · \$\{desc\}`;/, "提示写成「状态名 · 说明」");

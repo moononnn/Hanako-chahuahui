@@ -415,6 +415,10 @@ body.slot-embedded .slot-band-title {
   font-weight: 600;
   letter-spacing: .01em;
   box-shadow: inset 0 0 0 1px var(--badge-ring, rgba(93, 174, 142, .24)), inset 0 1px 0 rgba(255, 255, 255, .8), 0 1px 2px rgba(80, 70, 50, .07);
+  /* 状态胶囊是展示，不是正文：鼠标保持普通箭头，文字不能被拖蓝选中 */
+  cursor: default;
+  user-select: none;
+  -webkit-user-select: none;
 }
 .state-badge[hidden],
 .chat-state-badge[hidden],
@@ -504,6 +508,9 @@ body.slot-embedded .slot-band-title {
   border-radius: 50%;
   color: var(--badge-ink, #33785a);
   background: var(--badge-chip, #d2ecdd);
+  cursor: default;
+  user-select: none;
+  -webkit-user-select: none;
   font: 800 8px/1 system-ui, sans-serif;
   letter-spacing: -.05em;
   box-shadow: 0 1px 4px rgba(54, 91, 76, .18);
@@ -520,6 +527,9 @@ body.slot-embedded .slot-band-title {
   line-height: 18px;
   text-align: center;
   box-shadow: 0 1px 3px rgba(232, 155, 176, .35);
+  cursor: default;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 /* 聊天窗头部的小头像：双击就能戳一下（跟 QQ 一样） */
@@ -687,6 +697,9 @@ body.slot-embedded .slot-band-title {
   font-weight: 600;
   letter-spacing: .04em;
   white-space: nowrap;
+  cursor: default;
+  user-select: none;
+  -webkit-user-select: none;
 }
 .chat-shared-title {
   flex: 1 1 auto;
