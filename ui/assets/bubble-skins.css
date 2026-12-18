@@ -912,9 +912,9 @@
 }
 
 [data-me-skin="liuli"] .row.me .bubble::before,
-.skin-sample-bubble[data-me-skin="liuli"].me::before { border-image-source: url("water-bubbles/liuli-me.webp"); }
+.skin-sample-bubble[data-me-skin="liuli"].me::before { border-image-source: url("light-bubbles/liuli-me.webp"); }
 [data-ta-skin="liuli"] .row.ta .bubble::before,
-.skin-sample-bubble[data-ta-skin="liuli"].ta::before { border-image-source: url("water-bubbles/liuli-ta.webp"); }
+.skin-sample-bubble[data-ta-skin="liuli"].ta::before { border-image-source: url("light-bubbles/liuli-ta.webp"); }
 :is(
   [data-me-skin="liuli"] .row.me .bubble,
   [data-ta-skin="liuli"] .row.ta .bubble,
@@ -930,7 +930,7 @@
 [data-ta-skin="zheguang"] .row.ta .bubble::before,
 .skin-sample-bubble[data-me-skin="zheguang"].me::before,
 .skin-sample-bubble[data-ta-skin="zheguang"].ta::before {
-  border-image-source: url("water-bubbles/zheguang.webp");
+  border-image-source: url("light-bubbles/zheguang.webp");
   border-image-slice: 53 110 53 110 fill;
   border-image-width: calc(53 * var(--water-unit) * 1px) calc(110 * var(--water-unit) * 1px) calc(53 * var(--water-unit) * 1px) calc(110 * var(--water-unit) * 1px);
   filter: drop-shadow(0 5px 9px rgba(80, 105, 110, .13));
@@ -995,6 +995,273 @@
     .skin-sample-bubble[data-ta-skin="zheguang"].ta
   )::after { animation: none; }
   .skin-pick:has(.skin-sample-bubble:is([data-me-skin="liuli"], [data-me-skin="zheguang"])) .skin-pick-text small::after {
+    content: "系统已减少动态，当前静态显示。";
+    display: block;
+    margin-top: 4px;
+  }
+}
+
+/* ============================================================
+   2026-12-18 光效 · 星河 / 金箔 / 极光
+   也是生图壳走 ::before 九切片，但各有自己的光行为：
+   星河：几层细星与斜光慢慢游，整层星光呼吸闪；
+   金箔：暖金光带扫过（让金箔片像被光照到），金粉同时细细闪；
+   极光：两团青绿/淡紫光带在纸内缓缓来回游，光带呼吸。
+   ============================================================ */
+[data-me-skin="xinghe"] {
+  --skin-me-bg: transparent;
+  --skin-me-border-color: transparent;
+  --skin-me-fg: #f5f0df;
+  --skin-me-shadow: none;
+}
+[data-ta-skin="xinghe"] {
+  --skin-ta-bg: transparent;
+  --skin-ta-border-color: transparent;
+  --skin-ta-fg: #f6f2e6;
+  --skin-ta-shadow: none;
+}
+[data-me-skin="jinbo"] {
+  --skin-me-bg: transparent;
+  --skin-me-border-color: transparent;
+  --skin-me-fg: #56422b;
+  --skin-me-shadow: none;
+}
+[data-ta-skin="jinbo"] {
+  --skin-ta-bg: transparent;
+  --skin-ta-border-color: transparent;
+  --skin-ta-fg: #58452f;
+  --skin-ta-shadow: none;
+}
+[data-me-skin="jiguang"] {
+  --skin-me-bg: transparent;
+  --skin-me-border-color: transparent;
+  --skin-me-fg: #27434b;
+  --skin-me-shadow: none;
+}
+[data-ta-skin="jiguang"] {
+  --skin-ta-bg: transparent;
+  --skin-ta-border-color: transparent;
+  --skin-ta-fg: #29464e;
+  --skin-ta-shadow: none;
+}
+
+:is(
+  [data-me-skin="xinghe"] .row.me .bubble,
+  [data-ta-skin="xinghe"] .row.ta .bubble,
+  [data-me-skin="jinbo"] .row.me .bubble,
+  [data-ta-skin="jinbo"] .row.ta .bubble,
+  [data-me-skin="jiguang"] .row.me .bubble,
+  [data-ta-skin="jiguang"] .row.ta .bubble
+) {
+  position: relative;
+  isolation: isolate;
+  overflow: visible;
+  padding: 9px 18px;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+:is(
+  .skin-sample-bubble[data-me-skin="xinghe"].me,
+  .skin-sample-bubble[data-ta-skin="xinghe"].ta,
+  .skin-sample-bubble[data-me-skin="jinbo"].me,
+  .skin-sample-bubble[data-ta-skin="jinbo"].ta,
+  .skin-sample-bubble[data-me-skin="jiguang"].me,
+  .skin-sample-bubble[data-ta-skin="jiguang"].ta
+) {
+  position: relative;
+  isolation: isolate;
+  overflow: visible;
+  padding: 5px 13px;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+
+[data-me-skin="xinghe"] .row.me .bubble,
+[data-ta-skin="xinghe"] .row.ta .bubble { --water-unit: .21; }
+.skin-sample-bubble[data-me-skin="xinghe"].me,
+.skin-sample-bubble[data-ta-skin="xinghe"].ta { --water-unit: .15; }
+[data-me-skin="jinbo"] .row.me .bubble,
+[data-ta-skin="jinbo"] .row.ta .bubble { --water-unit: .17; }
+.skin-sample-bubble[data-me-skin="jinbo"].me,
+.skin-sample-bubble[data-ta-skin="jinbo"].ta { --water-unit: .12; }
+[data-me-skin="jiguang"] .row.me .bubble,
+[data-ta-skin="jiguang"] .row.ta .bubble { --water-unit: .13; }
+.skin-sample-bubble[data-me-skin="jiguang"].me,
+.skin-sample-bubble[data-ta-skin="jiguang"].ta { --water-unit: .095; }
+
+:is(
+  [data-me-skin="xinghe"] .row.me .bubble,
+  [data-ta-skin="xinghe"] .row.ta .bubble,
+  [data-me-skin="jinbo"] .row.me .bubble,
+  [data-ta-skin="jinbo"] .row.ta .bubble,
+  [data-me-skin="jiguang"] .row.me .bubble,
+  [data-ta-skin="jiguang"] .row.ta .bubble,
+  .skin-sample-bubble[data-me-skin="xinghe"].me,
+  .skin-sample-bubble[data-ta-skin="xinghe"].ta,
+  .skin-sample-bubble[data-me-skin="jinbo"].me,
+  .skin-sample-bubble[data-ta-skin="jinbo"].ta,
+  .skin-sample-bubble[data-me-skin="jiguang"].me,
+  .skin-sample-bubble[data-ta-skin="jiguang"].ta
+)::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  border-style: solid;
+  border-color: transparent;
+  border-image-repeat: stretch;
+  pointer-events: none;
+}
+
+[data-me-skin="xinghe"] .row.me .bubble::before,
+.skin-sample-bubble[data-me-skin="xinghe"].me::before { border-image-source: url("light-bubbles/xinghe-me.webp"); }
+[data-ta-skin="xinghe"] .row.ta .bubble::before,
+.skin-sample-bubble[data-ta-skin="xinghe"].ta::before { border-image-source: url("light-bubbles/xinghe-ta.webp"); }
+:is(
+  [data-me-skin="xinghe"] .row.me .bubble,
+  [data-ta-skin="xinghe"] .row.ta .bubble,
+  .skin-sample-bubble[data-me-skin="xinghe"].me,
+  .skin-sample-bubble[data-ta-skin="xinghe"].ta
+)::before {
+  border-image-slice: 45 124 47 124 fill;
+  border-image-width: calc(45 * var(--water-unit) * 1px) calc(124 * var(--water-unit) * 1px) calc(47 * var(--water-unit) * 1px) calc(124 * var(--water-unit) * 1px);
+  filter: drop-shadow(0 5px 12px rgba(28, 38, 74, .24));
+}
+
+[data-me-skin="jinbo"] .row.me .bubble::before,
+.skin-sample-bubble[data-me-skin="jinbo"].me::before { border-image-source: url("light-bubbles/jinbo-me.webp"); }
+[data-ta-skin="jinbo"] .row.ta .bubble::before,
+.skin-sample-bubble[data-ta-skin="jinbo"].ta::before { border-image-source: url("light-bubbles/jinbo-ta.webp"); }
+:is(
+  [data-me-skin="jinbo"] .row.me .bubble,
+  [data-ta-skin="jinbo"] .row.ta .bubble,
+  .skin-sample-bubble[data-me-skin="jinbo"].me,
+  .skin-sample-bubble[data-ta-skin="jinbo"].ta
+)::before {
+  border-image-slice: 53 113 73 146 fill;
+  border-image-width: calc(53 * var(--water-unit) * 1px) calc(113 * var(--water-unit) * 1px) calc(73 * var(--water-unit) * 1px) calc(146 * var(--water-unit) * 1px);
+  filter: drop-shadow(0 5px 11px rgba(120, 95, 55, .16));
+}
+
+[data-me-skin="jiguang"] .row.me .bubble::before,
+[data-ta-skin="jiguang"] .row.ta .bubble::before,
+.skin-sample-bubble[data-me-skin="jiguang"].me::before,
+.skin-sample-bubble[data-ta-skin="jiguang"].ta::before {
+  border-image-source: url("light-bubbles/jiguang.webp");
+  border-image-slice: 79 233 140 121 fill;
+  border-image-width: calc(79 * var(--water-unit) * 1px) calc(233 * var(--water-unit) * 1px) calc(140 * var(--water-unit) * 1px) calc(121 * var(--water-unit) * 1px);
+  filter: drop-shadow(0 4px 10px rgba(110, 155, 160, .14));
+}
+
+:is(
+  [data-me-skin="xinghe"] .row.me .bubble,
+  [data-ta-skin="xinghe"] .row.ta .bubble,
+  [data-me-skin="jinbo"] .row.me .bubble,
+  [data-ta-skin="jinbo"] .row.ta .bubble,
+  [data-me-skin="jiguang"] .row.me .bubble,
+  [data-ta-skin="jiguang"] .row.ta .bubble,
+  .skin-sample-bubble[data-me-skin="xinghe"].me,
+  .skin-sample-bubble[data-ta-skin="xinghe"].ta,
+  .skin-sample-bubble[data-me-skin="jinbo"].me,
+  .skin-sample-bubble[data-ta-skin="jinbo"].ta,
+  .skin-sample-bubble[data-me-skin="jiguang"].me,
+  .skin-sample-bubble[data-ta-skin="jiguang"].ta
+)::after {
+  content: "";
+  position: absolute;
+  width: auto;
+  height: auto;
+  overflow: hidden;
+  transform: none;
+  z-index: -1;
+  pointer-events: none;
+  mix-blend-mode: screen;
+}
+
+/* 星河：多一层星点错落，星层慢慢游一点，整层呼吸闪；别盖住原来的星云。 */
+[data-me-skin="xinghe"] .row.me .bubble::after,
+[data-ta-skin="xinghe"] .row.ta .bubble::after,
+.skin-sample-bubble[data-me-skin="xinghe"].me::after,
+.skin-sample-bubble[data-ta-skin="xinghe"].ta::after {
+  inset: calc(30 * var(--water-unit) * 1px) calc(105 * var(--water-unit) * 1px);
+  border-radius: 999px;
+  background:
+    radial-gradient(circle at 18% 26%, rgba(255, 247, 213, .95) 0 1.2px, transparent 2.6px) 0 0 / 52px 34px,
+    radial-gradient(circle at 74% 66%, rgba(183, 214, 255, .9) 0 1.05px, transparent 2.3px) 17px 9px / 69px 41px,
+    radial-gradient(circle at 46% 82%, rgba(255, 223, 164, .85) 0 .95px, transparent 2.1px) 9px 6px / 59px 47px,
+    linear-gradient(115deg, transparent 35%, rgba(255, 244, 214, .18) 48%, transparent 62%) 0 0 / 240% 100% no-repeat;
+  animation: xinghe-glow 5.2s ease-in-out infinite, xinghe-drift 14s ease-in-out infinite alternate;
+}
+@keyframes xinghe-glow {
+  0%, 100% { opacity: .45; }
+  45%, 55% { opacity: .95; }
+}
+@keyframes xinghe-drift {
+  from { background-position: 0 0, 17px 9px, 9px 6px, 100% 0; }
+  to { background-position: 6px -4px, 11px 5px, 13px 2px, 0% 0; }
+}
+
+/* 金箔：暖金扫光走过时金箔片反光，细金粉同时轻闪。 */
+[data-me-skin="jinbo"] .row.me .bubble::after,
+[data-ta-skin="jinbo"] .row.ta .bubble::after,
+.skin-sample-bubble[data-me-skin="jinbo"].me::after,
+.skin-sample-bubble[data-ta-skin="jinbo"].ta::after {
+  inset: calc(32 * var(--water-unit) * 1px) calc(90 * var(--water-unit) * 1px);
+  border-radius: 999px;
+  background:
+    radial-gradient(circle at 20% 32%, rgba(255, 248, 214, .95) 0 1.1px, transparent 2.4px) 0 0 / 43px 37px,
+    radial-gradient(circle at 73% 68%, rgba(255, 225, 150, .85) 0 .95px, transparent 2.1px) 17px 9px / 61px 43px,
+    linear-gradient(114deg, transparent 34%, rgba(255, 250, 228, .7) 45%, rgba(255, 229, 164, .34) 52%, transparent 65%) 0 0 / 250% 100% no-repeat;
+  animation: jinbo-sheen 7s ease-in-out infinite, jinbo-twinkle 4.2s ease-in-out infinite;
+}
+@keyframes jinbo-sheen {
+  0%, 22% { background-position: 0 0, 17px 9px, 100% 0; }
+  72%, 100% { background-position: 0 0, 17px 9px, 0% 0; }
+}
+@keyframes jinbo-twinkle {
+  0%, 100% { opacity: .55; }
+  45%, 55% { opacity: 1; }
+}
+
+/* 极光：青绿、淡紫两团光在纸内来回游，像极光在纸边流动；只动光，不动纸。 */
+[data-me-skin="jiguang"] .row.me .bubble::after,
+[data-ta-skin="jiguang"] .row.ta .bubble::after,
+.skin-sample-bubble[data-me-skin="jiguang"].me::after,
+.skin-sample-bubble[data-ta-skin="jiguang"].ta::after {
+  inset: calc(18 * var(--water-unit) * 1px);
+  border-radius: calc(88 * var(--water-unit) * 1px);
+  background:
+    radial-gradient(ellipse 50% 90% at 14% 10%, rgba(96, 236, 192, .5), transparent 65%) 0% 0% / 150% 130% no-repeat,
+    radial-gradient(ellipse 55% 90% at 86% 90%, rgba(173, 143, 255, .44), transparent 66%) 100% 100% / 150% 130% no-repeat,
+    linear-gradient(110deg, transparent 35%, rgba(190, 255, 238, .34) 47%, rgba(204, 186, 255, .28) 54%, transparent 66%) 0 0 / 240% 100% no-repeat;
+  animation: jiguang-flow 9s ease-in-out infinite alternate, jiguang-breathe 5.6s ease-in-out infinite;
+}
+@keyframes jiguang-flow {
+  from { background-position: 0% 0%, 100% 100%, 100% 0; }
+  to { background-position: 70% 30%, 30% 70%, 0% 0; }
+}
+@keyframes jiguang-breathe {
+  0%, 100% { opacity: .6; }
+  50% { opacity: .95; }
+}
+@media (prefers-reduced-motion: reduce) {
+  :is(
+    [data-me-skin="xinghe"] .row.me .bubble,
+    [data-ta-skin="xinghe"] .row.ta .bubble,
+    [data-me-skin="jinbo"] .row.me .bubble,
+    [data-ta-skin="jinbo"] .row.ta .bubble,
+    [data-me-skin="jiguang"] .row.me .bubble,
+    [data-ta-skin="jiguang"] .row.ta .bubble,
+    .skin-sample-bubble[data-me-skin="xinghe"].me,
+    .skin-sample-bubble[data-ta-skin="xinghe"].ta,
+    .skin-sample-bubble[data-me-skin="jinbo"].me,
+    .skin-sample-bubble[data-ta-skin="jinbo"].ta,
+    .skin-sample-bubble[data-me-skin="jiguang"].me,
+    .skin-sample-bubble[data-ta-skin="jiguang"].ta
+  )::after { animation: none; }
+  .skin-pick:has(.skin-sample-bubble:is([data-me-skin="xinghe"], [data-me-skin="jinbo"], [data-me-skin="jiguang"])) .skin-pick-text small::after {
     content: "系统已减少动态，当前静态显示。";
     display: block;
     margin-top: 4px;
