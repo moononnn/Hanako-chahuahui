@@ -239,11 +239,11 @@ test("水光、星河金箔极光、流萤珠贝都走生图壳九切片，各�
     assert.equal(skin?.group, "effects", `${id} 得在光效组`);
     assert.ok(skin?.moods?.length, `${id} 得给伙伴留心情`);
   }
-  for (const file of ["liuli-me.webp", "liuli-ta.webp", "zheguang.webp", "xinghe-me.webp", "xinghe-ta.webp", "jinbo-me.webp", "jinbo-ta.webp", "jiguang.webp", "jiguang-ribbons.webp", "jiguang-ribbons-still.png", "liuying-me.webp", "liuying-ta.webp", "zhubei-me.webp", "zhubei-ta.webp", "zhubei-glitter.webp", "zhubei-glitter-still.png", "zhubei-beam.png"]) {
+  for (const file of ["liuli-me.webp", "liuli-ta.webp", "zheguang.webp", "xinghe-me.webp", "xinghe-ta.webp", "jinbo-me.webp", "jinbo-ta.webp", "jiguang.webp", "jiguang-ribbons.webp", "jiguang-ribbons-still.png", "liuying-me.webp", "liuying-ta.webp", "zhubei-me.webp", "zhubei-ta.webp", "zhubei-glitter.webp", "zhubei-glitter-still.png", "zhubei-dust.png"]) {
     const p = new URL(`../ui/assets/light-bubbles/${file}`, import.meta.url);
     assert.ok(fs.existsSync(p), `缺素材 ${file}`);
   }
-  for (const url of ["liuli-me.webp", "liuli-ta.webp", "zheguang.webp", "xinghe-me.webp", "xinghe-ta.webp", "jinbo-me.webp", "jinbo-ta.webp", "jiguang.webp", "jiguang-ribbons.webp", "jiguang-ribbons-still.png", "liuying-me.webp", "liuying-ta.webp", "zhubei-me.webp", "zhubei-ta.webp", "zhubei-glitter.webp", "zhubei-glitter-still.png", "zhubei-beam.png"]) {
+  for (const url of ["liuli-me.webp", "liuli-ta.webp", "zheguang.webp", "xinghe-me.webp", "xinghe-ta.webp", "jinbo-me.webp", "jinbo-ta.webp", "jiguang.webp", "jiguang-ribbons.webp", "jiguang-ribbons-still.png", "liuying-me.webp", "liuying-ta.webp", "zhubei-me.webp", "zhubei-ta.webp", "zhubei-glitter.webp", "zhubei-glitter-still.png", "zhubei-dust.png"]) {
     assert.ok(skinsCss.includes(`url("light-bubbles/${url}")`), `样式表没引用 ${url}`);
   }
   assert.match(skinsCss, /border-image-slice: 78 124 88 156 fill;/);
@@ -261,7 +261,7 @@ test("水光、星河金箔极光、流萤珠贝都走生图壳九切片，各�
 test("珠贝的手电筒珠光跟着指针走，面板里不抄皮肤名单", () => {
   assert.match(skinsCss, /--pearl-beam-on: 1;/);
   assert.match(skinsCss, /\.pearl-beam \{ display: none; \}/);
-  assert.match(skinsCss, /mask-image: radial-gradient\(ellipse 80px 48px at var\(--pearl-x, 50%\) var\(--pearl-y, 50%\)/);
+  assert.match(skinsCss, /mask-image: radial-gradient\(ellipse 88px 42px at var\(--pearl-x, 50%\) var\(--pearl-y, 50%\)/);
   assert.match(skinsCss, /\[data-me-skin="zhubei"\] \.row\.me \.bubble \.pearl-beam/);
   assert.match(panel, /el\.stream\.addEventListener\("pointermove", updatePearl/);
   assert.match(panel, /--pearl-x/);
