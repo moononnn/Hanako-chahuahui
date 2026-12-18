@@ -258,6 +258,34 @@ test("她催图、模型照旧写了生图标记：也先取存货，话和图�
   assert.equal(app.mediaCalls.length, 0, "池里有货就不该再去拍");
 });
 
+test("换气泡时「你再试试」不误当催图：不许顺手挂池子里的旧照", async t => {
+  const app = await boot(t, { always: true, answer: "好嘛好嘛 我再动手试一回" });
+  const now = Date.now();
+  app.store.appendMessage(AGENT, { role: "user", text: "我把气泡换成琉璃了", at: new Date(now - 5 * 60_000).toISOString() });
+  app.store.appendMessage(AGENT, { role: "assistant", text: "换好了噻 套上了我再看看对不对", at: new Date(now - 4 * 60_000).toISOString() });
+  const stockId = "img_stock_not_photo_ask";
+  const dir = path.join(app.dataDir, "v2", "attachments");
+  fs.mkdirSync(dir, { recursive: true });
+  const at = new Date(now - 3 * 3600_000).toISOString();
+  fs.writeFileSync(path.join(dir, `${stockId}.bin`), PNG);
+  fs.writeFileSync(path.join(dir, `${stockId}.json`), JSON.stringify({
+    id: stockId, agentId: AGENT, name: "聊天照片", mimeType: "image/png", size: PNG.length,
+    at, hash: "hash_stock_not_photo_ask", lastSeenAt: at, occurrences: 1, pendingDraft: true,
+    description: "窗边的一杯咖啡，不出现人物",
+  }));
+  app.store.savePendingShares(AGENT, [{
+    id: "pending_not_photo_ask", kind: "photo", attachmentId: stockId, title: "窗边",
+    description: "窗边的一杯咖啡，不出现人物", sourceKind: "city-illustration", city: "成都市", createdAt: at,
+  }]);
+  const beforeId = reopenThread(app.dataDir, AGENT).filter((row) => row.role === "assistant").at(-1)?.id;
+  const res = await app.request("POST", "/turns", { json: { agentId: AGENT, text: "气泡样式只能你自己换哦…你再试试自己换嘛", watching: true, clientMessageId: "not_photo_ask_001" } });
+  assert.equal(res.status, 200);
+  const first = await waitFor(() => reopenThread(app.dataDir, AGENT).filter((row) => row.role === "assistant" && row.id !== beforeId).at(-1));
+  assert.ok(first, "这一轮要有回复");
+  assert.equal(first.attachment, undefined, "换气泡不是催图，不能顺手带一张旧照");
+  assert.equal(app.store.getPendingShares(AGENT).length, 1, "池子里的图不该被无故消耗");
+});
+
 test("池里也没货：不硬凑，就认栽（不自作主张发不相干的一张）", async t => {
   const app = await boot(t, { failMedia: true });
   await app.request("POST", "/turns", { json: { agentId: AGENT, text: "给我看看你手边的咖啡", watching: true, clientMessageId: "stock_002" } });

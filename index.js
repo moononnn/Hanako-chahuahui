@@ -12104,8 +12104,11 @@ export function apply(ctx) {
     const recentPhotoSent = [...threadMessages].reverse().slice(0, 4)
       .some((row) => row?.role === "assistant" && row?.attachment?.id && !row.recalled);
     // 她接着图片这个话头又说「再试试」：算她在催，窗口得跟着开（2026-12-06）。
+    // 2026-12-18 修：不能在近几条里认泛泛的「看看」——「我再看看对不对」＋「你再试试自己换」
+    // 会被误判成催图，系统顺手挂一张池子里的旧照（实机 12-18 换气泡时多发一张图）。
+    // 只有近几条真的提到图/照片/拍/发不出，才算接着图片话头催。
     const photoFollowupAsk = [...threadMessages].reverse().slice(0, 6)
-      .some((row) => /(?:图|照片|拍|发不出|看一?看)/u.test(String(row?.text ?? "")))
+      .some((row) => /(?:图|照片|相片|自拍|拍|发不出)/u.test(String(row?.text ?? "")))
       && /(?:再|又)(?:试|来|弄|发)/u.test(String(latestUser?.text ?? ""));
     const photoWindowOpen = shouldOfferPhotoWindow({
       enabled: imageEnabled,
