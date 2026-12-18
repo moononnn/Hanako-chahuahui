@@ -823,6 +823,185 @@
 }
 
 /* ============================================================
+   2026-12-18 光效 · 琉璃 / 折光
+   生图出的水彩琉璃壳和玻璃折光壳，归一 768 宽后走 border-image
+   九切片；壳是透明底 PNG/WebP，尾巴两侧各用一张（我侧翻到右下）。
+   上面再叠 ::after 一道慢慢扫过的水光，减少动态时停住。
+   ============================================================ */
+[data-me-skin="liuli"] {
+  --skin-me-bg: transparent;
+  --skin-me-border-color: transparent;
+  --skin-me-fg: #26494a;
+  --skin-me-shadow: none;
+}
+[data-ta-skin="liuli"] {
+  --skin-ta-bg: transparent;
+  --skin-ta-border-color: transparent;
+  --skin-ta-fg: #28494a;
+  --skin-ta-shadow: none;
+}
+[data-me-skin="zheguang"] {
+  --skin-me-bg: transparent;
+  --skin-me-border-color: transparent;
+  --skin-me-fg: #2f4044;
+  --skin-me-shadow: none;
+}
+[data-ta-skin="zheguang"] {
+  --skin-ta-bg: transparent;
+  --skin-ta-border-color: transparent;
+  --skin-ta-fg: #304246;
+  --skin-ta-shadow: none;
+}
+
+:is(
+  [data-me-skin="liuli"] .row.me .bubble,
+  [data-ta-skin="liuli"] .row.ta .bubble,
+  [data-me-skin="zheguang"] .row.me .bubble,
+  [data-ta-skin="zheguang"] .row.ta .bubble
+) {
+  position: relative;
+  isolation: isolate;
+  overflow: visible;
+  padding: 9px 18px;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+:is(
+  .skin-sample-bubble[data-me-skin="liuli"].me,
+  .skin-sample-bubble[data-ta-skin="liuli"].ta,
+  .skin-sample-bubble[data-me-skin="zheguang"].me,
+  .skin-sample-bubble[data-ta-skin="zheguang"].ta
+) {
+  position: relative;
+  isolation: isolate;
+  overflow: visible;
+  padding: 5px 13px;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+
+[data-me-skin="liuli"] .row.me .bubble,
+[data-ta-skin="liuli"] .row.ta .bubble { --water-unit: .155; }
+.skin-sample-bubble[data-me-skin="liuli"].me,
+.skin-sample-bubble[data-ta-skin="liuli"].ta { --water-unit: .112; }
+[data-me-skin="zheguang"] .row.me .bubble,
+[data-ta-skin="zheguang"] .row.ta .bubble { --water-unit: .19; }
+.skin-sample-bubble[data-me-skin="zheguang"].me,
+.skin-sample-bubble[data-ta-skin="zheguang"].ta { --water-unit: .134; }
+
+:is(
+  [data-me-skin="liuli"] .row.me .bubble,
+  [data-ta-skin="liuli"] .row.ta .bubble,
+  [data-me-skin="zheguang"] .row.me .bubble,
+  [data-ta-skin="zheguang"] .row.ta .bubble,
+  .skin-sample-bubble[data-me-skin="liuli"].me,
+  .skin-sample-bubble[data-ta-skin="liuli"].ta,
+  .skin-sample-bubble[data-me-skin="zheguang"].me,
+  .skin-sample-bubble[data-ta-skin="zheguang"].ta
+)::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  border-style: solid;
+  border-color: transparent;
+  border-image-repeat: stretch;
+  pointer-events: none;
+}
+
+[data-me-skin="liuli"] .row.me .bubble::before,
+.skin-sample-bubble[data-me-skin="liuli"].me::before { border-image-source: url("water-bubbles/liuli-me.webp"); }
+[data-ta-skin="liuli"] .row.ta .bubble::before,
+.skin-sample-bubble[data-ta-skin="liuli"].ta::before { border-image-source: url("water-bubbles/liuli-ta.webp"); }
+:is(
+  [data-me-skin="liuli"] .row.me .bubble,
+  [data-ta-skin="liuli"] .row.ta .bubble,
+  .skin-sample-bubble[data-me-skin="liuli"].me,
+  .skin-sample-bubble[data-ta-skin="liuli"].ta
+)::before {
+  border-image-slice: 78 124 88 156 fill;
+  border-image-width: calc(78 * var(--water-unit) * 1px) calc(124 * var(--water-unit) * 1px) calc(88 * var(--water-unit) * 1px) calc(156 * var(--water-unit) * 1px);
+  filter: drop-shadow(0 4px 8px rgba(100, 150, 145, .10));
+}
+
+[data-me-skin="zheguang"] .row.me .bubble::before,
+[data-ta-skin="zheguang"] .row.ta .bubble::before,
+.skin-sample-bubble[data-me-skin="zheguang"].me::before,
+.skin-sample-bubble[data-ta-skin="zheguang"].ta::before {
+  border-image-source: url("water-bubbles/zheguang.webp");
+  border-image-slice: 53 110 53 110 fill;
+  border-image-width: calc(53 * var(--water-unit) * 1px) calc(110 * var(--water-unit) * 1px) calc(53 * var(--water-unit) * 1px) calc(110 * var(--water-unit) * 1px);
+  filter: drop-shadow(0 5px 9px rgba(80, 105, 110, .13));
+}
+
+:is(
+  [data-me-skin="liuli"] .row.me .bubble,
+  [data-ta-skin="liuli"] .row.ta .bubble,
+  [data-me-skin="zheguang"] .row.me .bubble,
+  [data-ta-skin="zheguang"] .row.ta .bubble,
+  .skin-sample-bubble[data-me-skin="liuli"].me,
+  .skin-sample-bubble[data-ta-skin="liuli"].ta,
+  .skin-sample-bubble[data-me-skin="zheguang"].me,
+  .skin-sample-bubble[data-ta-skin="zheguang"].ta
+)::after {
+  content: "";
+  position: absolute;
+  inset: calc(52 * var(--water-unit) * 1px) calc(104 * var(--water-unit) * 1px);
+  width: auto;
+  height: auto;
+  border-radius: 999px;
+  overflow: hidden;
+  transform: none;
+  z-index: -1;
+  pointer-events: none;
+  mix-blend-mode: screen;
+}
+
+[data-me-skin="liuli"] .row.me .bubble::after,
+[data-ta-skin="liuli"] .row.ta .bubble::after,
+.skin-sample-bubble[data-me-skin="liuli"].me::after,
+.skin-sample-bubble[data-ta-skin="liuli"].ta::after {
+  background: linear-gradient(112deg, transparent 30%, rgba(255, 255, 255, .82) 44%, rgba(214, 247, 244, .6) 51%, transparent 68%) 0 0 / 260% 100% no-repeat;
+  animation: water-liuli-sweep 6s ease-in-out infinite;
+}
+[data-me-skin="zheguang"] .row.me .bubble::after,
+[data-ta-skin="zheguang"] .row.ta .bubble::after,
+.skin-sample-bubble[data-me-skin="zheguang"].me::after,
+.skin-sample-bubble[data-ta-skin="zheguang"].ta::after {
+  background:
+    linear-gradient(112deg, transparent 30%, rgba(255, 255, 255, .9) 44%, rgba(196, 238, 255, .68) 51%, transparent 67%) 0 0 / 250% 100% no-repeat,
+    radial-gradient(ellipse 38% 80% at 50% 50%, rgba(255, 255, 255, .34), transparent 70%) 0 0 / 100% 100% no-repeat;
+  animation: water-zheguang-sweep 6s ease-in-out infinite;
+}
+@keyframes water-liuli-sweep {
+  0%, 24% { background-position: 100% 0; }
+  72%, 100% { background-position: 0% 0; }
+}
+@keyframes water-zheguang-sweep {
+  0%, 20% { background-position: 100% 0, 0 0; }
+  72%, 100% { background-position: 0% 0, 0 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  :is(
+    [data-me-skin="liuli"] .row.me .bubble,
+    [data-ta-skin="liuli"] .row.ta .bubble,
+    [data-me-skin="zheguang"] .row.me .bubble,
+    [data-ta-skin="zheguang"] .row.ta .bubble,
+    .skin-sample-bubble[data-me-skin="liuli"].me,
+    .skin-sample-bubble[data-ta-skin="liuli"].ta,
+    .skin-sample-bubble[data-me-skin="zheguang"].me,
+    .skin-sample-bubble[data-ta-skin="zheguang"].ta
+  )::after { animation: none; }
+  .skin-pick:has(.skin-sample-bubble:is([data-me-skin="liuli"], [data-me-skin="zheguang"])) .skin-pick-text small::after {
+    content: "系统已减少动态，当前静态显示。";
+    display: block;
+    margin-top: 4px;
+  }
+}
+
+/* ============================================================
    插画气泡：四款带角色角的气泡（2026-11-12 新增）
    ------------------------------------------------------------
    只用 CSS：没有脚本、没有 SVG、没有滤镜、没有 SMIL，动效是原生动画图。

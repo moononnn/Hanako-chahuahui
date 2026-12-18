@@ -31,7 +31,7 @@ test("气泡装扮只认白名单里那几套，认不出的一律回留白", ()
     "art-rabbit", "art-capybara", "art-chick", "art-jellyfish",
     "art-mossdeer", "art-paperduck", "art-patchbear", "art-pixelcat",
     "art-silldaisy", "art-lilybird", "art-mintlime", "art-mintchime", "art-crochetflower",
-    "rainbow",
+    "rainbow", "liuli", "zheguang",
   ]);
   // 2026-12-07 下架 px-heart（像素方框）：随包字体授权不符，整款拿掉
   assert.equal(normalizeBubbleSkin("px-heart"), "plain", "像素方框已下架");
@@ -197,6 +197,26 @@ test("国画淡彩七款只换颜色，两侧变量齐全、不挂动画", () =>
   // 花青、赭石这轮没选，别混进清单里
   assert.equal(normalizeBubbleSkin("huaqing"), "plain");
   assert.equal(normalizeBubbleSkin("zheshi"), "plain");
+});
+
+test("水光两款的生图壳走九切片，两侧各用各的图，扫光动画有减少动态回退", () => {
+  for (const id of ["liuli", "zheguang"]) {
+    const skin = BUBBLE_SKINS.find((row) => row.id === id);
+    assert.equal(skin?.group, "effects", `${id} 得在光效组`);
+    assert.ok(skin?.moods?.length, `${id} 得给伙伴留心情`);
+  }
+  for (const file of ["liuli-me.webp", "liuli-ta.webp", "zheguang.webp"]) {
+    const p = new URL(`../ui/assets/water-bubbles/${file}`, import.meta.url);
+    assert.ok(fs.existsSync(p), `缺素材 ${file}`);
+  }
+  assert.match(skinsCss, /url\("water-bubbles\/liuli-me\.webp"\)/);
+  assert.match(skinsCss, /url\("water-bubbles\/liuli-ta\.webp"\)/);
+  assert.match(skinsCss, /url\("water-bubbles\/zheguang\.webp"\)/);
+  assert.match(skinsCss, /border-image-slice: 78 124 88 156 fill;/);
+  assert.match(skinsCss, /border-image-slice: 53 110 53 110 fill;/);
+  assert.match(skinsCss, /@keyframes water-liuli-sweep/);
+  assert.match(skinsCss, /@keyframes water-zheguang-sweep/);
+  assert.match(skinsCss, /prefers-reduced-motion: reduce[\s\S]*?water-liuli|water-liuli[\s\S]*?prefers-reduced-motion: reduce/);
 });
 
 test("小熊的耳朵长在气泡上沿，短气泡也不飞出去", () => {
