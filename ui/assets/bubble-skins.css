@@ -1607,7 +1607,9 @@
    鼠标放上去时，气泡里挂一枚 .pearl-beam：拿静态细珠光粉图当光源本身，
    再用一条跟着指针左右走的竖列柔边遮罩，只照亮这一竖列里的细粉；
    颜色从竖列上头的粉金过渡到下头的淡青紫，像竖着扫过一道珠光。
-   没有中心向外的圆环，也没有整片渐变糊上去。 */
+   没有中心向外的圆环，也没有整片渐变糊上去。
+   珠光层横向铺到气泡两端（左右 inset 0，圆角 112*unit 跟壳端部走）；
+   之前左右各缩 68*unit 再裁小圆角，右侧蓝珠光会提前收成一道内圆弧。 */
 @property --zhubei-g1 { syntax: "<number>"; inherits: false; initial-value: .34; }
 @property --zhubei-g2 { syntax: "<number>"; inherits: false; initial-value: .3; }
 :is(
@@ -1621,8 +1623,8 @@
 ) {
   display: block;
   position: absolute;
-  inset: calc(14 * var(--water-unit) * 1px) calc(68 * var(--water-unit) * 1px);
-  border-radius: calc(86 * var(--water-unit) * 1px);
+  inset: calc(14 * var(--water-unit) * 1px) 0;
+  border-radius: calc(112 * var(--water-unit) * 1px);
   z-index: -1;
   pointer-events: none;
   background:
@@ -1643,8 +1645,8 @@
   .skin-sample-bubble[data-me-skin="zhubei"].me,
   .skin-sample-bubble[data-ta-skin="zhubei"].ta
 )::after {
-  inset: calc(14 * var(--water-unit) * 1px) calc(68 * var(--water-unit) * 1px);
-  border-radius: calc(86 * var(--water-unit) * 1px);
+  inset: calc(14 * var(--water-unit) * 1px) 0;
+  border-radius: calc(112 * var(--water-unit) * 1px);
   mix-blend-mode: normal;
   background:
     url("light-bubbles/zhubei-glitter.webp") var(--fx-shift, 0px) 50% / auto 100% repeat-x,

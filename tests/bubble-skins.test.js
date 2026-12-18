@@ -286,6 +286,14 @@ test("珠贝的手电筒珠光和金箔金边翻箔共用一枚跟随光层，�
   assert.doesNotMatch(panel, /"zhubei"/, "面板只认 CSS 开关，皮肤名单归 CSS");
 });
 
+test("珠贝的边沿珠光与悬停珠光铺到气泡两端，不再内缩裁出圆弧", () => {
+  // 2026-12-18：右侧蓝珠光之前左右各缩 68*unit、圆角 86*unit，会在右端提前收成一道内圆弧
+  assert.match(skinsCss, /\) \{\n  display: block;\n  position: absolute;\n  inset: calc\(14 \* var\(--water-unit\) \* 1px\) 0;\n  border-radius: calc\(112 \* var\(--water-unit\) \* 1px\);\n  z-index: -1;\n  pointer-events: none;\n  background:/);
+  assert.match(skinsCss, /\)::after \{\n  inset: calc\(14 \* var\(--water-unit\) \* 1px\) 0;\n  border-radius: calc\(112 \* var\(--water-unit\) \* 1px\);\n  mix-blend-mode: normal;\n  background:\n    url\("light-bubbles\/zhubei-glitter\.webp"\)/);
+  assert.doesNotMatch(skinsCss, /inset: calc\(14 \* var\(--water-unit\) \* 1px\) calc\(68 \* var\(--water-unit\) \* 1px\);/);
+  assert.doesNotMatch(skinsCss, /border-radius: calc\(86 \* var\(--water-unit\) \* 1px\);/);
+});
+
 test("金箔文字上移，金边翻箔沿用悬停光层且面板不抄皮肤名单", () => {
   assert.match(skinsCss, /\[data-me-skin="jinbo"\] \.row\.me \.bubble,\n\[data-ta-skin="jinbo"\] \.row\.ta \.bubble \{\n  padding: 5px 18px 13px;\n  --jinbo-turn-on: 1;/);
   assert.match(skinsCss, /\.jinbo-turn \{ display: none; \}/);
