@@ -273,6 +273,15 @@ test("琉璃和折光的扫光首尾都在气泡外，不在边上留圆弧", ()
   assert.match(skinsCss, /animation: water-zheguang-sweep var\(--sweep-duration, 10\.5s\) ease-in-out var\(--sweep-delay, -1\.2s\) infinite;/);
 });
 
+test("光效七款文字上移：气泡与设置样张都上收下放，对齐金箔（2026-12-18）", () => {
+  // 楷体字形在行框里偏低，生图壳子上半又比下半宽松；光效壳不能沿用对称的 9/9，不然字压在气泡下沿
+  assert.equal((skinsCss.match(/padding: 5px 18px 13px;/g) || []).length, 4, "三组光效主规则 + 金箔单独规则都上移 4px");
+  assert.equal((skinsCss.match(/padding: 2px 13px 8px;/g) || []).length, 3, "三组设置样张小气泡同步上移 3px");
+  assert.doesNotMatch(skinsCss, /padding: 9px 18px;/, "光效壳不再用对称的 9px 上下边距");
+  assert.match(skinsCss, /\[data-me-skin="jinbo"\] \.row\.me \.bubble,\n\[data-ta-skin="jinbo"\] \.row\.ta \.bubble \{\n  padding: 5px 18px 13px;\n  --jinbo-turn-on: 1;/);
+  assert.match(skinsCss, /\.skin-sample-bubble\[data-me-skin="jinbo"\]\.me,[\s\S]{0,100}padding: 3\.5px 13px 6\.5px;/);
+});
+
 test("珠贝的手电筒珠光和金箔金边翻箔共用一枚跟随光层，面板里不抄皮肤名单", () => {
   assert.match(skinsCss, /--pearl-beam-on: 1;/);
   assert.match(skinsCss, /\.pearl-beam \{ display: none; \}/);
