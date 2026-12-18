@@ -1526,9 +1526,10 @@
 
 /* 珠贝：边沿两团粉/蓝珠光慢慢呼吸；细碎闪粉是一张循环动画 WebP，
    小星芒和细闪点各自错峰亮起，像珠母贝壳上撒了一层闪粉。
-   鼠标放上去时，气泡里挂一枚 .pearl-beam：拿静态闪粉图当光源本身，
-   再用一个跟着指针走的小椭圆遮罩当手电筒，只照亮扫到的地方的闪光点。
-   没有平滑光球，也没有整片渐变糊上去。 */
+   鼠标放上去时，气泡里挂一枚 .pearl-beam：拿静态细珠光粉图当光源本身，
+   再用一条跟着指针左右走的竖列柔边遮罩，只照亮这一竖列里的细粉；
+   颜色从竖列上头的粉金过渡到下头的淡青紫，像竖着扫过一道珠光。
+   没有中心向外的圆环，也没有整片渐变糊上去。 */
 @property --zhubei-g1 { syntax: "<number>"; inherits: false; initial-value: .34; }
 @property --zhubei-g2 { syntax: "<number>"; inherits: false; initial-value: .3; }
 :is(
@@ -1548,9 +1549,9 @@
   pointer-events: none;
   background:
     url("light-bubbles/zhubei-dust.png") 0 50% / auto 140% repeat-x,
-    radial-gradient(ellipse 58px 29px at var(--pearl-x, 50%) var(--pearl-y, 50%), rgba(255, 255, 255, .58) 0%, rgba(255, 232, 241, .38) 25%, rgba(255, 236, 200, .28) 44%, rgba(184, 224, 255, .22) 62%, rgba(210, 190, 250, .14) 80%, rgba(255, 255, 255, 0) 96%) 0 0 / 100% 100% no-repeat;
-  -webkit-mask-image: radial-gradient(ellipse 88px 42px at var(--pearl-x, 50%) var(--pearl-y, 50%), #000 0%, rgba(0, 0, 0, .92) 40%, rgba(0, 0, 0, .38) 74%, transparent 100%);
-  mask-image: radial-gradient(ellipse 88px 42px at var(--pearl-x, 50%) var(--pearl-y, 50%), #000 0%, rgba(0, 0, 0, .92) 40%, rgba(0, 0, 0, .38) 74%, transparent 100%);
+    linear-gradient(180deg, rgba(255, 208, 230, 0) 0%, rgba(255, 208, 230, .56) 14%, rgba(255, 236, 196, .48) 34%, rgba(198, 228, 255, .42) 54%, rgba(210, 190, 248, .38) 74%, rgba(182, 238, 218, .4) 90%, rgba(182, 238, 218, 0) 100%) 0 0 / 100% 100% no-repeat;
+  -webkit-mask-image: linear-gradient(90deg, transparent calc(var(--pearl-x, 50%) - 38px), rgba(0, 0, 0, .42) calc(var(--pearl-x, 50%) - 24px), #000 calc(var(--pearl-x, 50%) - 9px), #000 calc(var(--pearl-x, 50%) + 9px), rgba(0, 0, 0, .42) calc(var(--pearl-x, 50%) + 24px), transparent calc(var(--pearl-x, 50%) + 38px));
+  mask-image: linear-gradient(90deg, transparent calc(var(--pearl-x, 50%) - 38px), rgba(0, 0, 0, .42) calc(var(--pearl-x, 50%) - 24px), #000 calc(var(--pearl-x, 50%) - 9px), #000 calc(var(--pearl-x, 50%) + 9px), rgba(0, 0, 0, .42) calc(var(--pearl-x, 50%) + 24px), transparent calc(var(--pearl-x, 50%) + 38px));
   filter: saturate(1.16);
   animation: zhubei-beam-in .16s ease-out;
 }

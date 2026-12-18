@@ -261,7 +261,7 @@ test("水光、星河金箔极光、流萤珠贝都走生图壳九切片，各�
 test("珠贝的手电筒珠光跟着指针走，面板里不抄皮肤名单", () => {
   assert.match(skinsCss, /--pearl-beam-on: 1;/);
   assert.match(skinsCss, /\.pearl-beam \{ display: none; \}/);
-  assert.match(skinsCss, /mask-image: radial-gradient\(ellipse 88px 42px at var\(--pearl-x, 50%\) var\(--pearl-y, 50%\)/);
+  assert.match(skinsCss, /mask-image: linear-gradient\(90deg, transparent calc\(var\(--pearl-x, 50%\) - 38px\)/);
   assert.match(skinsCss, /\[data-me-skin="zhubei"\] \.row\.me \.bubble \.pearl-beam/);
   assert.match(panel, /el\.stream\.addEventListener\("pointermove", updatePearl/);
   assert.match(panel, /--pearl-x/);
