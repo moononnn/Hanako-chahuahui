@@ -963,7 +963,9 @@
 [data-ta-skin="liuli"] .row.ta .bubble::after,
 .skin-sample-bubble[data-me-skin="liuli"].me::after,
 .skin-sample-bubble[data-ta-skin="liuli"].ta::after {
-  background: linear-gradient(112deg, transparent 30%, rgba(255, 255, 255, .82) 44%, rgba(214, 247, 244, .6) 51%, transparent 68%) 0 0 / 260% 100% no-repeat;
+  /* 400% 宽、亮带收在 41%～53%：首尾两端整条亮带完全在气泡外，
+     滑到边上不会亮出一个圆弧再突然消失（2026-12-18 实机反馈）。 */
+  background: linear-gradient(112deg, transparent 41%, rgba(255, 255, 255, .82) 45%, rgba(214, 247, 244, .6) 48.5%, transparent 53%) 0 0 / 400% 100% no-repeat;
   animation: water-liuli-sweep 6s ease-in-out infinite;
 }
 [data-me-skin="zheguang"] .row.me .bubble::after,
@@ -971,7 +973,7 @@
 .skin-sample-bubble[data-me-skin="zheguang"].me::after,
 .skin-sample-bubble[data-ta-skin="zheguang"].ta::after {
   background:
-    linear-gradient(112deg, transparent 30%, rgba(255, 255, 255, .9) 44%, rgba(196, 238, 255, .68) 51%, transparent 67%) 0 0 / 250% 100% no-repeat,
+    linear-gradient(112deg, transparent 40%, rgba(255, 255, 255, .9) 44.5%, rgba(196, 238, 255, .68) 49%, transparent 54%) 0 0 / 400% 100% no-repeat,
     radial-gradient(ellipse 38% 80% at 50% 50%, rgba(255, 255, 255, .34), transparent 70%) 0 0 / 100% 100% no-repeat;
   animation: water-zheguang-sweep 6s ease-in-out infinite;
 }

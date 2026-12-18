@@ -258,6 +258,11 @@ test("水光、星河金箔极光、流萤珠贝都走生图壳九切片，各�
   }
 });
 
+test("琉璃和折光的扫光首尾都在气泡外，不在边上留圆弧", () => {
+  assert.match(skinsCss, /transparent 41%, rgba\(255, 255, 255, \.82\) 45%[^\n]*\/ 400% 100% no-repeat/);
+  assert.match(skinsCss, /transparent 40%, rgba\(255, 255, 255, \.9\) 44\.5%[^\n]*\/ 400% 100% no-repeat/);
+});
+
 test("珠贝的手电筒珠光跟着指针走，面板里不抄皮肤名单", () => {
   assert.match(skinsCss, /--pearl-beam-on: 1;/);
   assert.match(skinsCss, /\.pearl-beam \{ display: none; \}/);
