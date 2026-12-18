@@ -5332,6 +5332,47 @@
       updateJumpBottom();
       maybeLoadOlder();
     }, { passive: true });
+
+    // 气泡的鼠标珠光（2026-12-18）：一个委托监听器管整条消息流，
+    // 只把指针在气泡里的百分比写进两个 CSS 变量；渐变和淡入都在 bubble-skins.css。
+    // 这里不认皮肤，哪套皮肤愿意响应由 CSS 说了算；不给每只气泡单独挂事件，
+    // 也不建节点；鼠标一移开就摘掉这两个变量。
+    let pearlRaf = 0;
+    let pearlNext = null;
+    function flushPearl() {
+      pearlRaf = 0;
+      const job = pearlNext;
+      pearlNext = null;
+      if (!job || !job.bubble.isConnected) return;
+      job.bubble.style.setProperty("--pearl-x", `${job.x}%`);
+      job.bubble.style.setProperty("--pearl-y", `${job.y}%`);
+    }
+    function updatePearl(event) {
+      if (event.pointerType === "touch") return;
+      const target = event.target instanceof Element ? event.target : null;
+      const bubble = target?.closest(".row .bubble");
+      if (!bubble) return;
+      const rect = bubble.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      pearlNext = {
+        bubble,
+        x: Math.min(100, Math.max(0, ((event.clientX - rect.left) / rect.width) * 100)),
+        y: Math.min(100, Math.max(0, ((event.clientY - rect.top) / rect.height) * 100)),
+      };
+      if (!pearlRaf) pearlRaf = requestAnimationFrame(flushPearl);
+    }
+    el.stream.addEventListener("pointermove", updatePearl, { passive: true });
+    el.stream.addEventListener("pointerover", updatePearl, { passive: true });
+    el.stream.addEventListener("pointerout", (event) => {
+      const target = event.target instanceof Element ? event.target : null;
+      const bubble = target?.closest(".row .bubble");
+      if (!bubble) return;
+      const next = event.relatedTarget instanceof Element ? event.relatedTarget : null;
+      if (next && bubble.contains(next)) return;
+      if (pearlNext?.bubble === bubble) pearlNext = null;
+      bubble.style.removeProperty("--pearl-x");
+      bubble.style.removeProperty("--pearl-y");
+    }, { passive: true });
     el.jumpBottom.addEventListener("click", () => {
       autoScrollAllowed = true;
       scrollDown(true);

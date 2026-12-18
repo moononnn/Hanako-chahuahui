@@ -1525,9 +1525,29 @@
 }
 
 /* 珠贝：边沿两团粉/蓝珠光慢慢呼吸；细碎闪粉是一张循环动画 WebP，
-   小星芒和细闪点各自错峰亮起，像珠母贝壳上撒了一层闪粉。 */
+   小星芒和细闪点各自错峰亮起，像珠母贝壳上撒了一层闪粉。
+   鼠标放上去时，再用指针位置（--pearl-x / --pearl-y）拉出一团多色珠光，
+   像拿灯照贝母，鼠标划到哪儿，哪儿的珠光颜色就跟着变。 */
 @property --zhubei-g1 { syntax: "<number>"; inherits: false; initial-value: .34; }
 @property --zhubei-g2 { syntax: "<number>"; inherits: false; initial-value: .3; }
+@property --zhubei-pearl { syntax: "<number>"; inherits: true; initial-value: 0; }
+:is(
+  [data-me-skin="zhubei"] .row.me .bubble,
+  [data-ta-skin="zhubei"] .row.ta .bubble,
+  .skin-sample-bubble[data-me-skin="zhubei"].me,
+  .skin-sample-bubble[data-ta-skin="zhubei"].ta
+) {
+  --zhubei-pearl: 0;
+  transition: --zhubei-pearl .24s ease;
+}
+:is(
+  [data-me-skin="zhubei"] .row.me .bubble:hover,
+  [data-ta-skin="zhubei"] .row.ta .bubble:hover,
+  .skin-sample-bubble[data-me-skin="zhubei"].me:hover,
+  .skin-sample-bubble[data-ta-skin="zhubei"].ta:hover
+) {
+  --zhubei-pearl: 1;
+}
 :is(
   [data-me-skin="zhubei"] .row.me .bubble,
   [data-ta-skin="zhubei"] .row.ta .bubble,
@@ -1538,6 +1558,7 @@
   border-radius: calc(86 * var(--water-unit) * 1px);
   mix-blend-mode: normal;
   background:
+    radial-gradient(ellipse 44% 130% at var(--pearl-x, 50%) var(--pearl-y, 50%), rgb(255 255 255 / calc(var(--zhubei-pearl) * .86)) 0, rgb(255 193 224 / calc(var(--zhubei-pearl) * .68)) 11%, rgb(255 231 184 / calc(var(--zhubei-pearl) * .56)) 22%, rgb(158 214 248 / calc(var(--zhubei-pearl) * .5)) 34%, rgb(204 183 246 / calc(var(--zhubei-pearl) * .42)) 47%, rgb(182 240 222 / calc(var(--zhubei-pearl) * .3)) 58%, rgb(255 255 255 / 0) 78%) 0 0 / 100% 100% no-repeat,
     url("light-bubbles/zhubei-glitter.webp") 0 50% / auto 100% repeat-x,
     radial-gradient(ellipse 34% 64% at 7% 38%, rgba(255, 193, 220, var(--zhubei-g1)) 0, rgba(255, 193, 220, 0) 70%) 0 0 / 100% 100% no-repeat,
     radial-gradient(ellipse 32% 64% at 93% 62%, rgba(162, 211, 246, var(--zhubei-g2)) 0, rgba(162, 211, 246, 0) 72%) 100% 100% / 100% 100% no-repeat;
@@ -1546,14 +1567,14 @@
     zhubei-sheen-b 8.6s ease-in-out -2.8s infinite;
 }
 @keyframes zhubei-sheen-a {
-  0%, 100% { --zhubei-g1: .22; }
-  46% { --zhubei-g1: .72; }
-  72% { --zhubei-g1: .56; }
+  0%, 100% { --zhubei-g1: .26; }
+  46% { --zhubei-g1: .82; }
+  72% { --zhubei-g1: .62; }
 }
 @keyframes zhubei-sheen-b {
-  0%, 100% { --zhubei-g2: .18; }
-  54% { --zhubei-g2: .68; }
-  80% { --zhubei-g2: .52; }
+  0%, 100% { --zhubei-g2: .22; }
+  54% { --zhubei-g2: .78; }
+  80% { --zhubei-g2: .58; }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1568,11 +1589,17 @@
     .skin-sample-bubble[data-ta-skin="zhubei"].ta
   )::after { animation: none; }
   :is(
+    [data-me-skin="zhubei"] .row.me .bubble,
+    [data-ta-skin="zhubei"] .row.ta .bubble,
+    .skin-sample-bubble[data-me-skin="zhubei"].me,
+    .skin-sample-bubble[data-ta-skin="zhubei"].ta
+  ) { transition: none; }
+  :is(
     [data-me-skin="zhubei"] .row.me .bubble::after,
     [data-ta-skin="zhubei"] .row.ta .bubble::after,
     .skin-sample-bubble[data-me-skin="zhubei"].me::after,
     .skin-sample-bubble[data-ta-skin="zhubei"].ta::after
-  ) { background-image: url("light-bubbles/zhubei-glitter-still.png"), radial-gradient(ellipse 34% 64% at 7% 38%, rgba(255, 193, 220, var(--zhubei-g1)) 0, rgba(255, 193, 220, 0) 70%), radial-gradient(ellipse 32% 64% at 93% 62%, rgba(162, 211, 246, var(--zhubei-g2)) 0, rgba(162, 211, 246, 0) 72%); }
+  ) { background-image: radial-gradient(ellipse 44% 130% at var(--pearl-x, 50%) var(--pearl-y, 50%), rgb(255 255 255 / calc(var(--zhubei-pearl) * .86)) 0, rgb(255 193 224 / calc(var(--zhubei-pearl) * .68)) 11%, rgb(255 231 184 / calc(var(--zhubei-pearl) * .56)) 22%, rgb(158 214 248 / calc(var(--zhubei-pearl) * .5)) 34%, rgb(204 183 246 / calc(var(--zhubei-pearl) * .42)) 47%, rgb(182 240 222 / calc(var(--zhubei-pearl) * .3)) 58%, rgb(255 255 255 / 0) 78%), url("light-bubbles/zhubei-glitter-still.png"), radial-gradient(ellipse 34% 64% at 7% 38%, rgba(255, 193, 220, var(--zhubei-g1)) 0, rgba(255, 193, 220, 0) 70%), radial-gradient(ellipse 32% 64% at 93% 62%, rgba(162, 211, 246, var(--zhubei-g2)) 0, rgba(162, 211, 246, 0) 72%); }
   .skin-pick:has(.skin-sample-bubble:is([data-me-skin="liuying"], [data-ta-skin="liuying"], [data-me-skin="zhubei"], [data-ta-skin="zhubei"])) .skin-pick-text small::after {
     content: "系统已减少动态，当前静态显示。";
     display: block;

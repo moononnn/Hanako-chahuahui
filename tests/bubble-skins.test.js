@@ -258,6 +258,15 @@ test("水光、星河金箔极光、流萤珠贝都走生图壳九切片，各�
   }
 });
 
+test("珠贝的鼠标珠光跟着指针走，面板里不抄皮肤名单", () => {
+  assert.match(skinsCss, /@property --zhubei-pearl \{ syntax: "<number>"; inherits: true; initial-value: 0; \}/);
+  assert.match(skinsCss, /radial-gradient\(ellipse 44% 130% at var\(--pearl-x, 50%\) var\(--pearl-y, 50%\)/);
+  assert.match(skinsCss, /\[data-me-skin="zhubei"\] \.row\.me \.bubble:hover/);
+  assert.match(panel, /el\.stream\.addEventListener\("pointermove", updatePearl/);
+  assert.match(panel, /--pearl-x/);
+  assert.doesNotMatch(panel, /"zhubei"/, "面板只发坐标，皮肤名单归 CSS");
+});
+
 test("小熊的耳朵长在气泡上沿，短气泡也不飞出去", () => {
   // 耳朵是这套唯一的重活：一个换了形状的房子，不能只靠颜色认。
   const block = skinsCss.match(/\[data-me-skin="bear"\] \.row\.me \.bubble::before,[\s\S]*?\n\}/)?.[0] ?? "";
