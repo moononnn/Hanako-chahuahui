@@ -374,6 +374,7 @@
     rainbow-candy-turn 9s linear infinite,
     rainbow-candy-sheen 5.8s ease-in-out infinite,
     rainbow-candy-breathe 4.6s ease-in-out infinite;
+  animation-delay: 0s, var(--fx-delay, 0s), var(--fx-delay, 0s), var(--fx-delay, 0s);
 }
 .skin-sample-bubble[data-me-skin="rainbow"].me,
 .skin-sample-bubble[data-ta-skin="rainbow"].ta {
@@ -382,6 +383,7 @@
     rainbow-candy-turn 9s linear infinite,
     rainbow-candy-sheen 5.8s ease-in-out infinite,
     rainbow-candy-breathe 4.6s ease-in-out infinite;
+  animation-delay: var(--fx-delay, 0s), var(--fx-delay, 0s), var(--fx-delay, 0s);
 }
 @media (prefers-reduced-motion: reduce) {
   /* 彩虹糖：减少动态时只留一圈静态七色边，不转也不扫光。 */
@@ -970,16 +972,18 @@
 .chat .row {
   --sweep-delay: -1.2s;
   --sweep-duration: 10.5s;
+  --fx-delay: 0s;
+  --fx-shift: 0px;
 }
-.chat .row:nth-child(9n+1) { --sweep-delay: -0.6s; --sweep-duration: 10.8s; }
-.chat .row:nth-child(9n+2) { --sweep-delay: -4.9s; --sweep-duration: 9.7s; }
-.chat .row:nth-child(9n+3) { --sweep-delay: -8.1s; --sweep-duration: 11.6s; }
-.chat .row:nth-child(9n+4) { --sweep-delay: -2.3s; --sweep-duration: 12.2s; }
-.chat .row:nth-child(9n+5) { --sweep-delay: -6.8s; --sweep-duration: 9.2s; }
-.chat .row:nth-child(9n+6) { --sweep-delay: -10.4s; --sweep-duration: 11.1s; }
-.chat .row:nth-child(9n+7) { --sweep-delay: -3.4s; --sweep-duration: 12.7s; }
-.chat .row:nth-child(9n+8) { --sweep-delay: -7.6s; --sweep-duration: 10.1s; }
-.chat .row:nth-child(9n+9) { --sweep-delay: -1.4s; --sweep-duration: 10.5s; }
+.chat .row:nth-child(9n+1) { --sweep-delay: -0.6s; --sweep-duration: 10.8s; --fx-delay: -1.7s; --fx-shift: 23px; }
+.chat .row:nth-child(9n+2) { --sweep-delay: -4.9s; --sweep-duration: 9.7s; --fx-delay: -4.3s; --fx-shift: 71px; }
+.chat .row:nth-child(9n+3) { --sweep-delay: -8.1s; --sweep-duration: 11.6s; --fx-delay: -7.1s; --fx-shift: -34px; }
+.chat .row:nth-child(9n+4) { --sweep-delay: -2.3s; --sweep-duration: 12.2s; --fx-delay: -2.9s; --fx-shift: 109px; }
+.chat .row:nth-child(9n+5) { --sweep-delay: -6.8s; --sweep-duration: 9.2s; --fx-delay: -5.8s; --fx-shift: -68px; }
+.chat .row:nth-child(9n+6) { --sweep-delay: -10.4s; --sweep-duration: 11.1s; --fx-delay: -0.9s; --fx-shift: 47px; }
+.chat .row:nth-child(9n+7) { --sweep-delay: -3.4s; --sweep-duration: 12.7s; --fx-delay: -6.4s; --fx-shift: -91px; }
+.chat .row:nth-child(9n+8) { --sweep-delay: -7.6s; --sweep-duration: 10.1s; --fx-delay: -3.6s; --fx-shift: 132px; }
+.chat .row:nth-child(9n+9) { --sweep-delay: -1.4s; --sweep-duration: 10.5s; --fx-delay: -8.2s; --fx-shift: 16px; }
 
 [data-me-skin="liuli"] .row.me .bubble::after,
 [data-ta-skin="liuli"] .row.ta .bubble::after,
@@ -1223,10 +1227,10 @@
     radial-gradient(circle at 42% 78%, rgba(255, 223, 164, var(--xinghe-c)) 0 .95px, rgba(255, 223, 164, 0) 2.4px) 9px 5px / 53px 41px,
     radial-gradient(circle at 84% 26%, rgba(255, 255, 255, var(--xinghe-d)) 0 .9px, rgba(255, 255, 255, 0) 2.5px) 5px 13px / 71px 47px;
   animation:
-    xinghe-twinkle-a 2.9s ease-in-out -0.3s infinite,
-    xinghe-twinkle-b 3.7s ease-in-out -1.4s infinite,
-    xinghe-twinkle-c 4.3s ease-in-out -2.2s infinite,
-    xinghe-twinkle-d 5.1s ease-in-out -3.1s infinite;
+    xinghe-twinkle-a 2.9s ease-in-out calc(var(--fx-delay, 0s) - 0.3s) infinite,
+    xinghe-twinkle-b 3.7s ease-in-out calc(var(--fx-delay, 0s) - 1.4s) infinite,
+    xinghe-twinkle-c 4.3s ease-in-out calc(var(--fx-delay, 0s) - 2.2s) infinite,
+    xinghe-twinkle-d 5.1s ease-in-out calc(var(--fx-delay, 0s) - 3.1s) infinite;
 }
 @keyframes xinghe-twinkle-a {
   0%, 100% { --xinghe-a: .12; }
@@ -1268,10 +1272,10 @@
     radial-gradient(circle at 42% 80%, rgba(255, 252, 226, var(--jinbo-c)) 0 1px, rgba(255, 252, 226, 0) 3px) 9px 5px / 53px 41px,
     radial-gradient(circle at 84% 30%, rgba(248, 204, 116, var(--jinbo-d)) 0 .95px, rgba(248, 204, 116, 0) 3.1px) 5px 13px / 71px 47px;
   animation:
-    jinbo-glint-a 3.1s ease-in-out -0.4s infinite,
-    jinbo-glint-b 4.3s ease-in-out -1.6s infinite,
-    jinbo-glint-c 5.2s ease-in-out -2.7s infinite,
-    jinbo-glint-d 6.1s ease-in-out -3.2s infinite;
+    jinbo-glint-a 3.1s ease-in-out calc(var(--fx-delay, 0s) - 0.4s) infinite,
+    jinbo-glint-b 4.3s ease-in-out calc(var(--fx-delay, 0s) - 1.6s) infinite,
+    jinbo-glint-c 5.2s ease-in-out calc(var(--fx-delay, 0s) - 2.7s) infinite,
+    jinbo-glint-d 6.1s ease-in-out calc(var(--fx-delay, 0s) - 3.2s) infinite;
 }
 @keyframes jinbo-glint-a {
   0%, 100% { --jinbo-a: .1; }
@@ -1498,12 +1502,12 @@
   background-repeat: no-repeat;
   background-position: 0.0px 3.4px, 4.2px -0.5px, -1.7px -2.9px, -3.8px 0.0px, 2.8px -2.9px;
   animation:
-    liuying-firefly-a 3.8s ease-in-out -0.3s infinite,
-    liuying-firefly-b 4.5s ease-in-out -1.5s infinite,
-    liuying-firefly-c 5.2s ease-in-out -2.6s infinite,
-    liuying-firefly-d 4.1s ease-in-out -0.9s infinite,
-    liuying-firefly-e 4.9s ease-in-out -3.4s infinite,
-    liuying-wander 11s ease-in-out infinite;
+    liuying-firefly-a 3.8s ease-in-out calc(var(--fx-delay, 0s) - 0.3s) infinite,
+    liuying-firefly-b 4.5s ease-in-out calc(var(--fx-delay, 0s) - 1.5s) infinite,
+    liuying-firefly-c 5.2s ease-in-out calc(var(--fx-delay, 0s) - 2.6s) infinite,
+    liuying-firefly-d 4.1s ease-in-out calc(var(--fx-delay, 0s) - 0.9s) infinite,
+    liuying-firefly-e 4.9s ease-in-out calc(var(--fx-delay, 0s) - 3.4s) infinite,
+    liuying-wander 11s ease-in-out var(--fx-delay, 0s) infinite;
 }
 @keyframes liuying-firefly-a {
   0%, 100% { --liuying-a: .06; }
@@ -1593,12 +1597,12 @@
   border-radius: calc(86 * var(--water-unit) * 1px);
   mix-blend-mode: normal;
   background:
-    url("light-bubbles/zhubei-glitter.webp") 0 50% / auto 100% repeat-x,
+    url("light-bubbles/zhubei-glitter.webp") var(--fx-shift, 0px) 50% / auto 100% repeat-x,
     radial-gradient(ellipse 34% 64% at 7% 38%, rgba(255, 193, 220, var(--zhubei-g1)) 0, rgba(255, 193, 220, 0) 70%) 0 0 / 100% 100% no-repeat,
     radial-gradient(ellipse 32% 64% at 93% 62%, rgba(162, 211, 246, var(--zhubei-g2)) 0, rgba(162, 211, 246, 0) 72%) 100% 100% / 100% 100% no-repeat;
   animation:
-    zhubei-sheen-a 7.2s ease-in-out -1.0s infinite,
-    zhubei-sheen-b 8.6s ease-in-out -2.8s infinite;
+    zhubei-sheen-a 7.2s ease-in-out calc(var(--fx-delay, 0s) - 1.0s) infinite,
+    zhubei-sheen-b 8.6s ease-in-out calc(var(--fx-delay, 0s) - 2.8s) infinite;
 }
 @keyframes zhubei-sheen-a {
   0%, 100% { --zhubei-g1: .26; }

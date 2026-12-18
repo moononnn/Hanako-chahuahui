@@ -266,7 +266,9 @@ test("琉璃和折光的扫光首尾都在气泡外，不在边上留圆弧", ()
   assert.match(skinsCss, /mask-image: radial-gradient\(ellipse 100% 100% at 50% 50%, #000 0%, #000 60%, rgba\(0, 0, 0, \.5\) 85%, transparent 100%\)/);
   // 满屏不再同时闪；按行轮换相位/周期，单次扫光也放慢。
   assert.match(skinsCss, /\.chat \.row \{\n\s*--sweep-delay: -1\.2s;\n\s*--sweep-duration: 10\.5s;/);
-  assert.match(skinsCss, /\.chat \.row:nth-child\(9n\+5\) \{ --sweep-delay: -6\.8s; --sweep-duration: 9\.2s; \}/);
+  assert.match(skinsCss, /\.chat \.row:nth-child\(9n\+5\) \{ --sweep-delay: -6\.8s; --sweep-duration: 9\.2s; --fx-delay: -5\.8s; --fx-shift: -68px; \}/);
+  assert.match(skinsCss, /animation:\s+liuying-firefly-a 3\.8s ease-in-out calc\(var\(--fx-delay, 0s\) - 0\.3s\) infinite/);
+  assert.match(skinsCss, /animation-delay: 0s, var\(--fx-delay, 0s\), var\(--fx-delay, 0s\), var\(--fx-delay, 0s\);/);
   assert.match(skinsCss, /animation: water-liuli-sweep var\(--sweep-duration, 10\.5s\) ease-in-out var\(--sweep-delay, -1\.2s\) infinite;/);
   assert.match(skinsCss, /animation: water-zheguang-sweep var\(--sweep-duration, 10\.5s\) ease-in-out var\(--sweep-delay, -1\.2s\) infinite;/);
 });
