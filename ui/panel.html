@@ -5333,17 +5333,40 @@
       maybeLoadOlder();
     }, { passive: true });
 
-    // 气泡的鼠标珠光（2026-12-18）：一个委托监听器管整条消息流，
-    // 只把指针在气泡里的百分比写进两个 CSS 变量；渐变和淡入都在 bubble-skins.css。
-    // 这里不认皮肤，哪套皮肤愿意响应由 CSS 说了算；不给每只气泡单独挂事件，
-    // 也不建节点；鼠标一移开就摘掉这两个变量。
+    // 气泡的手电筒珠光（2026-12-18）：一个委托监听器管整条消息流，
+    // 用同一枚 .pearl-beam 挂到当前悬停的气泡上，只把指针在气泡里的百分比
+    // 写进 --pearl-x / --pearl-y；CSS 用两个变量去移那束小光斑。
+    // 面板不认皮肤：CSS 给支持的皮肤挂 --pearl-beam-on: 1，这里只认这个开关。
     let pearlRaf = 0;
     let pearlNext = null;
+    let pearlHost = null;
+    let pearlBeam = null;
+    function detachPearl(bubble) {
+      if (pearlNext?.bubble === bubble) pearlNext = null;
+      if (pearlHost === bubble) pearlHost = null;
+      if (pearlBeam?.parentElement === bubble) pearlBeam.remove();
+      bubble.style.removeProperty("--pearl-x");
+      bubble.style.removeProperty("--pearl-y");
+    }
+    function attachPearl(bubble) {
+      if (pearlHost === bubble) return Boolean(pearlBeam?.parentElement === bubble);
+      if (pearlHost?.isConnected) detachPearl(pearlHost);
+      pearlHost = bubble;
+      const enabled = getComputedStyle(bubble).getPropertyValue("--pearl-beam-on").trim() === "1";
+      if (!enabled) return false;
+      if (!pearlBeam) {
+        pearlBeam = document.createElement("span");
+        pearlBeam.className = "pearl-beam";
+        pearlBeam.setAttribute("aria-hidden", "true");
+      }
+      bubble.appendChild(pearlBeam);
+      return true;
+    }
     function flushPearl() {
       pearlRaf = 0;
       const job = pearlNext;
       pearlNext = null;
-      if (!job || !job.bubble.isConnected) return;
+      if (!job || !job.bubble.isConnected || pearlBeam?.parentElement !== job.bubble) return;
       job.bubble.style.setProperty("--pearl-x", `${job.x}%`);
       job.bubble.style.setProperty("--pearl-y", `${job.y}%`);
     }
@@ -5352,6 +5375,7 @@
       const target = event.target instanceof Element ? event.target : null;
       const bubble = target?.closest(".row .bubble");
       if (!bubble) return;
+      if (!attachPearl(bubble)) return;
       const rect = bubble.getBoundingClientRect();
       if (!rect.width || !rect.height) return;
       pearlNext = {
@@ -5369,9 +5393,7 @@
       if (!bubble) return;
       const next = event.relatedTarget instanceof Element ? event.relatedTarget : null;
       if (next && bubble.contains(next)) return;
-      if (pearlNext?.bubble === bubble) pearlNext = null;
-      bubble.style.removeProperty("--pearl-x");
-      bubble.style.removeProperty("--pearl-y");
+      detachPearl(bubble);
     }, { passive: true });
     el.jumpBottom.addEventListener("click", () => {
       autoScrollAllowed = true;
