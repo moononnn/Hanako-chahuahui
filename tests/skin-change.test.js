@@ -139,8 +139,13 @@ test('最近上新的气泡写进提示词：候选里标出来，愿意试新�
   assert.ok(plan.fresh.some((row) => row.id === 'zheguang'), '折光刚上新，应在清单里');
   assert.ok(plan.pool.some((row) => row.fresh), '今天心情合适的候选里应有刚上新的款');
   const text = bubbleContextText({ mine: 'art-capybara', hers: 'jiguang', plan, herName: '她' });
+  assert.match(text, /气泡分三类：日常简约、插画装饰、光效/);
+  assert.match(text, /插画装饰里再分小动物、水边小景、花草风物、吃喝/);
   assert.match(text, /最近上新了几套气泡/);
+  assert.match(text, /日常简约有群青/);
+  assert.match(text, /光效有琉璃/);
   assert.ok(text.includes('朱砂') && text.includes('折光'), '上新清单要带名字');
+  assert.match(text, /光效·折光：玻璃折光感的气泡/);
   assert.match(text, /最近上新）/);
   assert.match(text, /要是想试新/);
   assert.match(text, /不用为了试新而换/);
