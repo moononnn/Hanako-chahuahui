@@ -1180,7 +1180,13 @@
   mix-blend-mode: screen;
 }
 
-/* 星河：多一层星点错落，星层慢慢游一点，整层呼吸闪；别盖住原来的星云。 */
+/* 星河：不再整条光带平移。四层错落星点，各用自己注册的透明度变量，
+   按 2.9 / 3.7 / 4.3 / 5.1s 不同节奏各自闪，相位错开；
+   整层不动，只让星点一明一暗。 */
+@property --xinghe-a { syntax: "<number>"; inherits: false; initial-value: .8; }
+@property --xinghe-b { syntax: "<number>"; inherits: false; initial-value: .75; }
+@property --xinghe-c { syntax: "<number>"; inherits: false; initial-value: .8; }
+@property --xinghe-d { syntax: "<number>"; inherits: false; initial-value: .7; }
 [data-me-skin="xinghe"] .row.me .bubble::after,
 [data-ta-skin="xinghe"] .row.ta .bubble::after,
 .skin-sample-bubble[data-me-skin="xinghe"].me::after,
@@ -1188,19 +1194,35 @@
   inset: calc(30 * var(--water-unit) * 1px) calc(105 * var(--water-unit) * 1px);
   border-radius: 999px;
   background:
-    radial-gradient(circle at 18% 26%, rgba(255, 247, 213, .95) 0 1.2px, transparent 2.6px) 0 0 / 52px 34px,
-    radial-gradient(circle at 74% 66%, rgba(183, 214, 255, .9) 0 1.05px, transparent 2.3px) 17px 9px / 69px 41px,
-    radial-gradient(circle at 46% 82%, rgba(255, 223, 164, .85) 0 .95px, transparent 2.1px) 9px 6px / 59px 47px,
-    linear-gradient(115deg, transparent 35%, rgba(255, 244, 214, .18) 48%, transparent 62%) 0 0 / 240% 100% no-repeat;
-  animation: xinghe-glow 5.2s ease-in-out infinite, xinghe-drift 14s ease-in-out infinite alternate;
+    radial-gradient(circle at 20% 30%, rgba(255, 247, 213, var(--xinghe-a)) 0 1.2px, rgba(255, 247, 213, 0) 2.9px) 0 0 / 47px 37px,
+    radial-gradient(circle at 70% 66%, rgba(183, 214, 255, var(--xinghe-b)) 0 1.05px, rgba(183, 214, 255, 0) 2.6px) 17px 9px / 67px 43px,
+    radial-gradient(circle at 42% 78%, rgba(255, 223, 164, var(--xinghe-c)) 0 .95px, rgba(255, 223, 164, 0) 2.4px) 9px 5px / 53px 41px,
+    radial-gradient(circle at 84% 26%, rgba(255, 255, 255, var(--xinghe-d)) 0 .9px, rgba(255, 255, 255, 0) 2.5px) 5px 13px / 71px 47px;
+  animation:
+    xinghe-twinkle-a 2.9s ease-in-out -0.3s infinite,
+    xinghe-twinkle-b 3.7s ease-in-out -1.4s infinite,
+    xinghe-twinkle-c 4.3s ease-in-out -2.2s infinite,
+    xinghe-twinkle-d 5.1s ease-in-out -3.1s infinite;
 }
-@keyframes xinghe-glow {
-  0%, 100% { opacity: .45; }
-  45%, 55% { opacity: .95; }
+@keyframes xinghe-twinkle-a {
+  0%, 100% { --xinghe-a: .12; }
+  42% { --xinghe-a: 1; }
+  58% { --xinghe-a: .92; }
 }
-@keyframes xinghe-drift {
-  from { background-position: 0 0, 17px 9px, 9px 6px, 100% 0; }
-  to { background-position: 6px -4px, 11px 5px, 13px 2px, 0% 0; }
+@keyframes xinghe-twinkle-b {
+  0%, 100% { --xinghe-b: .1; }
+  38% { --xinghe-b: .95; }
+  56% { --xinghe-b: .88; }
+}
+@keyframes xinghe-twinkle-c {
+  0%, 100% { --xinghe-c: .12; }
+  44% { --xinghe-c: 1; }
+  60% { --xinghe-c: .9; }
+}
+@keyframes xinghe-twinkle-d {
+  0%, 100% { --xinghe-d: .1; }
+  40% { --xinghe-d: .96; }
+  58% { --xinghe-d: .86; }
 }
 
 /* 金箔：暖金扫光走过时金箔片反光，细金粉同时轻闪。 */

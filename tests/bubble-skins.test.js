@@ -217,7 +217,7 @@ test("水光与星河金箔极光都走生图壳九切片，各有动画和减�
   assert.match(skinsCss, /border-image-slice: 45 124 47 124 fill;/);
   assert.match(skinsCss, /border-image-slice: 53 113 73 146 fill;/);
   assert.match(skinsCss, /border-image-slice: 79 233 140 121 fill;/);
-  for (const name of ["water-liuli-sweep", "water-zheguang-sweep", "xinghe-glow", "xinghe-drift", "jinbo-sheen", "jinbo-twinkle", "jiguang-flow", "jiguang-breathe"]) {
+  for (const name of ["water-liuli-sweep", "water-zheguang-sweep", "xinghe-twinkle-a", "xinghe-twinkle-b", "xinghe-twinkle-c", "xinghe-twinkle-d", "jinbo-sheen", "jinbo-twinkle", "jiguang-flow", "jiguang-breathe"]) {
     assert.match(skinsCss, new RegExp(`@keyframes ${name} \\{`), `缺动画 ${name}`);
   }
 });
