@@ -254,7 +254,7 @@
         <div class="setting-copy">
           <h3>我的气泡</h3>
         </div>
-        <div class="skin-picker" id="bubble-skin-picker"></div>
+        <div id="bubble-skin-picker"></div>
         <p class="skin-partner-note" id="bubble-skin-partner-note">伙伴自行选择气泡。</p>
       </article>
       <article class="setting-card" id="mood-theme-card">
@@ -3435,8 +3435,15 @@
       }
     }
 
+    /** 气泡选择器当前展开的大类 / 小类；null 表示跟着正在用的那套走（大类跟它的组，小类跟它的细分）。 */
+    let bubbleSkinActiveGroup = null;
+    let bubbleSkinActiveSub = null;
+
     /**
      * 气泡装扮：挑你自己这一侧。
+     *
+     * 界面是「大类标签 + 插画小类 + 紧凑样张网格」：每张卡只留样张和名字，
+     * 说明收在选中项下面，不再让二三十张横卡一列排到底。
      *
      * 预览用的是同一份 CSS 变量（bubble-skins.css 里的 [data-me-skin] 那几组），
      * 所以这里画出来的颜色跟聊天窗里你那侧会出现的颜色是同一份，不会两处跑偏。
@@ -3449,22 +3456,91 @@
       const host = document.getElementById("bubble-skin-picker");
       if (!host) return;
       const current = globalSettings.bubbleSkin ?? "plain";
+      const currentSkin = bubbleSkinCatalog.find((skin) => skin.id === current) ?? bubbleSkinCatalog[0] ?? null;
+      const groups = bubbleSkinGroups.filter((group) => bubbleSkinCatalog.some((skin) => skin.group === group.id));
       host.replaceChildren();
-      // 目录按组连续排列，分组标题铺满一整行。
-      const groupNames = new Map(bubbleSkinGroups.map((group) => [group.id, group.label]));
-      let lastGroup = null;
-      for (const skin of bubbleSkinCatalog) {
-        if (skin.group && skin.group !== lastGroup && groupNames.has(skin.group)) {
-          lastGroup = skin.group;
-          const title = document.createElement("div");
-          title.className = "skin-group-title";
-          title.textContent = groupNames.get(skin.group);
-          host.appendChild(title);
-        }
+      if (!groups.length) {
+        paintPartnerSkinNote();
+        return;
+      }
+      const activeGroup = groups.find((group) => group.id === bubbleSkinActiveGroup)
+        ?? groups.find((group) => group.id === currentSkin?.group)
+        ?? groups[0];
+      const groupSkins = bubbleSkinCatalog.filter((skin) => skin.group === activeGroup.id);
+      const subs = Array.isArray(activeGroup.subs) ? activeGroup.subs : [];
+      const preferredSub = bubbleSkinActiveSub ?? (currentSkin?.group === activeGroup.id && currentSkin?.sub ? currentSkin.sub : "all");
+      const activeSub = subs.some((sub) => sub.id === preferredSub) ? preferredSub : "all";
+
+      // 顶部大类标签：当前正在用的那一组带一颗小圆点。
+      const tabs = document.createElement("div");
+      tabs.className = "skin-tabs";
+      tabs.setAttribute("role", "group");
+      tabs.setAttribute("aria-label", "气泡大类");
+      for (const group of groups) {
+        const count = bubbleSkinCatalog.filter((skin) => skin.group === group.id).length;
         const button = document.createElement("button");
         button.type = "button";
-        button.className = `skin-pick${skin.id === current ? " on" : ""}`;
+        button.className = `skin-tab${group.id === activeGroup.id ? " on" : ""}`;
+        button.setAttribute("aria-pressed", String(group.id === activeGroup.id));
+        button.append(document.createTextNode(group.label));
+        const num = document.createElement("em");
+        num.textContent = String(count);
+        button.append(num);
+        if (currentSkin?.group === group.id) {
+          const dot = document.createElement("span");
+          dot.className = "skin-tab-dot";
+          dot.title = "当前在用";
+          button.append(dot);
+        }
+        button.addEventListener("click", () => {
+          if (group.id === activeGroup.id && activeSub === "all") return;
+          const sameGroup = group.id === activeGroup.id;
+          bubbleSkinActiveGroup = group.id;
+          bubbleSkinActiveSub = sameGroup ? "all" : null;
+          paintBubbleSkins();
+        });
+        tabs.append(button);
+      }
+      host.append(tabs);
+
+      // 插画装饰的小类：全部 + 各小类，带款数，只筛当前这一组。
+      if (subs.length) {
+        const subTabs = document.createElement("div");
+        subTabs.className = "skin-subtabs";
+        subTabs.setAttribute("role", "group");
+        subTabs.setAttribute("aria-label", "插画装饰小类");
+        const subRows = [{ id: "all", label: "全部", count: groupSkins.length }]
+          .concat(subs.map((sub) => ({ id: sub.id, label: sub.label, count: groupSkins.filter((skin) => skin.sub === sub.id).length })))
+          .filter((row) => row.id === "all" || row.count > 0);
+        for (const row of subRows) {
+          const button = document.createElement("button");
+          button.type = "button";
+          button.className = `skin-subtab${row.id === activeSub ? " on" : ""}`;
+          button.setAttribute("aria-pressed", String(row.id === activeSub));
+          button.append(document.createTextNode(row.label));
+          const num = document.createElement("em");
+          num.textContent = String(row.count);
+          button.append(num);
+          button.addEventListener("click", () => {
+            if (row.id === activeSub && bubbleSkinActiveGroup === activeGroup.id) return;
+            bubbleSkinActiveGroup = activeGroup.id;
+            bubbleSkinActiveSub = row.id;
+            paintBubbleSkins();
+          });
+          subTabs.append(button);
+        }
+        host.append(subTabs);
+      }
+
+      const shown = activeSub === "all" ? groupSkins : groupSkins.filter((skin) => skin.sub === activeSub);
+      const grid = document.createElement("div");
+      grid.className = "skin-grid";
+      for (const skin of shown) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = `skin-tile${skin.id === current ? " on" : ""}`;
         button.setAttribute("aria-pressed", String(skin.id === current));
+        button.title = `${skin.label}：${skin.hint}`;
         // 预览那一小块自带这套皮肤：变量挂在小气泡自己身上，它就吃上了。
         // 只画「我」这一枚：ta 那侧不归这里管。
         const sample = document.createElement("span");
@@ -3474,19 +3550,27 @@
         me.textContent = "来啦";
         if (skin.id !== "plain") me.dataset.meSkin = skin.id;
         sample.append(me);
-        const text = document.createElement("span");
-        text.className = "skin-pick-text";
-        const name = document.createElement("strong");
+        const name = document.createElement("span");
+        name.className = "skin-tile-name";
         name.textContent = skin.label;
-        const hint = document.createElement("small");
-        hint.textContent = skin.hint;
-        text.append(name, hint);
-        button.append(sample, text);
+        button.append(sample, name);
         button.addEventListener("click", async () => {
           if (await saveGlobal({ bubbleSkin: skin.id }, `你这侧的气泡换成「${skin.label}」了`)) paintBubbleSkins();
         });
-        host.appendChild(button);
+        grid.append(button);
       }
+      host.append(grid);
+
+      // 说明不铺在每张卡上：只跟着当前选中的那一款，在网格下面一行。
+      const detail = document.createElement("p");
+      detail.className = "skin-detail";
+      const detailName = document.createElement("b");
+      const selectedVisible = shown.some((skin) => skin.id === current);
+      detailName.textContent = currentSkin ? (selectedVisible ? currentSkin.label : `当前在用：${currentSkin.label}`) : "";
+      const detailHint = document.createElement("span");
+      detailHint.textContent = currentSkin?.hint ?? "";
+      detail.append(detailName, detailHint);
+      host.append(detail);
       paintPartnerSkinNote();
     }
 

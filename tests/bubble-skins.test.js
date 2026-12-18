@@ -65,6 +65,23 @@ test("分组只给设置页分段用，每套都得落在已有的那个组里",
   }
 });
 
+test("插画装饰的细分类齐全，每款插画落在有名字的小类里", () => {
+  const group = BUBBLE_SKIN_GROUPS.find((row) => row.id === "illustrated");
+  assert.deepEqual(group?.subs?.map((sub) => sub.label), ["小动物", "水边小景", "花草风物", "吃喝"]);
+  const ids = new Set((group?.subs ?? []).map((sub) => sub.id));
+  const illustrated = BUBBLE_SKINS.filter((skin) => skin.group === "illustrated");
+  for (const skin of illustrated) {
+    assert.ok(ids.has(skin.sub), `${skin.id} 的小类 ${skin.sub} 不在清单里`);
+  }
+  for (const sub of group?.subs ?? []) {
+    assert.ok(illustrated.some((skin) => skin.sub === sub.id), `${sub.id} 小类是空的`);
+  }
+  // 非插画款不凑小类；小类只给设置页筛选用，不改分组
+  for (const skin of BUBBLE_SKINS.filter((row) => row.group !== "illustrated")) {
+    assert.equal(skin.sub, undefined, `${skin.id} 不该带插画小类`);
+  }
+});
+
 test("装扮存进全局设置，读出来还是认得的那套", () => {
   const { store } = freshStore();
   assert.equal(store.getGlobalSettings().bubbleSkin, "plain");
@@ -89,8 +106,12 @@ test("清单由后端发给设置页，前端不自己拄一份", () => {
   assert.match(settings, /bubbleSkinCatalog = data\.bubbleSkins \?\? \[\];/);
   assert.match(settings, /bubbleSkinGroups = data\.bubbleSkinGroups \?\? \[\];/);
   assert.match(settings, /saveGlobal\(\{ bubbleSkin: skin\.id \}/);
-  // 十几套平铺太长，按分组起小标题
-  assert.match(settings, /title\.className = "skin-group-title";/);
+  // 去掉一列长长的横卡：大类标签 + 插画小类 + 紧凑样张网格
+  assert.match(settings, /tabs\.className = "skin-tabs";/);
+  assert.match(settings, /subTabs\.className = "skin-subtabs";/);
+  assert.match(settings, /grid\.className = "skin-grid";/);
+  assert.match(settings, /detail\.className = "skin-detail";/);
+  assert.match(settings, /let bubbleSkinActiveGroup = null;/);
 });
 
 test("设置页只让自己挑：预览只画「我」那一枚，不画 ta 的", () => {
