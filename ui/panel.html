@@ -5395,6 +5395,153 @@
       if (next && bubble.contains(next)) return;
       detachPearl(bubble);
     }, { passive: true });
+
+    // 金箔的拂金（2026-12-18）：鼠标划过气泡，沿路径撒下很细的金粉，
+    // 不到一秒自己淡掉。CSS 给金箔气泡挂 --jinbo-dust-on: 1，这里才认；
+    // 碰到才建一块贴合气泡的临时 canvas，粉散完自动摘掉，平时不占节点。
+    const goldDustLayers = new Map();
+    const goldDustEnabled = new WeakMap();
+    const GOLD_DUST_TONES = [
+      [188, 126, 42],
+      [214, 160, 72],
+      [244, 212, 146],
+      [156, 100, 34],
+      [232, 190, 110],
+      [255, 243, 206],
+    ];
+    function goldDustOn(bubble) {
+      let on = goldDustEnabled.get(bubble);
+      if (on === undefined) {
+        on = getComputedStyle(bubble).getPropertyValue("--jinbo-dust-on").trim() === "1";
+        goldDustEnabled.set(bubble, on);
+      }
+      return on;
+    }
+    function cleanGoldDustLayer(layer) {
+      if (layer.raf) cancelAnimationFrame(layer.raf);
+      layer.raf = 0;
+      if (layer.canvas.isConnected) layer.canvas.remove();
+      if (goldDustLayers.get(layer.bubble) === layer) goldDustLayers.delete(layer.bubble);
+    }
+    function goldDustLayerFor(bubble) {
+      const existing = goldDustLayers.get(bubble);
+      if (existing && existing.canvas.isConnected) return existing;
+      if (existing) cleanGoldDustLayer(existing);
+      const canvas = document.createElement("canvas");
+      canvas.className = "jinbo-dust-layer";
+      canvas.setAttribute("aria-hidden", "true");
+      bubble.appendChild(canvas);
+      const rect = bubble.getBoundingClientRect();
+      const pad = 16;
+      const w = Math.max(1, Math.ceil(rect.width + pad * 2));
+      const h = Math.max(1, Math.ceil(rect.height + pad * 2));
+      const dpr = Math.min(2, Math.max(1, Number(globalThis.devicePixelRatio) || 1));
+      canvas.width = Math.max(1, Math.round(w * dpr));
+      canvas.height = Math.max(1, Math.round(h * dpr));
+      const ctx = canvas.getContext("2d");
+      if (!ctx) { canvas.remove(); return null; }
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      const layer = { bubble, canvas, ctx, pad, w, h, particles: [], raf: 0, lastTime: 0, lastPoint: null };
+      goldDustLayers.set(bubble, layer);
+      return layer;
+    }
+    function sprinkleGoldDust(layer, x, y, count) {
+      for (let i = 0; i < count; i += 1) {
+        const angle = Math.random() * Math.PI * 2;
+        const spread = Math.random() * 3.2;
+        layer.particles.push({
+          x: x + Math.cos(angle) * spread,
+          y: y + Math.sin(angle) * spread,
+          vx: (Math.random() - 0.5) * 26,
+          vy: -Math.random() * 15 + (Math.random() - 0.5) * 8,
+          size: 0.45 + Math.random() * 0.95,
+          life: 0,
+          maxLife: 450 + Math.random() * 480,
+          twinkle: Math.random() * Math.PI * 2,
+          glow: Math.random() < 0.35,
+          tone: GOLD_DUST_TONES[(Math.random() * GOLD_DUST_TONES.length) | 0],
+        });
+      }
+      if (layer.particles.length > 520) layer.particles.splice(0, layer.particles.length - 520);
+    }
+    function stepGoldDust(layer, now) {
+      if (!layer.bubble.isConnected) { cleanGoldDustLayer(layer); return; }
+      const dt = layer.lastTime ? Math.min(48, Math.max(0, now - layer.lastTime)) : 0;
+      layer.lastTime = now;
+      const ctx = layer.ctx;
+      ctx.clearRect(0, 0, layer.w, layer.h);
+      const alive = [];
+      const k = dt / 1000;
+      for (const p of layer.particles) {
+        p.life += dt;
+        if (p.life >= p.maxLife) continue;
+        p.x += p.vx * k;
+        p.y += p.vy * k;
+        p.vx *= 0.985;
+        p.vy = p.vy * 0.985 - 7 * k;
+        const rest = 1 - p.life / p.maxLife;
+        const shimmer = 0.72 + 0.28 * Math.sin(p.twinkle + p.life * 0.018);
+        const a = Math.max(0, Math.min(1, rest * rest * shimmer));
+        const [r, g, b] = p.tone;
+        if (p.glow) {
+          ctx.beginPath();
+          ctx.fillStyle = `rgba(${r}, ${g}, ${b}, ${a * 0.16})`;
+          ctx.arc(p.x, p.y, p.size * 2.8, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.beginPath();
+        ctx.fillStyle = `rgba(${r}, ${g}, ${b}, ${a})`;
+        ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+        ctx.fill();
+        if (p.size > 1.05) {
+          ctx.beginPath();
+          ctx.fillStyle = `rgba(255, 249, 229, ${a * 0.72})`;
+          ctx.arc(p.x - p.size * 0.2, p.y - p.size * 0.2, p.size * 0.4, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        alive.push(p);
+      }
+      layer.particles = alive;
+      if (alive.length) layer.raf = requestAnimationFrame((next) => stepGoldDust(layer, next));
+      else cleanGoldDustLayer(layer);
+    }
+    function updateGoldDust(event) {
+      if (event.pointerType === "touch") return;
+      const target = event.target instanceof Element ? event.target : null;
+      const bubble = target?.closest(".row .bubble");
+      if (!bubble || !goldDustOn(bubble)) return;
+      const layer = goldDustLayerFor(bubble);
+      if (!layer) return;
+      const rect = bubble.getBoundingClientRect();
+      const x = event.clientX - rect.left + layer.pad;
+      const y = event.clientY - rect.top + layer.pad;
+      const prev = layer.lastPoint || { x, y };
+      const dist = Math.hypot(x - prev.x, y - prev.y);
+      if (dist < 1.2 && layer.particles.length) return;
+      layer.lastPoint = { x, y };
+      const steps = Math.max(1, Math.min(9, Math.ceil(dist / 5)));
+      const perStep = dist > 28 ? 2 : 3;
+      for (let i = 1; i <= steps; i += 1) {
+        const t = i / steps;
+        const px = prev.x + (x - prev.x) * t;
+        const py = prev.y + (y - prev.y) * t;
+        sprinkleGoldDust(layer, px, py, perStep);
+      }
+      if (!layer.raf) {
+        layer.lastTime = 0;
+        layer.raf = requestAnimationFrame((now) => stepGoldDust(layer, now));
+      }
+    }
+    el.stream.addEventListener("pointermove", updateGoldDust, { passive: true });
+    el.stream.addEventListener("pointerout", (event) => {
+      const target = event.target instanceof Element ? event.target : null;
+      const bubble = target?.closest(".row .bubble");
+      if (!bubble) return;
+      const next = event.relatedTarget instanceof Element ? event.relatedTarget : null;
+      if (next && bubble.contains(next)) return;
+      const layer = goldDustLayers.get(bubble);
+      if (layer) layer.lastPoint = null;
+    }, { passive: true });
     el.jumpBottom.addEventListener("click", () => {
       autoScrollAllowed = true;
       scrollDown(true);

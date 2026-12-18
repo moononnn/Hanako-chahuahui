@@ -285,6 +285,16 @@ test("珠贝的手电筒珠光跟着指针走，面板里不抄皮肤名单", ()
   assert.doesNotMatch(panel, /"zhubei"/, "面板只认 CSS 开关，皮肤名单归 CSS");
 });
 
+test("金箔文字上移，拂金只认 CSS 开关并在面板里不抄皮肤名单", () => {
+  assert.match(skinsCss, /\[data-me-skin="jinbo"\] \.row\.me \.bubble,\n\[data-ta-skin="jinbo"\] \.row\.ta \.bubble \{\n  padding: 5px 18px 13px;\n  --jinbo-dust-on: 1;/);
+  assert.match(skinsCss, /\.jinbo-dust-layer \{ display: none; \}/);
+  assert.match(skinsCss, /\[data-me-skin="jinbo"\] \.row\.me \.bubble \.jinbo-dust-layer/);
+  assert.match(panel, /el\.stream\.addEventListener\("pointermove", updateGoldDust/);
+  assert.match(panel, /--jinbo-dust-on/);
+  assert.match(panel, /className = "jinbo-dust-layer"/);
+  assert.doesNotMatch(panel, /"jinbo"/, "面板只认 CSS 开关，皮肤名单归 CSS");
+});
+
 test("小熊的耳朵长在气泡上沿，短气泡也不飞出去", () => {
   // 耳朵是这套唯一的重活：一个换了形状的房子，不能只靠颜色认。
   const block = skinsCss.match(/\[data-me-skin="bear"\] \.row\.me \.bubble::before,[\s\S]*?\n\}/)?.[0] ?? "";
