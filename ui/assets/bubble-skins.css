@@ -1225,48 +1225,61 @@
   58% { --xinghe-d: .86; }
 }
 
-/* 金箔：暖金扫光走过时金箔片反光，细金粉同时轻闪。 */
+/* 金箔：不再整条光带横移。四层细金粉各自有自己的透明度变量，
+   错开节奏一颗颗亮起来；它们不动，只在原地闪着微光。 */
+@property --jinbo-a { syntax: "<number>"; inherits: false; initial-value: .75; }
+@property --jinbo-b { syntax: "<number>"; inherits: false; initial-value: .7; }
+@property --jinbo-c { syntax: "<number>"; inherits: false; initial-value: .78; }
+@property --jinbo-d { syntax: "<number>"; inherits: false; initial-value: .65; }
 [data-me-skin="jinbo"] .row.me .bubble::after,
 [data-ta-skin="jinbo"] .row.ta .bubble::after,
 .skin-sample-bubble[data-me-skin="jinbo"].me::after,
 .skin-sample-bubble[data-ta-skin="jinbo"].ta::after {
-  inset: calc(32 * var(--water-unit) * 1px) calc(90 * var(--water-unit) * 1px);
+  inset: calc(14 * var(--water-unit) * 1px) calc(64 * var(--water-unit) * 1px);
   border-radius: 999px;
+  mix-blend-mode: normal;
   background:
-    radial-gradient(circle at 20% 32%, rgba(255, 248, 214, .95) 0 1.1px, transparent 2.4px) 0 0 / 43px 37px,
-    radial-gradient(circle at 73% 68%, rgba(255, 225, 150, .85) 0 .95px, transparent 2.1px) 17px 9px / 61px 43px,
-    linear-gradient(114deg, transparent 34%, rgba(255, 250, 228, .7) 45%, rgba(255, 229, 164, .34) 52%, transparent 65%) 0 0 / 250% 100% no-repeat;
-  animation: jinbo-sheen 7s ease-in-out infinite, jinbo-twinkle 4.2s ease-in-out infinite;
+    radial-gradient(circle at 18% 26%, rgba(255, 244, 198, var(--jinbo-a)) 0 1.4px, rgba(255, 244, 198, 0) 4.2px) 0 0 / 47px 35px,
+    radial-gradient(circle at 68% 62%, rgba(255, 218, 128, var(--jinbo-b)) 0 1.15px, rgba(255, 218, 128, 0) 3.6px) 17px 9px / 61px 43px,
+    radial-gradient(circle at 42% 80%, rgba(255, 252, 226, var(--jinbo-c)) 0 1px, rgba(255, 252, 226, 0) 3px) 9px 5px / 53px 41px,
+    radial-gradient(circle at 84% 30%, rgba(248, 204, 116, var(--jinbo-d)) 0 .95px, rgba(248, 204, 116, 0) 3.1px) 5px 13px / 71px 47px;
+  animation:
+    jinbo-glint-a 3.1s ease-in-out -0.4s infinite,
+    jinbo-glint-b 4.3s ease-in-out -1.6s infinite,
+    jinbo-glint-c 5.2s ease-in-out -2.7s infinite,
+    jinbo-glint-d 6.1s ease-in-out -3.2s infinite;
 }
-@keyframes jinbo-sheen {
-  0%, 22% { background-position: 0 0, 17px 9px, 100% 0; }
-  72%, 100% { background-position: 0 0, 17px 9px, 0% 0; }
+@keyframes jinbo-glint-a {
+  0%, 100% { --jinbo-a: .1; }
+  40% { --jinbo-a: .98; }
+  56% { --jinbo-a: .88; }
 }
-@keyframes jinbo-twinkle {
-  0%, 100% { opacity: .55; }
-  45%, 55% { opacity: 1; }
+@keyframes jinbo-glint-b {
+  0%, 100% { --jinbo-b: .08; }
+  38% { --jinbo-b: .95; }
+  54% { --jinbo-b: .84; }
+}
+@keyframes jinbo-glint-c {
+  0%, 100% { --jinbo-c: .12; }
+  44% { --jinbo-c: 1; }
+  60% { --jinbo-c: .9; }
+}
+@keyframes jinbo-glint-d {
+  0%, 100% { --jinbo-d: .1; }
+  42% { --jinbo-d: .92; }
+  58% { --jinbo-d: .82; }
 }
 
-/* 极光：青绿、淡紫两团光在纸内来回游，像极光在纸边流动；只动光，不动纸。 */
+/* 极光：光带用程序画的一层循环动画 WebP 叠在纸面上，软丝带会慢慢起伏流转；
+   不是推两团光斑也不是直线条纹。减少动态时换成静态丝带帧。 */
 [data-me-skin="jiguang"] .row.me .bubble::after,
 [data-ta-skin="jiguang"] .row.ta .bubble::after,
 .skin-sample-bubble[data-me-skin="jiguang"].me::after,
 .skin-sample-bubble[data-ta-skin="jiguang"].ta::after {
-  inset: calc(18 * var(--water-unit) * 1px);
-  border-radius: calc(88 * var(--water-unit) * 1px);
-  background:
-    radial-gradient(ellipse 50% 90% at 14% 10%, rgba(96, 236, 192, .5), transparent 65%) 0% 0% / 150% 130% no-repeat,
-    radial-gradient(ellipse 55% 90% at 86% 90%, rgba(173, 143, 255, .44), transparent 66%) 100% 100% / 150% 130% no-repeat,
-    linear-gradient(110deg, transparent 35%, rgba(190, 255, 238, .34) 47%, rgba(204, 186, 255, .28) 54%, transparent 66%) 0 0 / 240% 100% no-repeat;
-  animation: jiguang-flow 9s ease-in-out infinite alternate, jiguang-breathe 5.6s ease-in-out infinite;
-}
-@keyframes jiguang-flow {
-  from { background-position: 0% 0%, 100% 100%, 100% 0; }
-  to { background-position: 70% 30%, 30% 70%, 0% 0; }
-}
-@keyframes jiguang-breathe {
-  0%, 100% { opacity: .6; }
-  50% { opacity: .95; }
+  inset: calc(16 * var(--water-unit) * 1px);
+  border-radius: calc(92 * var(--water-unit) * 1px);
+  mix-blend-mode: normal;
+  background: url("light-bubbles/jiguang-ribbons.webp") 0 0 / 100% 100% no-repeat;
 }
 @media (prefers-reduced-motion: reduce) {
   :is(
@@ -1283,6 +1296,12 @@
     .skin-sample-bubble[data-me-skin="jiguang"].me,
     .skin-sample-bubble[data-ta-skin="jiguang"].ta
   )::after { animation: none; }
+  :is(
+    [data-me-skin="jiguang"] .row.me .bubble::after,
+    [data-ta-skin="jiguang"] .row.ta .bubble::after,
+    .skin-sample-bubble[data-me-skin="jiguang"].me::after,
+    .skin-sample-bubble[data-ta-skin="jiguang"].ta::after
+  ) { background-image: url("light-bubbles/jiguang-ribbons-still.png"); }
   .skin-pick:has(.skin-sample-bubble:is([data-me-skin="xinghe"], [data-me-skin="jinbo"], [data-me-skin="jiguang"])) .skin-pick-text small::after {
     content: "系统已减少动态，当前静态显示。";
     display: block;

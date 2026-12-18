@@ -205,11 +205,11 @@ test("水光与星河金箔极光都走生图壳九切片，各有动画和减�
     assert.equal(skin?.group, "effects", `${id} 得在光效组`);
     assert.ok(skin?.moods?.length, `${id} 得给伙伴留心情`);
   }
-  for (const file of ["liuli-me.webp", "liuli-ta.webp", "zheguang.webp", "xinghe-me.webp", "xinghe-ta.webp", "jinbo-me.webp", "jinbo-ta.webp", "jiguang.webp"]) {
+  for (const file of ["liuli-me.webp", "liuli-ta.webp", "zheguang.webp", "xinghe-me.webp", "xinghe-ta.webp", "jinbo-me.webp", "jinbo-ta.webp", "jiguang.webp", "jiguang-ribbons.webp", "jiguang-ribbons-still.png"]) {
     const p = new URL(`../ui/assets/light-bubbles/${file}`, import.meta.url);
     assert.ok(fs.existsSync(p), `缺素材 ${file}`);
   }
-  for (const url of ["liuli-me.webp", "liuli-ta.webp", "zheguang.webp", "xinghe-me.webp", "xinghe-ta.webp", "jinbo-me.webp", "jinbo-ta.webp", "jiguang.webp"]) {
+  for (const url of ["liuli-me.webp", "liuli-ta.webp", "zheguang.webp", "xinghe-me.webp", "xinghe-ta.webp", "jinbo-me.webp", "jinbo-ta.webp", "jiguang.webp", "jiguang-ribbons.webp", "jiguang-ribbons-still.png"]) {
     assert.ok(skinsCss.includes(`url("light-bubbles/${url}")`), `样式表没引用 ${url}`);
   }
   assert.match(skinsCss, /border-image-slice: 78 124 88 156 fill;/);
@@ -217,7 +217,7 @@ test("水光与星河金箔极光都走生图壳九切片，各有动画和减�
   assert.match(skinsCss, /border-image-slice: 45 124 47 124 fill;/);
   assert.match(skinsCss, /border-image-slice: 53 113 73 146 fill;/);
   assert.match(skinsCss, /border-image-slice: 79 233 140 121 fill;/);
-  for (const name of ["water-liuli-sweep", "water-zheguang-sweep", "xinghe-twinkle-a", "xinghe-twinkle-b", "xinghe-twinkle-c", "xinghe-twinkle-d", "jinbo-sheen", "jinbo-twinkle", "jiguang-flow", "jiguang-breathe"]) {
+  for (const name of ["water-liuli-sweep", "water-zheguang-sweep", "xinghe-twinkle-a", "xinghe-twinkle-b", "xinghe-twinkle-c", "xinghe-twinkle-d", "jinbo-glint-a", "jinbo-glint-b", "jinbo-glint-c", "jinbo-glint-d"]) {
     assert.match(skinsCss, new RegExp(`@keyframes ${name} \\{`), `缺动画 ${name}`);
   }
 });
