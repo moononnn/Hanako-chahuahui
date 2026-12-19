@@ -219,6 +219,10 @@ test("彩虹糖的光边会转、糖光会扫、紫晕会呼吸，减少动态�
   assert.match(rule, /border-width: 2px;[\s\S]*?padding: 7px 16px;/, "主气泡缩到跟光效组其他款同高同宽");
   const sampleRule = skinsCss.match(/\.skin-sample-bubble\[data-me-skin="rainbow"\]\.me,\n\.skin-sample-bubble\[data-ta-skin="rainbow"\]\.ta \{[^}]*\}/)?.[0] ?? "";
   assert.match(sampleRule, /border-width: 2px;[\s\S]*?padding: 3px 11px;/, "设置样张小气泡同步缩小");
+  // 彩边的 conic-gradient 必须直接写在气泡 background 上，不能只藏在容器继承的 --skin-*-bg 里，
+  // 否则 var(--rainbow-angle) 会在容器那层冻成 0deg，动画白跑（2026-12-18 实机反馈）。
+  assert.match(skinsCss, /\[data-me-skin="rainbow"\] \.row\.me \.bubble,\n\.skin-sample-bubble\[data-me-skin="rainbow"\]\.me \{\n  background:[\s\S]*?conic-gradient\(from var\(--rainbow-angle\), #ff9a9a,[\s\S]*?border-box;/);
+  assert.match(skinsCss, /\[data-ta-skin="rainbow"\] \.row\.ta \.bubble,\n\.skin-sample-bubble\[data-ta-skin="rainbow"\]\.ta \{\n  background:[\s\S]*?conic-gradient\(from var\(--rainbow-angle\), #7cc7ff,[\s\S]*?border-box;/);
   assert.match(skinsCss, /@media \(prefers-reduced-motion: reduce\) \{\n\s*\/\* 彩虹糖：减少动态时只留一圈静态七色边[\s\S]*?animation: none;/);
 });
 

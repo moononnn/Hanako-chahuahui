@@ -828,6 +828,25 @@
   box-shadow: var(--skin-me-shadow, none);
 }
 
+/* 彩虹糖的彩边直接写在气泡自己身上。
+   --skin-*-bg 是挂在容器上的自定义属性，里面的 var(--rainbow-angle) 在容器那层就被
+   解析成 0deg 了；动画改的是气泡自己的角度，彩边一直不动（2026-12-18 她反馈）。
+   把 conic-gradient 直接写进气泡的 background，角度才会跟着 --rainbow-angle 转。 */
+[data-me-skin="rainbow"] .row.me .bubble,
+.skin-sample-bubble[data-me-skin="rainbow"].me {
+  background:
+    linear-gradient(115deg, transparent 36%, rgba(255, 230, 150, .22) 44%, rgba(255, 170, 214, .2) 50%, rgba(124, 199, 255, .2) 56%, transparent 64%) 0 0 / 300% 100% padding-box,
+    linear-gradient(#fffdf9, #fffdf9) padding-box,
+    conic-gradient(from var(--rainbow-angle), #ff9a9a, #ffd66e, #8ce6a0, #7cc7ff, #c79aff, #ff9ad5, #ff9a9a) border-box;
+}
+[data-ta-skin="rainbow"] .row.ta .bubble,
+.skin-sample-bubble[data-ta-skin="rainbow"].ta {
+  background:
+    linear-gradient(115deg, transparent 36%, rgba(255, 230, 150, .22) 44%, rgba(255, 170, 214, .2) 50%, rgba(124, 199, 255, .2) 56%, transparent 64%) 0 0 / 300% 100% padding-box,
+    linear-gradient(#fbfaff, #fbfaff) padding-box,
+    conic-gradient(from var(--rainbow-angle), #7cc7ff, #c79aff, #ff9ad5, #ff9a9a, #ffd66e, #8ce6a0, #7cc7ff) border-box;
+}
+
 /* ============================================================
    2026-12-18 光效 · 琉璃 / 折光
    生图出的水彩琉璃壳和玻璃折光壳，归一 768 宽后走 border-image
