@@ -14,6 +14,11 @@ import {
   planFeedBack,
 } from "../lib/partner-feed.js";
 
+// 发布副本会把 DEV_TOOLS 关掉，内测路由 /feed-back/tick 不会挂载；这一条只在带内测开关的源码形态下跑。
+const SKIP_DEV = /const DEV_TOOLS = true;/.test(
+  fs.readFileSync(new URL("../index.js", import.meta.url), "utf8"),
+) ? false : "公开发布版不含内测 /feed-back/tick 路由";
+
 test("被踩后的反应由气质 + 熟悉度定：质问 / 阴阳怪气 / 憋着（2026-12-17）", () => {
   // 直脾气够熟：当面问
   assert.equal(planFeedBack({ tags: ["热情", "认真"], stage: 1 }), "ask");
@@ -66,7 +71,7 @@ test("当场开口的底稿分清质问和阴阳怪气", () => {
   assert.equal(normalizeFeedBackPending({ kind: "ask", at: new Date().toISOString() }).kind, "ask");
 });
 
-test("轻踩后按性子排上当场开口，巡检发出那句话（2026-12-17）", async (t) => {
+test("轻踩后按性子排上当场开口，巡检发出那句话（2026-12-17）", { skip: SKIP_DEV }, async (t) => {
   const AGENT = "nova";
   let messageId = "";
   const app = await bootChahuahui({ seed(store) {

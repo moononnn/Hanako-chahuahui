@@ -122,6 +122,8 @@ test("伙伴列表路由：未读、忙碌和背景共用已读快照，不再�
     partnerCityOverride: () => ({}),
     // 来电铃声（2026-12-14 晚）：路由里现算，真实函数直接注入，不在沙箱里另写一份。
     pickRingtone, normalizeRingtone, normalizeFeedEmotionTheme, FEED_FOODS, FEED_MOODS, normalizeUserBadge,
+    // 她自己挂的状态（2026-12-18）：/partners 一并下发最终角标（含听歌自动状态），这里只需静态空值。
+    effectiveUserBadge: () => null,
     ACTION_STYLES: [], describeError: (error) => ({ message: error.message }),
   });
   const result = await handler({ json: (value) => value });
