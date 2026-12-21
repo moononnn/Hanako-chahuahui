@@ -63,7 +63,10 @@ test("普通聊天聊到气泡：放权日能挑一套新的，候选带样子�
 
 test("她点名让换且隔天不到 48 小时：仍能挑光效换掉，不再卡在心情候选里", async (t) => {
   const now = new Date();
-  const prev = new Date(now.getTime() - 22 * 3600_000);
+  // 取昨天中午：既算隔天、又在 48 小时内，晚上 22 点后跑也不会变成「今天已换过」
+  const prev = new Date(now);
+  prev.setDate(prev.getDate() - 1);
+  prev.setHours(12, 0, 0, 0);
   const app = await bootChahuahui({
     seed(store) {
       store.setPartnerSettings(AGENT, {
