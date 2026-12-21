@@ -2,7 +2,7 @@
 
 - 版本 0.32.2 → **0.32.3**（patch：按香港天文台原表复核年表，校正远期 6 年 9 处日期；功能、界面、权限不变）。
 - 正式验证（`release.ps1 -Phase verify`）：**4301 项，4296 通过、5 跳过、0 失败**。
-- 发布副本测试（`-Phase release-tests`）：**4283 项，4122 通过、161 按发布形态跳过、0 失败**。最终包 ZIP 11,037,549 字节、400 条目，SHA-256 `e49c21e927dd740eeac22c875abd9e06e08861be5910cb5514e7fbec332fb467`；entry 200,668 字节，SHA-256 `107dbd8cf3f971dcedca479bbe731adb82c271aadc513966977ae46f8f59a51b`。
+- 发布副本测试（`-Phase release-tests`）：**4283 项，4122 通过、161 按发布形态跳过、0 失败**。最终包 ZIP 11,037,549 字节、400 条目，SHA-256 `e49c21e927dd740eeac22c875abd9e06e08861be5910cb5514e7fbec332fb467`；entry 200,668 字节、SHA-256 `107dbd8cf3f971dcedca479bbe731adb82c271aadc513966977ae46f8f59a51b`。
 - 独立伙伴审包（hana-artisan，只读）：**pass**。与 v0.32.2 逐文件比对仅 `CHANGELOG.md`、`lib/festivals.js`（6 行年表）、`manifest.json`（版本一行）三个文件变化；400 文件逐个与 audit 哈希一致，220 个 JS 语法全过，隐私/残留 0；9 处修正实跑通过，年表与香港天文台原表 101 年逐年 24 项全量比对 0 差异；0 阻断。未真实安装或启动应用。
 - CI、云构建、Release 与市场回执以后续实际产出补记。
 
@@ -10,9 +10,18 @@
 
 - 版本 0.32.1 → **0.32.2**（patch：修内置二十四节气日期写死导致 2026 年冬至、雨水、大暑各偏一天；改为 2000–2100 按年份表取真实日期，功能、界面、权限不变）。
 - 正式验证（`release.ps1 -Phase verify`）：**4300 项，4295 通过、5 跳过、0 失败**。
-- 发布副本测试（`-Phase release-tests`）：**4282 项，4121 通过、161 按发布形态跳过、0 失败**。最终包 ZIP 11,037,333 字节、400 条目，SHA-256 `7ab6b1864574ce1a18807e460edeb3040383435a56b125cbdcaae7ffde727873`；entry 200,668 字节，SHA-256 `fdbcf5d424afbda87abc5f6678e20238ecde4f3fade92f3fff096a1d91575c3b`。
+- 发布副本测试（`-Phase release-tests`）：**4282 项，4121 通过、161 按发布形态跳过、0 失败**。最终包 ZIP 11,037,333 字节、400 条目，SHA-256 `7ab6b1864574ce1a18807e460edeb3040383435a56b125cbdcaae7ffde727873`；entry 200,668 字节、SHA-256 `fdbcf5d424afbda87abc5f6678e20238ecde4f3fade92f3fff096a1d91575c3b`。
 - 独立伙伴审包（hana-artisan，只读）：**pass**。与 v0.32.1 逐文件比对仅 `CHANGELOG.md`、`lib/festivals.js`、`manifest.json`（版本一行）三个文件变化；400 文件逐个与 audit 哈希一致，220 个 JS 语法全过，隐私/残留 0；解包副本实跑节气（2026-12-22 冬至、2026-12-21 无，2026-02-18 雨水、2026-07-23 大暑，2027/2028 冬至）与年表遍历通过；0 阻断。未真实安装或启动应用。
 - CI、云构建、Release 与市场回执以后续实际产出补记。
+
+## 节日问候补齐：清明 / 劳动 / 圣诞进名单，光棍节删除（2026-12-21，未实机验）
+
+- **现场**：茶话会自己的节日名单与意象池对齐的是拾光记旧版 13 个节日。清明（4-05）、劳动节（5-01）、圣诞节（12-25）当天 `ownFestivalOf` 返回空，没有【节日回应】；清明更绕：节气层因为「清明节被节日层接管」让位，而节日层又不认它，当天两头都不说。光棍节还在 `lib/festivals.js` 里，11-11 会显示「今天是：光棍节」。没有专属池的节日（教师节等）不进问候名单，只在「今天是」行挂个名字，没有 pending 反复重问的问题。
+- **改法**：`lib/festival-hints.js` 同步拾光记 12-21 版（新增清明节 / 劳动节 / 圣诞节专属池与提及词表、兜底池与中元节豁免定义、pickFromPool 拆分；本仓只用 `getFestivalHintPool` / `pickFestivalHint`）；`lib/festivals.js` 去掉 `SOLAR_FESTIVALS` 的 11-11 光棍节；`lib/day-context.js` 的 `OWN_FESTIVAL_NAMES` 与 `lib/daybook.js` 的 `FESTIVAL_RESPONSE_NAMES` 各加清明节 / 劳动节 / 圣诞节（13 → 16）；`buildOwnFestivalResponseText` / `buildFestivalResponseText` 的「祝福」措辞改中性（「跟…提过这个节日」「应景的话」），免得清明被要求送祝福。劳动节提及认全名与「五一」；出站兜底补句只留「对了，今天是X。」，去掉祝语。
+- **没搬的**：拾光记的兜底池 / 豁免流程（fallback 注入、pending 那套）——茶话会按 `OWN_FESTIVAL_NAMES` 白名单进问候，没配池的节日本来就不发问候要求，没有对应槽位。
+- **顺手**：`tests/music-invite-panel.test.js:216` 的正则改成允许中间夹几行，匹配更稳。
+- **测试**：`tests/day-context.test.js`、`tests/festivals.test.js`、`tests/public-events.test.js` 补齐三节日与五一/光棍判定；本仓全量结果见 v0.32.4 发布节。
+- **未验证**：未在宿主里实机聊清明 / 劳动节 / 圣诞节。
 
 ## v0.32.1 发布（2026-12-19）
 

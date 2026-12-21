@@ -30,6 +30,10 @@ test("万圣节不越界：前一天和后一天都不报", () => {
   assert.deepEqual(namesOf(at(2026, 11, 1)), []);
 });
 
+test("光棍节已从节日表删除：11-11 不再报", () => {
+  assert.deepEqual(namesOf(at(2026, 11, 11)), []);
+});
+
 test("月视图里十月能看见万圣节", () => {
   const october = getMonthFestivals(2026, 10);
   assert.equal(october.get("2026-10-31")?.[0]?.name, "万圣节");

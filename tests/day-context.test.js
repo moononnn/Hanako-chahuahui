@@ -23,6 +23,7 @@ import {
   ownWeather,
   ownWeatherEvents,
   ownWeatherReady,
+  OWN_FESTIVAL_NAMES,
   probeOwnWeather,
   takeFestivalHint,
   weatherFactKey,
@@ -30,6 +31,8 @@ import {
   weatherStoreAdapter,
   WEATHER_MENTION_COOLDOWN_MS,
 } from "../lib/day-context.js";
+import { FESTIVAL_HINTS } from "../lib/festival-hints.js";
+import { FESTIVAL_RESPONSE_NAMES } from "../lib/daybook.js";
 import { createWeatherFetcher } from "../lib/weather.js";
 
 /** 一个够用的假 store：设置 + 全局运行态。 */
@@ -170,7 +173,8 @@ test("今天这一段：只摊事实，不写规矩", () => {
   assert.equal(buildOwnFestivalResponseText({ festival: "" }), "");
   const festival = buildOwnFestivalResponseText({ festival: "重阳节", userName: "她" });
   assert.match(festival, /【节日回应】今天是重阳节。/);
-  assert.match(festival, /给她送过这个节日的祝福/);
+  assert.match(festival, /还没有跟她提过这个节日/);
+  assert.match(festival, /轻轻带一句应景的话和一个具体意象/);
 });
 
 test("节气单独一层：认得出立冬，不当节日祝福（2026-11-07 实机什么都没提）", () => {
@@ -186,10 +190,37 @@ test("节气单独一层：认得出立冬，不当节日祝福（2026-11-07 实
   assert.equal(buildOwnSolarTermText({ term: "" }), "");
 });
 
-test("清明这类既是节气又是节日的，只由节日那层说，不叠一遍", () => {
+test("清明这类既是节气又是节日的：只由节日那层说，不叠一遍", () => {
   const qingming = new Date(2026, 3, 5, 9, 0, 0);
-  assert.equal(ownFestivalOf(qingming), "");
+  assert.equal(ownFestivalOf(qingming), "清明节");
+  assert.equal(ownFestivalHasHint("清明节"), true);
   assert.equal(ownSolarTermOf(qingming), "", "清明节已经被节日层接管，节气层该让位");
+});
+
+test("清明、劳动节、圣诞节也进了节日名单：认得出、有池、抽得出意象", () => {
+  const qingming = new Date(2026, 3, 5, 9, 0, 0);
+  const mayday = new Date(2026, 4, 1, 9, 0, 0);
+  const xmas = new Date(2026, 11, 25, 9, 0, 0);
+  assert.equal(ownFestivalOf(qingming), "清明节");
+  assert.equal(ownFestivalOf(mayday), "劳动节");
+  assert.equal(ownFestivalOf(xmas), "圣诞节");
+  for (const name of ["清明节", "劳动节", "圣诞节"]) {
+    assert.equal(ownFestivalHasHint(name), true, `${name} 应有专属池`);
+  }
+  const store = fakeStore();
+  assert.ok(takeFestivalHint(store, "劳动节").length > 10);
+  assert.ok(takeFestivalHint(store, "圣诞节").length > 10);
+  // 没配专属池的节日（教师节）不进问候名单，只在今天那行里挂个名字。
+  const teachers = new Date(2026, 8, 10, 9, 0, 0);
+  assert.equal(ownFestivalOf(teachers), "");
+  assert.ok(ownFestivals(teachers).some((row) => row.name === "教师节"));
+});
+
+test("节日名单与意象池对齐：OWN_FESTIVAL_NAMES / FESTIVAL_RESPONSE_NAMES 就是池子那 16 个", () => {
+  const expected = Object.keys(FESTIVAL_HINTS).sort();
+  assert.equal(expected.length, 16);
+  assert.deepEqual([...OWN_FESTIVAL_NAMES].sort(), expected);
+  assert.deepEqual([...FESTIVAL_RESPONSE_NAMES].sort(), expected);
 });
 
 test("「今天」这段要把放行条件写出来：光有刹车模型就一路沉默", () => {

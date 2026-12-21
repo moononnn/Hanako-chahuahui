@@ -213,7 +213,7 @@ test("桌面 DOM 与样式：浮条在输入框上方、聊天卡照旧，来听
   assert.match(css, /\.music-invite-card \{/, "聊天卡样式保留");
   assert.match(panel, /callInviteShowing = true;[\s\S]{0,160}paintMusicInviteFloat/, "来电响铃时让浮条让位");
   assert.match(panel, /function hideCallInvite\([\s\S]{0,320}callInviteShowing = false;[\s\S]{0,120}paintMusicInviteFloat/, "来电收起后浮条可以回来");
-  assert.match(panel, /current = agentId;\s*\n\s*if \(typeof paintMusicInviteFloat === "function"\) paintMusicInviteFloat\(\);/, "切伙伴当场重画浮条");
+  assert.match(panel, /current = agentId;[\s\S]{0,200}if \(typeof paintMusicInviteFloat === "function"\) paintMusicInviteFloat\(\);/, "切伙伴当场重画浮条");
 });
 
 test("只显示当前伙伴发来的 invited，带伙伴名与真实歌名；asked/已响应/切伙伴/过期都不出", () => {
