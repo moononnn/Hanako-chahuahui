@@ -13140,7 +13140,7 @@ export function apply(ctx) {
     const greetNow = shouldGreetInReply && publicEventDayOf(outgoingAt) === festivalDay
       && festivalGreetingPending(agentId, replyFestival, festivalDay);
     if (greetNow && !didMentionFestival(visibleTextOf(bubbles), replyFestival)) {
-      const greeting = `对了，今天是${replyFestival}，愿你过得舒心呀。`;
+      const greeting = `对了，今天是${replyFestival}。`;
       const lastText = bubbles.findLastIndex((piece) => !isStickerBubble(piece));
       // 合成过语音时独立成泡，避免客户端把已念的原句连同补句再显示一次。
       if (!preparedVoice?.ok && lastText >= 0 && bubbles.length >= (store.getPref(agentId).maxBubbles ?? 6)) {
