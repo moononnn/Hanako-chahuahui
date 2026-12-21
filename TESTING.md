@@ -20,9 +20,9 @@
 - **改法**：`lib/festival-hints.js` 同步拾光记 12-21 版（新增清明节 / 劳动节 / 圣诞节专属池与提及词表、兜底池与中元节豁免定义、pickFromPool 拆分；本仓只用 `getFestivalHintPool` / `pickFestivalHint`）；`lib/festivals.js` 去掉 `SOLAR_FESTIVALS` 的 11-11 光棍节；`lib/day-context.js` 的 `OWN_FESTIVAL_NAMES` 与 `lib/daybook.js` 的 `FESTIVAL_RESPONSE_NAMES` 各加清明节 / 劳动节 / 圣诞节（13 → 16）；`buildOwnFestivalResponseText` / `buildFestivalResponseText` 的「祝福」措辞改中性（「跟…提过这个节日」「应景的话」），免得清明被要求送祝福。劳动节提及认全名与「五一」；出站兜底补句只留「对了，今天是X。」，去掉祝语。
 - **没搬的**：拾光记的兜底池 / 豁免流程（fallback 注入、pending 那套）——茶话会按 `OWN_FESTIVAL_NAMES` 白名单进问候，没配池的节日本来就不发问候要求，没有对应槽位。
 - **顺手**：`tests/music-invite-panel.test.js:216` 的正则改成允许中间夹几行，匹配更稳。
-- **测试**：`tests/day-context.test.js`、`tests/festivals.test.js`、`tests/public-events.test.js` 补齐三节日与五一/光棍判定；本仓全量结果见 v0.32.4 发布节。
-- **未验证**：未在宿主里实机聊清明 / 劳动节 / 圣诞节。
-
+- **查漏补上**（子代理审查后）：`lib/public-events.js` 的 `didMentionFestival` 对劳动节不再用两字短名「劳动」（日常句子「劳动了一天」会误判成已问候），改认全名或「五一」；`tests/public-events.test.js` 增对应单测与清明/圣诞提及用例；`tests/day-context.test.js` 增假期日（5-02、5-04）不进问候名单的断言。
+- **测试**：`tests/day-context.test.js` 改清明那条（现在 `ownFestivalOf` 返回「清明节」）、新增三节日进名单 / 可抽意象 / 两份名单与 16 个池对齐；`tests/festivals.test.js` 增 11-11 不再报光棍节；`tests/public-events.test.js` 增清明认、光棍不认；全量 `node --test` 4490 项（4486 通过、4 跳过、0 失败）。
+- **未验证**：未在宿主里重载后实机聊清明 / 劳动节 / 圣诞节。
 ## v0.32.1 发布（2026-12-19）
 
 - 版本 0.32.0 → **0.32.1**（patch：只更正 CHANGELOG 里「我的状态」的预设列举与新增本版说明，实际代码、界面、权限不变）。

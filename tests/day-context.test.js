@@ -214,6 +214,9 @@ test("清明、劳动节、圣诞节也进了节日名单：认得出、有池�
   const teachers = new Date(2026, 8, 10, 9, 0, 0);
   assert.equal(ownFestivalOf(teachers), "");
   assert.ok(ownFestivals(teachers).some((row) => row.name === "教师节"));
+  // 假期与附挂节日不算正日子：5-02 劳动节假期，5-04 劳动节假期 + 青年节。
+  assert.equal(ownFestivalOf(new Date(2026, 4, 2, 9, 0, 0)), "");
+  assert.equal(ownFestivalOf(new Date(2026, 4, 4, 9, 0, 0)), "");
 });
 
 test("节日名单与意象池对齐：OWN_FESTIVAL_NAMES / FESTIVAL_RESPONSE_NAMES 就是池子那 16 个", () => {

@@ -9,6 +9,7 @@ import {
   ALERTS_KEY,
   claimWeatherOwner,
   dayOf,
+  didMentionFestival,
   festivalOf,
   hourKeyOf,
   intimacyWeight,
@@ -102,6 +103,15 @@ test("节日：认拾光记那份节日名单，个人纪念日不升格", () =>
   assert.equal(festivalOf({ today: { festivals: ["清明节"] } }), "清明节", "清明进了名单");
   assert.equal(festivalOf({ today: { festivals: ["光棍节"] } }), "", "光棍节已删，不算节日");
   assert.equal(festivalOf(null), "");
+});
+
+test("节日提及判定：劳动节认全名和五一，不被日常的「劳动」抵数", () => {
+  assert.equal(didMentionFestival("劳动节快乐呀", "劳动节"), true);
+  assert.equal(didMentionFestival("五一快乐！", "劳动节"), true);
+  assert.equal(didMentionFestival("今天劳动了一天", "劳动节"), false);
+  assert.equal(didMentionFestival("清明节安康", "清明节"), true);
+  assert.equal(didMentionFestival("圣诞快乐", "圣诞节"), true);
+  assert.equal(didMentionFestival("今天天气不错", "圣诞节"), false);
 });
 
 test("节日：一人一条，同一天同一节日说过就不再提；不同伙伴各说各的", () => {
