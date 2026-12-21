@@ -4,7 +4,9 @@
 - 正式验证（`release.ps1 -Phase verify`）：**4305 项，4300 通过、5 跳过、0 失败**。
 - 正式验证首跑 22:10 撞到一条与钟点有关的旧用例：`tests/chat-skin-change.test.js` 把上次换气泡时间写成「22 小时前」，晚上 22 点后跑就落在同一天而被判「今天已换过」；改成固定取昨天中午（仍隔天、仍不到 48 小时），该用例 3/3 通过后重跑全量。
 - 本次在 `origin/main`（v0.32.3）之上只摘节日三个提交（`ae9ada2` / `064b518` / `9a0093b`）；未验收的「认识彼此 / 捏性格 / 自主成长」提交未带入。
-- 发布副本测试与独立审包、CI、云构建、Release 与市场回执以后续实际产出补记。
+- 发布副本测试（`-Phase release-tests`）：**4287 项，4126 通过、161 按发布形态跳过、0 失败**。最终包 ZIP 11,039,649 字节、400 条目，SHA-256 `118ff0e1cba70b643b45499efd5a00f07422517e37b434902c423672d94b3e02`；entry 200,668 字节，SHA-256 `0a1ecc5a402ffed8b5e3a5b9fd238e1a2cb39d062249aebff4426d871f08e74b`。
+- 独立伙伴审包（hana-artisan，只读）：**pass**。与 v0.32.3 逐文件比对仅 8 个预期文件变化（CHANGELOG.md、manifest.json（版本一行）、index.js（补句一行）、lib/festival-hints.js、lib/festivals.js、lib/day-context.js、lib/daybook.js、lib/public-events.js），无新增/删除文件；400 条目逐个与 audit 哈希一致，220 个 JS 语法全过，隐私/残留 0；实跑 2026 清明/劳动/圣诞、11-11 无光棍节、劳动节提及判定与三节日意象池；0 阻断。未真实安装或启动应用。
+- CI、云构建、Release 与市场回执以后续实际产出补记。
 
 ## v0.32.3 发布（2026-12-21）
 
