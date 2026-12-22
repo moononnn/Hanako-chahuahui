@@ -3549,7 +3549,10 @@ test("状态徽章 C 版（小芽套）：淡暖细边胶囊 + 线描小图标�
   assert.match(panelCss, /@keyframes badge-sway \{[\s\S]{0,80}rotate\(7deg\)/, "在线小芽摆幅要在 13px 下真看得见");
   assert.match(panelCss, /\.state-ico--bloom \{ animation: badge-bloom 4\.2s/, "心情不错的小花摇起来");
   assert.match(panelCss, /@media \(prefers-reduced-motion: reduce\)[\s\S]{0,260}\.state-mark svg[^{]*\{ animation: none !important; \}/);
-  assert.match(panelCss, /\.state-pin\.state-pin--online \{ display: none; \}/);
+  assert.doesNotMatch(panelCss, /\.state-pin\.state-pin--online[^{]*\{[^}]*display:\s*none/, "默认在线的头像角标也露小芽（2026-12-22 晚）");
+  const paintBadgeFn = panel.slice(panel.indexOf("function paintMessageBadge"), panel.indexOf("function currentPartnerBadge"));
+  assert.doesNotMatch(paintBadgeFn, /placeholder|id === "online"/, "默认在线不再从消息头像角上摘掉");
+  assert.match(paintBadgeFn, /if \(!label\) \{[\s\S]{0,80}pin\.remove\(\)/, "真没状态才摘角标");
   // 图标：小芽、小铅笔、小鱼、太阳、小花、云、均衡器
   assert.match(panel, /online: \[[\s\S]*?M12 20\.2C12\.1 16\.9/);
   assert.match(panel, /away: \[\s*"M4\.7 18\.6 5\.7 15/);

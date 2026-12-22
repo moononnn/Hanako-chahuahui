@@ -5601,14 +5601,14 @@
 
     /**
      * 消息头像角上那颗小状态角标（2026-12-17）：跟伙伴徽章的角标同一套衣裳。
-     * 只挂了状态才画；伙伴默认那个占位的「在线」不画。悬停看名字和说明，点个头像进各自设置。
+     * 挂了状态就画，默认占位的「在线」也露一颗小芽（2026-12-22 晚改）。
+     * 悬停看名字和说明，点个头像进各自设置。
      */
     function paintMessageBadge(box, badge) {
       if (!box) return;
       let pin = box.querySelector(".state-pin");
       const label = String(badge?.title || badge?.label || "").trim();
-      const placeholder = badge?.type !== "custom" && badge?.id === "online";
-      if (!label || placeholder) {
+      if (!label) {
         if (pin) pin.remove();
         return;
       }

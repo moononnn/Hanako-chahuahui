@@ -496,8 +496,6 @@ body.slot-embedded .slot-band-title {
 .state-ico--tired path:first-child { fill: currentColor; fill-opacity: .13; }
 .state-ico--tired path:nth-child(2) { stroke-width: 2; }
 .state-ico--tired path:nth-child(3) { stroke-width: 2.2; animation: badge-charge 2.8s ease-in-out infinite; }
-/* 头像角上的「在线」不挂：名字旁胶囊已经说清了，角上再顶一颗点（浅底深点或实心绿都一样）只像多长了个东西。 */
-.state-pin.state-pin--online { display: none; }
 @keyframes badge-sway { 0%, 12% { transform: rotate(0); } 28% { transform: rotate(7deg); } 44% { transform: rotate(-6deg); } 60% { transform: rotate(3.5deg); } 74% { transform: rotate(-1.5deg); } 86%, 100% { transform: rotate(0); } }
 @keyframes badge-write { 0%, 14% { transform: rotate(0); } 30% { transform: rotate(-8deg); } 46% { transform: rotate(5deg); } 62% { transform: rotate(-3deg); } 78% { transform: rotate(1.5deg); } 90%, 100% { transform: rotate(0); } }
 @keyframes badge-swim { 0%, 100% { transform: translateX(-1.2px); } 50% { transform: translateX(1.2px); } }
