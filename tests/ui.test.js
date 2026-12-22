@@ -3546,6 +3546,8 @@ test("状态徽章 C 版（小芽套）：淡暖细边胶囊 + 线描小图标�
   for (const name of ["badge-sway", "badge-write", "badge-swim", "badge-tail", "badge-steam", "badge-float", "badge-sun-bob", "badge-rays", "badge-bloom", "badge-heart", "badge-check", "badge-eq", "badge-swing", "badge-twinkle", "badge-dot-pulse", "badge-pad", "badge-cloud", "badge-charge"]) {
     assert.match(panelCss, new RegExp(`@keyframes ${name} \\{`), name);
   }
+  assert.match(panelCss, /@keyframes badge-sway \{[\s\S]{0,80}rotate\(7deg\)/, "在线小芽摆幅要在 13px 下真看得见");
+  assert.match(panelCss, /\.state-ico--bloom \{ animation: badge-bloom 4\.2s/, "心情不错的小花摇起来");
   assert.match(panelCss, /@media \(prefers-reduced-motion: reduce\)[\s\S]{0,260}\.state-mark svg[^{]*\{ animation: none !important; \}/);
   assert.match(panelCss, /\.state-pin\.state-pin--online \{ display: none; \}/);
   // 图标：小芽、小铅笔、小鱼、太阳、小花、云、均衡器

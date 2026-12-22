@@ -90,6 +90,7 @@ test("接口、提示词、面板和设置页都接上了我的状态", () => {
   assert.match(settingsJs, /state-ico--\$\{key\}|state-ico state-ico--/);
   assert.match(settings, /\.my-status-mark \.state-ico--bloom path:nth-child\(-n\+5\)/);
   assert.match(settings, /\.my-status-chip\[data-tone="waking"\][^\n]*--badge-petal/);
+  assert.match(settings, /\.my-status-mark \.state-ico--bloom \{ animation: badge-bloom 4\.2s/, "设置页预览小花也会摇");
 });
 
 test("她听歌自动挂「听歌中」，一起听优先，停了/散了落回手动那块（2026-12-18）", () => {

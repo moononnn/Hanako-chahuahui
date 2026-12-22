@@ -118,6 +118,44 @@
   .my-status-mark .state-ico--dots path { stroke-width: 2.6; }
   .my-status-mark .state-ico--custom path:first-child { fill: currentColor; fill-opacity: .16; }
   .my-status-mark .state-ico--custom path:nth-child(2) { fill: currentColor; stroke: none; }
+  /* 预览胶囊也跟聊天里一样会动：幅度别轻得像没开。 */
+  @media (prefers-reduced-motion: no-preference) {
+    .my-status-mark .state-ico--chat { animation: badge-bub-bob 4.2s ease-in-out infinite; transform-origin: 50% 70%; }
+    .my-status-mark .state-ico--chat path:nth-child(n+2) { animation: badge-dot-pulse 2.8s ease-in-out infinite; }
+    .my-status-mark .state-ico--chat path:nth-child(3) { animation-delay: .36s; }
+    .my-status-mark .state-ico--chat path:nth-child(4) { animation-delay: .72s; }
+    .my-status-mark .state-ico--bloom { animation: badge-bloom 4.2s ease-in-out infinite; transform-origin: 50% 50%; }
+    .my-status-mark .state-ico--idle { animation: badge-swim 3.8s ease-in-out infinite; }
+    .my-status-mark .state-ico--idle path:nth-child(2) { transform-box: fill-box; transform-origin: left center; animation: badge-tail 3.8s ease-in-out infinite; }
+    .my-status-mark .state-ico--gamepad { animation: badge-pad 3.8s ease-in-out infinite; transform-origin: 50% 50%; }
+    .my-status-mark .state-ico--gamepad path:nth-child(3), .my-status-mark .state-ico--gamepad path:nth-child(4) { animation: badge-dot-pulse 2.4s ease-in-out infinite; }
+    .my-status-mark .state-ico--gamepad path:nth-child(4) { animation-delay: .4s; }
+    .my-status-mark .state-ico--check { animation: badge-check 3.2s ease-in-out infinite; transform-origin: 50% 50%; }
+    .my-status-mark .state-ico--quiet { animation: badge-heart 3.2s ease-in-out infinite; transform-origin: 50% 50%; }
+    .my-status-mark .state-ico--away { animation: badge-write 3.6s ease-in-out infinite; }
+    .my-status-mark .state-ico--resting path:nth-child(3), .my-status-mark .state-ico--resting path:nth-child(4) { animation: badge-steam 3.4s ease-in-out infinite; }
+    .my-status-mark .state-ico--resting path:nth-child(4) { animation-delay: 1.15s; }
+    .my-status-mark .state-ico--sleeping { animation: badge-float 3.8s ease-in-out infinite; }
+    .my-status-mark .state-ico--tired path:nth-child(3) { animation: badge-charge 2.8s ease-in-out infinite; }
+    .my-status-mark .state-ico--dots path { animation: badge-dot-pulse 2.8s ease-in-out infinite; }
+    .my-status-mark .state-ico--dots path:nth-child(2) { animation-delay: .34s; }
+    .my-status-mark .state-ico--dots path:nth-child(3) { animation-delay: .68s; }
+    .my-status-mark .state-ico--custom { animation: badge-twinkle 3s ease-in-out infinite; transform-origin: 50% 50%; }
+  }
+  @keyframes badge-sway { 0%, 12% { transform: rotate(0); } 28% { transform: rotate(7deg); } 44% { transform: rotate(-6deg); } 60% { transform: rotate(3.5deg); } 74% { transform: rotate(-1.5deg); } 86%, 100% { transform: rotate(0); } }
+  @keyframes badge-write { 0%, 14% { transform: rotate(0); } 30% { transform: rotate(-8deg); } 46% { transform: rotate(5deg); } 62% { transform: rotate(-3deg); } 78% { transform: rotate(1.5deg); } 90%, 100% { transform: rotate(0); } }
+  @keyframes badge-swim { 0%, 100% { transform: translateX(-1.2px); } 50% { transform: translateX(1.2px); } }
+  @keyframes badge-tail { 0%, 100% { transform: scaleY(.68) rotate(0); } 50% { transform: scaleY(1.18) rotate(5deg); } }
+  @keyframes badge-steam { 0%, 100% { transform: translateY(.8px); opacity: .35; } 42% { transform: translateY(-1.4px); opacity: 1; } 68% { transform: translateY(-.6px); opacity: .68; } }
+  @keyframes badge-float { 0%, 16% { transform: translateY(0) rotate(0); } 40% { transform: translateY(-1.7px) rotate(-4deg); } 60% { transform: translateY(-.4px) rotate(2deg); } 80%, 100% { transform: translateY(0) rotate(0); } }
+  @keyframes badge-bloom { 0%, 12% { transform: rotate(0) scale(1); } 28% { transform: rotate(10deg) scale(1.07); } 44% { transform: rotate(-8deg) scale(1.02); } 60% { transform: rotate(4.5deg) scale(1.05); } 74% { transform: rotate(-2deg) scale(1); } 86%, 100% { transform: rotate(0) scale(1); } }
+  @keyframes badge-heart { 0%, 48%, 100% { transform: scale(1); } 14% { transform: scale(1.22); } 26% { transform: scale(.98); } 36% { transform: scale(1.14); } }
+  @keyframes badge-check { 0%, 100% { transform: scale(1); opacity: .8; } 42% { transform: scale(1.2); opacity: 1; } 66% { transform: scale(1.03); } }
+  @keyframes badge-twinkle { 0%, 100% { transform: rotate(0) scale(.88); opacity: .7; } 46% { transform: rotate(18deg) scale(1.12); opacity: 1; } }
+  @keyframes badge-dot-pulse { 0%, 100% { opacity: .25; } 45% { opacity: 1; } 65% { opacity: .68; } }
+  @keyframes badge-pad { 0%, 12% { transform: rotate(0); } 30% { transform: rotate(-6deg); } 46% { transform: rotate(5deg); } 62% { transform: rotate(-2.5deg); } 76% { transform: rotate(1deg); } 88%, 100% { transform: rotate(0); } }
+  @keyframes badge-charge { 0%, 100% { opacity: .18; } 44% { opacity: 1; } 66% { opacity: .62; } }
+  @keyframes badge-bub-bob { 0%, 16% { transform: translateY(0); } 40% { transform: translateY(-1.2px); } 60% { transform: translateY(-.3px); } 80%, 100% { transform: translateY(0); } }
   .my-status-chip.my-status-clear { padding: 0 13px; background: var(--paper-deep); color: var(--ink-soft); font-weight: 500; box-shadow: inset 0 0 0 1px var(--line-soft); }
   .my-status-chip.my-status-clear.on { box-shadow: inset 0 0 0 2px var(--ink-soft); }
   .my-status-custom { display: grid; gap: 8px; margin-top: 12px; }
