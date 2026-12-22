@@ -56,6 +56,7 @@ test("我的状态接口：挂上、读得回、跟 /partners 出去、能摘掉
 
 test("接口、提示词、面板和设置页都接上了我的状态", () => {
   const app = read("index.js");
+  const badges = read("lib/badges.js");
   const panel = read("ui/panel.html");
   const settings = read("ui/settings.html");
   const settingsJs = read("ui/assets/user-profile-settings.js");
@@ -83,6 +84,12 @@ test("接口、提示词、面板和设置页都接上了我的状态", () => {
   assert.match(panelCss, /\.msg-av \{[^}]*overflow: visible;/s, "角标要露在头像外头");
   assert.match(panelCss, /\.state-pin--free/);
   assert.match(panelCss, /\.state-pin--tired/);
+  // 心情不错（2026-12-22）：不再复用刚醒的日出，换成暖黄小花；设置页的预览胶囊同套。
+  assert.match(badges, /id: "happy"[^\n]*icon: "bloom"/);
+  assert.match(settingsJs, /bloom: \[/);
+  assert.match(settingsJs, /state-ico--\$\{key\}|state-ico state-ico--/);
+  assert.match(settings, /\.my-status-mark \.state-ico--bloom path:nth-child\(-n\+5\)/);
+  assert.match(settings, /\.my-status-chip\[data-tone="waking"\][^\n]*--badge-petal/);
 });
 
 test("她听歌自动挂「听歌中」，一起听优先，停了/散了落回手动那块（2026-12-18）", () => {

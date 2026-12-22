@@ -3532,31 +3532,39 @@ test("窄面板播放条：控制键先精简，点「更多」再展开，把�
   assert.match(panel, /el\.musicHide\.addEventListener\("click", \(\) => \{[\s\S]{0,160}setMusicBarMoreOpen\(false\)/);
 });
 
-test("状态徽章 B 版：软胶囊 + 小圆片，所有状态各有动效（2026-12-17）", () => {
-  // 胶囊：无实线边，靠内描边 + 内高光 + 柔阴影
+test("状态徽章 C 版（小芽套）：淡暖细边胶囊 + 线描小图标，全套各有轻动效（2026-12-22）", () => {
+  // 胶囊：淡暖底 + 细线边，不再铺小圆片、不再有扩散光圈
   assert.match(panelCss, /\.state-badge,\n\.chat-state-badge \{[^}]*height: 22px/);
-  assert.match(panelCss, /box-shadow: inset 0 0 0 1px var\(--badge-ring/);
-  // 图标放进小圆片
-  assert.match(panelCss, /\.state-mark \{[^}]*width: 15px; height: 15px; border-radius: 50%;[^}]*background: var\(--badge-chip/);
-  // 每块状态都有动效
-  for (const tone of ["online", "away", "idle", "resting", "sleeping", "waking", "quiet", "listening", "together", "custom"]) {
-    assert.match(panelCss, new RegExp(`\\.state-badge--${tone} \\.state-mark svg`), tone);
+  assert.match(panelCss, /\.state-badge,\n\.chat-state-badge \{[^}]*border: 1px solid var\(--badge-ring/);
+  assert.match(panelCss, /\.state-mark \{[^}]*width: 15px; height: 15px;[^}]*display: grid/);
+  assert.doesNotMatch(panelCss, /\.state-mark \{[^}]*background:/, "图标不再放进彩色圆片");
+  assert.doesNotMatch(panelCss, /--badge-chip|@keyframes badge-halo/, "旧圆片和在线扩散光圈退休");
+  // 每种色调都有自己的落点，心情类（blue/unspoken/tired）也在表里
+  for (const tone of ["online", "free", "away", "idle", "resting", "sleeping", "waking", "quiet", "blue", "listening", "together", "gaming", "tired", "custom"]) {
+    assert.match(panelCss, new RegExp(`\\.state-badge--${tone}, \\.state-pin--${tone} \\{`), tone);
   }
-  for (const name of ["badge-dot", "badge-halo", "badge-write", "badge-swim", "badge-tail", "badge-breathe", "badge-sunup", "badge-rays", "badge-float", "badge-heart", "badge-twinkle", "badge-eq", "badge-swing"]) {
+  for (const name of ["badge-sway", "badge-write", "badge-swim", "badge-tail", "badge-steam", "badge-float", "badge-sun-bob", "badge-rays", "badge-bloom", "badge-heart", "badge-check", "badge-eq", "badge-swing", "badge-twinkle", "badge-dot-pulse", "badge-pad", "badge-cloud", "badge-charge"]) {
     assert.match(panelCss, new RegExp(`@keyframes ${name} \\{`), name);
   }
-  assert.match(panelCss, /@media \(prefers-reduced-motion: reduce\)[\s\S]{0,240}\.state-mark svg[^{]*\{ animation: none !important; \}/);
-  // 头像角上不再顶「在线」：名字旁胶囊已经说清，角上只留给需要一眼看出的状态
+  assert.match(panelCss, /@media \(prefers-reduced-motion: reduce\)[\s\S]{0,260}\.state-mark svg[^{]*\{ animation: none !important; \}/);
   assert.match(panelCss, /\.state-pin\.state-pin--online \{ display: none; \}/);
-  // 图标：在线圆点、小铅笔、小鱼、日出、均衡器
-  assert.match(panel, /online: \["M12 6a6 6 0 1 0 0 12a6 6 0 1 0 0-12Z"\]/);
-  assert.match(panel, /away: \["M4\.8 19\.2 5\.6 15\.4/);
-  assert.match(panel, /idle: \["M4 12c2\.2-3\.1 5\.5-4 8\.7-2\.7/);
-  assert.match(panel, /listening: \["M7 8v8", "M12 5v14", "M17 9v6"\]/);
+  // 图标：小芽、小铅笔、小鱼、太阳、小花、云、均衡器
+  assert.match(panel, /online: \[[\s\S]*?M12 20\.2C12\.1 16\.9/);
+  assert.match(panel, /away: \[\s*"M4\.7 18\.6 5\.7 15/);
+  assert.match(panel, /idle: \[\s*"M3\.9 12c2\.6-3\.7/);
+  assert.match(panel, /waking: \[\s*"M12 8\.3a3\.7 3\.7/);
+  assert.match(panel, /bloom: \[\s*"M9\.55 7\.85/);
+  assert.match(panel, /cloud: \[\s*"M7\.1 16\.5h9\.6/);
+  assert.match(panel, /listening: \[\s*"M7\.2 9\.2v5\.6/);
+  assert.match(panel, /blue: \{ tone: "blue", icon: "cloud" \}/);
   // 手机端图标同表
   const mobileClient = fs.readFileSync(new URL("../ui/assets/mobile-client.js", import.meta.url), "utf8");
-  assert.match(mobileClient, /away: \["M4\.8 19\.2 5\.6 15\.4/);
-  assert.match(mobileClient, /listening: \["M7 8v8", "M12 5v14", "M17 9v6"\]/);
+  assert.match(mobileClient, /away: \[\s*"M4\.7 18\.6 5\.7 15/);
+  assert.match(mobileClient, /waking: \[\s*"M12 8\.3a3\.7 3\.7/);
+  assert.match(mobileClient, /bloom: \[\s*"M9\.55 7\.85/);
+  assert.match(mobileClient, /cloud: \[\s*"M7\.1 16\.5h9\.6/);
+  assert.match(mobileClient, /listening: \[\s*"M7\.2 9\.2v5\.6/);
+  assert.match(mobileClient, /blue: \{ tone: "blue", icon: "cloud" \}/);
 });
 
 test("状态显示不可选中也不显文本光标：胶囊、角标、共享牌和未读徽章保持普通箭头（2026-12-18）", () => {
@@ -3578,3 +3586,4 @@ test("状态徽章与头像角标整颗可悬停：走自绘提示，格式跟�
   assert.match(panel, /event\.target\?\.closest\?\.\("\[data-tip\]"\)/);
   assert.match(panelCss, /\.app-tip \{[\s\S]*?background: rgba\(50, 63, 56, \.95\);/);
 });
+

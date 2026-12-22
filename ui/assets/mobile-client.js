@@ -81,33 +81,110 @@ const OLDER_THRESHOLD = 120;
 /** 与 panel.html 的 BADGE_VISUALS 同表：id/type → 色调与图标。 */
 export const BADGE_VISUALS = Object.freeze({
   online: { tone: "online", icon: "online" },
+  free: { tone: "free", icon: "chat" },
   away: { tone: "away", icon: "away" },
   idle: { tone: "idle", icon: "idle" },
   resting: { tone: "resting", icon: "resting" },
   sleeping: { tone: "sleeping", icon: "sleeping" },
   waking: { tone: "waking", icon: "waking" },
   quiet: { tone: "quiet", icon: "quiet" },
+  blue: { tone: "blue", icon: "cloud" },
   listening: { tone: "listening", icon: "listening" },
   together: { tone: "together", icon: "together" },
+  gaming: { tone: "gaming", icon: "gamepad" },
+  tired: { tone: "tired", icon: "tired" },
+  unspoken: { tone: "idle", icon: "dots" },
+  weary: { tone: "tired", icon: "tired" },
   custom: { tone: "custom", icon: "custom" },
 });
 
-/** 与 panel.html 的 BADGE_ICON_PATHS 同一份路径（24×24）。 */
+/** 与 panel.html 的 BADGE_ICON_PATHS 同一份路径（24×24）：小芽套 2026-12-22。 */
 export const BADGE_ICON_PATHS = Object.freeze({
-  online: ["M12 6a6 6 0 1 0 0 12a6 6 0 1 0 0-12Z"],
-  away: ["M4.8 19.2 5.6 15.4 15.8 5.2a1.6 1.6 0 0 1 2.3 0l.7.7a1.6 1.6 0 0 1 0 2.3L8.6 18.4 4.8 19.2Z", "M14.4 6.6 17.4 9.6"],
-  idle: ["M4 12c2.2-3.1 5.5-4 8.7-2.7 1.4.6 2.5 1.6 3.2 2.7-.7 1.1-1.8 2.1-3.2 2.7-3.2 1.3-6.5.4-8.7-2.7Z", "M15.9 12l3.6-2.4c.4.8.6 1.6.6 2.4s-.2 1.6-.6 2.4L15.9 12Z", "M7.6 11.4h.01"],
-  resting: ["M5 8h10v5a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3z", "M15 10h1.5a2 2 0 0 1 0 4H15", "M8 19h8"],
-  sleeping: ["M18.5 14.5A6.5 6.5 0 1 1 10 5.5a5.5 5.5 0 0 0 8.5 9", "M16.5 6.5h2l-2 2h2"],
-  waking: ["M6 15a6 6 0 0 1 12 0", "M12 3.4v2.6M5 6.8l1.8 1.8M19 6.8l-1.8 1.8", "M4 17h16"],
-  quiet: ["M12 19s-7-4.2-7-9a3.5 3.5 0 0 1 6-2.5A3.5 3.5 0 0 1 19 10c0 4.8-7 9-7 9z"],
-  listening: ["M7 8v8", "M12 5v14", "M17 9v6"],
-  together: ["M4.5 14.5v-2.5a7.5 7.5 0 0 1 15 0v2.5", "M4.5 14.5h2.2a1.3 1.3 0 0 1 1.3 1.3v3.4a1.3 1.3 0 0 1-1.3 1.3H6a1.5 1.5 0 0 1-1.5-1.5z", "M19.5 14.5h-2.2a1.3 1.3 0 0 0-1.3 1.3v3.4a1.3 1.3 0 0 0 1.3 1.3H18a1.5 1.5 0 0 0 1.5-1.5z"],
-  custom: ["m12 3 1.4 5.6L19 10l-5.6 1.4L12 17l-1.4-5.6L5 10l5.6-1.4z", "M19 16v4M17 18h4"],
+  online: [
+    "M12 20.2C12.1 16.9 12.1 13.8 12 10.8",
+    "M12 15.4C9.5 16.1 6.1 15.4 4.3 12.9 2.7 10.6 3 7.6 5.1 6.4 7.3 5.1 10 6.2 11.2 8.7c.6 1.8.9 4.4.8 6.7Z",
+    "M12 10.8C12.2 8.5 13.8 6 16.2 4.5 18.1 3.3 20.1 4.1 20.6 6.1 21.1 8.2 19.9 10.7 17.5 11.8 15.8 12.6 13.7 12.2 12 10.8Z",
+  ],
+  away: [
+    "M4.7 18.6 5.7 15 16.4 4.3a1.8 1.8 0 0 1 2.5 0l.8.8a1.8 1.8 0 0 1 0 2.5L9 18.3l-4.3.3Z",
+    "M14.8 5.9l3.3 3.3",
+  ],
+  idle: [
+    "M3.9 12c2.6-3.7 7.2-4.7 10.7-2.6 1.4.9 2.3 1.8 2.8 2.6-.5.8-1.4 1.7-2.8 2.6-3.5 2.1-8.1 1.1-10.7-2.6Z",
+    "M17.2 12c1.4-1.6 2.8-2.3 3.7-2.4-.5 1.5-.5 3.3 0 4.8-.9-.1-2.3-.8-3.7-2.4Z",
+    "M7.7 11.3h.01",
+  ],
+  resting: [
+    "M5.2 10.6h10.6v4.3a4.1 4.1 0 0 1-4.1 4.1H9.3a4.1 4.1 0 0 1-4.1-4.1Z",
+    "M15.8 11.7h1.2a2.2 2.2 0 0 1 0 4.4h-1.2",
+    "M9.6 4.3c-.8 1.3.8 2.2 0 3.6",
+    "M13 4.9c-.6 1 .6 1.8 0 3",
+    "M5.4 20h12.2",
+  ],
+  sleeping: [
+    "M18.4 14.8A7 7 0 1 1 9.3 5.4a5.4 5.4 0 0 0 9.1 9.4Z",
+    "M17.3 4.9c.25 1.2.8 1.75 2 2-1.2.25-1.75.8-2 2-.25-1.2-.8-1.75-2-2 1.2-.25 1.75-.8 2-2Z",
+  ],
+  waking: [
+    "M12 8.3a3.7 3.7 0 1 0 0 7.4a3.7 3.7 0 0 0 0-7.4Z",
+    "M12 3.2v2.1M12 18.7v2.1M3.2 12h2.1M18.7 12h2.1M5.8 5.8l1.5 1.5M16.7 16.7l1.5 1.5M18.2 5.8l-1.5 1.5M7.3 16.7l-1.5 1.5",
+  ],
+  quiet: [
+    "M12 19.5C8.1 16.3 4.8 13.5 4.8 9.6a3.7 3.7 0 0 1 7.2-1.6 3.7 3.7 0 0 1 7.2 1.6c0 3.9-3.3 6.7-7.2 9.9Z",
+  ],
+  listening: [
+    "M7.2 9.2v5.6",
+    "M12 5.2v13.6",
+    "M16.8 8.2v7.6",
+  ],
+  together: [
+    "M5.4 13.2v-1.4a6.6 6.6 0 0 1 13.2 0v1.4",
+    "M5.9 12.4h.3a1.7 1.7 0 0 1 1.7 1.7v2.6a1.7 1.7 0 0 1-1.7 1.7h-.3a1.7 1.7 0 0 1-1.7-1.7v-2.6a1.7 1.7 0 0 1 1.7-1.7Z",
+    "M18.1 12.4h-.3a1.7 1.7 0 0 0-1.7 1.7v2.6a1.7 1.7 0 0 0 1.7 1.7h.3a1.7 1.7 0 0 0 1.7-1.7v-2.6a1.7 1.7 0 0 0-1.7-1.7Z",
+  ],
+  custom: [
+    "M11 4.2c.6 3.9 2.1 5.4 6 6-3.9.6-5.4 2.1-6 6-.6-3.9-2.1-5.4-6-6 3.9-.6 5.4-2.1 6-6Z",
+    "M18.3 15.4c.25 1.1.75 1.6 1.8 1.8-1.05.25-1.55.75-1.8 1.8-.25-1.05-.75-1.55-1.8-1.8 1.05-.2 1.55-.7 1.8-1.8Z",
+  ],
+  chat: [
+    "M5.2 7.2c0-1.4 1.1-2.5 2.5-2.5h8.6c1.4 0 2.5 1.1 2.5 2.5v6c0 1.4-1.1 2.5-2.5 2.5h-4.1L8.2 19.4v-3.7H7.7c-1.4 0-2.5-1.1-2.5-2.5Z",
+    "M9 10.2h.01",
+    "M12 10.2h.01",
+    "M14.9 10.2h.01",
+  ],
+  gamepad: [
+    "M7.3 8.1h9.4a4.1 4.1 0 0 1 3.9 4.9l-.7 3.1a2.1 2.1 0 0 1-3.8.8l-1.2-1.7H9.1l-1.2 1.7a2.1 2.1 0 0 1-3.8-.8l-.7-3.1a4.1 4.1 0 0 1 3.9-4.9Z",
+    "M8.3 11.1v2.4M7.1 12.3h2.4",
+    "M15.1 11.5h.01",
+    "M16.9 13h.01",
+  ],
+  dots: ["M7 12h.01", "M12 12h.01", "M17 12h.01"],
+  check: ["M5.2 12.7l4.3 4.2L18.9 7.4"],
+  tired: [
+    "M5.2 8.2h12.4a2 2 0 0 1 2 2v3.6a2 2 0 0 1-2 2H5.2a2 2 0 0 1-2-2v-3.6a2 2 0 0 1 2-2Z",
+    "M20.6 10.6v3.6",
+    "M6.4 10.8v3.2",
+  ],
+  cloud: [
+    "M7.1 16.5h9.6a3.4 3.4 0 0 0 .5-6.8 5.1 5.1 0 0 0-9.8 1.2 2.9 2.9 0 0 0-.3 5.6Z",
+    "M12 19.4v1.1",
+  ],
+  bloom: [
+    "M9.55 7.85a2.45 2.45 0 1 0 4.9 0a2.45 2.45 0 1 0 -4.9 0Z",
+    "M13.5 10.72a2.45 2.45 0 1 0 4.9 0a2.45 2.45 0 1 0 -4.9 0Z",
+    "M11.99 15.36a2.45 2.45 0 1 0 4.9 0a2.45 2.45 0 1 0 -4.9 0Z",
+    "M7.11 15.36a2.45 2.45 0 1 0 4.9 0a2.45 2.45 0 1 0 -4.9 0Z",
+    "M5.6 10.72a2.45 2.45 0 1 0 4.9 0a2.45 2.45 0 1 0 -4.9 0Z",
+    "M9.8 12a2.2 2.2 0 1 0 4.4 0a2.2 2.2 0 1 0 -4.4 0Z",
+    "M11.1 12a.9 .9 0 1 0 1.8 0a.9 .9 0 1 0 -1.8 0Z",
+  ],
 });
 
 /** 未知/自定义一律走 custom，不把没认得的 id 拼进 class 里。 */
 export function badgeVisual(badge) {
+  if (badge && typeof badge === "object" && badge.type !== "custom" && badge.tone && badge.icon) {
+    return { tone: String(badge.tone), icon: String(badge.icon) };
+  }
   const key = badge?.type === "custom" ? "custom" : String(badge?.id ?? "");
   return BADGE_VISUALS[key] || BADGE_VISUALS.custom;
 }
@@ -1390,12 +1467,14 @@ export function startMobileClient(doc = document, { analyzeBackground = analyzeB
 
   // ── 伙伴状态徽章：与桌面同一套外观与图标 ──
   function makeBadgeIcon(icon) {
+    const key = BADGE_ICON_PATHS[icon] ? icon : "custom";
     const svg = typeof doc.createElementNS === "function"
       ? doc.createElementNS("http://www.w3.org/2000/svg", "svg")
       : doc.createElement("svg");
     svg.setAttribute("viewBox", "0 0 24 24");
     svg.setAttribute("aria-hidden", "true");
-    for (const d of BADGE_ICON_PATHS[icon] || BADGE_ICON_PATHS.custom) {
+    svg.setAttribute("class", `state-ico state-ico--${key}`);
+    for (const d of BADGE_ICON_PATHS[key]) {
       const path = typeof doc.createElementNS === "function"
         ? doc.createElementNS("http://www.w3.org/2000/svg", "path")
         : doc.createElement("path");

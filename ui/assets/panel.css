@@ -398,23 +398,23 @@ body.slot-embedded .slot-band-title {
 .chat-state-badge {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   flex: none;
   max-width: 130px;
   height: 22px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  border: 0;
+  border: 1px solid var(--badge-ring, rgba(107, 128, 90, .24));
   border-radius: 999px;
-  color: var(--badge-ink, #33785a);
-  background: var(--badge-bg, #eef8f2);
+  color: var(--badge-ink, #4c7249);
+  background: var(--badge-bg, rgba(243, 248, 232, .72));
   font-size: 11px;
   line-height: 1;
   padding: 0 9px 0 4px;
-  font-weight: 600;
-  letter-spacing: .01em;
-  box-shadow: inset 0 0 0 1px var(--badge-ring, rgba(93, 174, 142, .24)), inset 0 1px 0 rgba(255, 255, 255, .8), 0 1px 2px rgba(80, 70, 50, .07);
+  font-weight: 500;
+  letter-spacing: .02em;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .58), 0 1px 2px rgba(80, 70, 50, .05);
   /* 状态胶囊是展示，不是正文：鼠标保持普通箭头，文字不能被拖蓝选中 */
   cursor: default;
   user-select: none;
@@ -423,74 +423,97 @@ body.slot-embedded .slot-band-title {
 .state-badge[hidden],
 .chat-state-badge[hidden],
 .state-pin[hidden] { display: none; }
-.state-mark { position: relative; flex: none; width: 15px; height: 15px; border-radius: 50%; display: grid; place-items: center; background: var(--badge-chip, #d2ecdd); }
-.state-mark svg { width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; transform-origin: center; }
-.state-pin svg { width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; transform-origin: center; }
-.state-badge--online, .state-pin--online { --badge-bg: #eef8f2; --badge-ring: rgba(93, 174, 142, .24); --badge-ink: #33785a; --badge-chip: #d2ecdd; }
-.state-badge--away, .state-pin--away { --badge-bg: #f9f2ea; --badge-ring: rgba(190, 160, 125, .28); --badge-ink: #7f5a3a; --badge-chip: #efdfcc; }
-.state-badge--idle, .state-pin--idle { --badge-bg: #f3f5f7; --badge-ring: rgba(150, 160, 170, .26); --badge-ink: #5e6a75; --badge-chip: #e1e6ea; }
-.state-badge--resting, .state-pin--resting { --badge-bg: #fdf5ea; --badge-ring: rgba(205, 160, 105, .26); --badge-ink: #875a28; --badge-chip: #f5e2c9; }
-.state-badge--sleeping, .state-pin--sleeping { --badge-bg: #f1f0fa; --badge-ring: rgba(145, 135, 210, .26); --badge-ink: #5c548f; --badge-chip: #ddd9f2; }
-.state-badge--waking, .state-pin--waking { --badge-bg: #fdf7e0; --badge-ring: rgba(200, 170, 80, .28); --badge-ink: #7e6018; --badge-chip: #f4e8b8; }
-.state-badge--quiet, .state-pin--quiet { --badge-bg: #ecf7f5; --badge-ring: rgba(95, 170, 165, .26); --badge-ink: #2f706d; --badge-chip: #cfeae6; }
-.state-badge--listening, .state-pin--listening { --badge-bg: #eef4fb; --badge-ring: rgba(98, 143, 190, .24); --badge-ink: #3a648c; --badge-chip: #d4e5f5; }
-.state-badge--free, .state-pin--free { --badge-bg: #eef8f2; --badge-ring: rgba(93, 174, 142, .24); --badge-ink: #33785a; --badge-chip: #d2ecdd; }
-.state-badge--tired, .state-pin--tired { --badge-bg: #eef2f7; --badge-ring: rgba(120, 146, 176, .26); --badge-ink: #4d6a82; --badge-chip: #d9e6f0; }
-.state-badge--gaming, .state-pin--gaming { --badge-bg: #eef4fb; --badge-ring: rgba(98, 143, 190, .24); --badge-ink: #3a648c; --badge-chip: #d4e5f5; }
-.state-badge--together, .state-pin--together { --badge-bg: #fdf0f4; --badge-ring: rgba(224, 150, 176, .30); --badge-ink: #b0607e; --badge-chip: #f8dbe5; }
-.state-badge--custom, .state-pin--custom { --badge-bg: #f6f0fa; --badge-ring: rgba(160, 125, 190, .26); --badge-ink: #6e4b83; --badge-chip: #e6d7f0; }
+.state-mark { position: relative; flex: none; width: 15px; height: 15px; display: grid; place-items: center; }
+.state-mark svg { width: 13px; height: 13px; overflow: visible; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; transform-origin: center; }
+.state-pin svg { width: 100%; height: 100%; overflow: visible; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; transform-origin: center; }
+/* 小芽套（2026-12-22）：淡暖细边胶囊 + 各色线描；颜色由暖纸色系的两三层变量带出来。 */
+.state-badge--online, .state-pin--online { --badge-bg: rgba(243, 248, 232, .72); --badge-ring: rgba(91, 124, 74, .34); --badge-ink: #4c7249; --badge-leaf: #a9c46b; }
+.state-badge--free, .state-pin--free { --badge-bg: rgba(247, 250, 233, .72); --badge-ring: rgba(122, 149, 82, .31); --badge-ink: #6b8647; }
+.state-badge--away, .state-pin--away { --badge-bg: rgba(251, 242, 231, .70); --badge-ring: rgba(154, 107, 77, .29); --badge-ink: #8b6247; }
+.state-badge--idle, .state-pin--idle { --badge-bg: rgba(239, 246, 247, .72); --badge-ring: rgba(89, 124, 135, .28); --badge-ink: #557a86; }
+.state-badge--resting, .state-pin--resting { --badge-bg: rgba(252, 245, 230, .74); --badge-ring: rgba(166, 124, 67, .30); --badge-ink: #95713c; }
+.state-badge--sleeping, .state-pin--sleeping { --badge-bg: rgba(242, 243, 251, .74); --badge-ring: rgba(105, 106, 155, .28); --badge-ink: #606494; }
+.state-badge--waking, .state-pin--waking { --badge-bg: rgba(252, 246, 226, .75); --badge-ring: rgba(176, 138, 60, .31); --badge-ink: #98772c; --badge-petal: #f2d479; }
+.state-badge--quiet, .state-pin--quiet { --badge-bg: rgba(238, 247, 243, .72); --badge-ring: rgba(78, 128, 116, .29); --badge-ink: #44756c; }
+.state-badge--blue, .state-pin--blue { --badge-bg: rgba(239, 244, 247, .74); --badge-ring: rgba(91, 115, 129, .28); --badge-ink: #587280; }
+.state-badge--listening, .state-pin--listening { --badge-bg: rgba(239, 245, 251, .74); --badge-ring: rgba(90, 124, 159, .28); --badge-ink: #507594; }
+.state-badge--together, .state-pin--together { --badge-bg: rgba(251, 241, 243, .74); --badge-ring: rgba(174, 109, 127, .30); --badge-ink: #9e6273; }
+.state-badge--gaming, .state-pin--gaming { --badge-bg: rgba(247, 241, 249, .72); --badge-ring: rgba(135, 104, 145, .28); --badge-ink: #7b5e86; }
+.state-badge--tired, .state-pin--tired { --badge-bg: rgba(241, 244, 246, .74); --badge-ring: rgba(107, 120, 133, .28); --badge-ink: #606e7b; }
+.state-badge--custom, .state-pin--custom { --badge-bg: rgba(249, 244, 236, .74); --badge-ring: rgba(138, 118, 93, .29); --badge-ink: #7f6e5c; }
 
-/* 状态徽章的动效（2026-12-17）：幅度很小，各有一点性子。系统要求减少动态效果时停掉。 */
-.state-badge--online .state-mark svg { fill: currentColor; stroke: none; animation: badge-dot 3.2s ease-in-out infinite; }
+/* 小芽套（2026-12-22）：线描填色与轻动效；幅度都很小，动完歇气。系统要求减少动态效果时停掉。 */
+.state-ico--online { animation: badge-sway 6.2s ease-in-out infinite; transform-origin: 50% 90%; }
+.state-ico--online path:nth-child(n+2) { fill: var(--badge-leaf, #a9c46b); fill-opacity: .62; stroke-width: 1.55; }
+.state-ico--online path:first-child { stroke-width: 1.8; }
+.state-ico--away { animation: badge-write 5.8s ease-in-out infinite; }
+.state-ico--away path:first-child { fill: currentColor; fill-opacity: .16; }
+.state-ico--idle { animation: badge-swim 5.2s ease-in-out infinite; }
+.state-ico--idle path:nth-child(1) { fill: currentColor; fill-opacity: .16; }
+.state-ico--idle path:nth-child(2) { fill: currentColor; fill-opacity: .22; transform-box: fill-box; transform-origin: left center; animation: badge-tail 5.2s ease-in-out infinite; }
+.state-ico--idle path:nth-child(3) { stroke-width: 2.3; }
+.state-ico--dots path { stroke-width: 2.6; animation: badge-dot-pulse 3.4s ease-in-out infinite; }
+.state-ico--dots path:nth-child(2) { animation-delay: .42s; }
+.state-ico--dots path:nth-child(3) { animation-delay: .84s; }
+.state-ico--resting path:nth-child(1) { fill: currentColor; fill-opacity: .14; }
+.state-ico--resting path:nth-child(3), .state-ico--resting path:nth-child(4) { animation: badge-steam 4.8s ease-in-out infinite; }
+.state-ico--resting path:nth-child(4) { animation-delay: 1.7s; }
+.state-ico--resting path:nth-child(5) { opacity: .7; }
+.state-ico--sleeping { animation: badge-float 4.8s ease-in-out infinite; }
+.state-ico--sleeping path:nth-child(1) { fill: currentColor; fill-opacity: .15; }
+.state-ico--sleeping path:nth-child(2) { fill: currentColor; stroke: none; }
+.state-ico--waking { animation: badge-sun-bob 5.5s ease-in-out infinite; }
+.state-ico--waking path:nth-child(1) { fill: var(--badge-petal, #f2d479); fill-opacity: .55; }
+.state-ico--waking path:nth-child(2) { animation: badge-rays 5.5s ease-in-out infinite; }
+.state-ico--bloom { animation: badge-bloom 5.8s ease-in-out infinite; transform-origin: 50% 50%; }
+.state-ico--bloom path:nth-child(-n+5) { fill: var(--badge-petal, #f2d479); fill-opacity: .72; stroke-width: 1.55; }
+.state-ico--bloom path:nth-child(6) { fill: #fff8dc; stroke-width: 1.6; }
+.state-ico--bloom path:nth-child(7) { fill: currentColor; stroke: none; }
+.state-ico--quiet { animation: badge-heart 4.4s ease-in-out infinite; transform-origin: 50% 50%; }
+.state-ico--quiet path:first-child { fill: currentColor; fill-opacity: .16; }
+.state-ico--check { animation: badge-check 4.8s ease-in-out infinite; transform-origin: 50% 50%; }
+.state-ico--check path:first-child { stroke-width: 2; }
+.state-ico--listening path { stroke-width: 2.2; transform-box: fill-box; transform-origin: 50% 100%; animation: badge-eq 4.6s ease-in-out infinite; }
+.state-ico--listening path:nth-child(2) { animation-delay: .24s; }
+.state-ico--listening path:nth-child(3) { animation-delay: .48s; }
+.state-ico--together { animation: badge-swing 5.2s ease-in-out infinite; transform-origin: 50% 90%; }
+.state-ico--together path:nth-child(n+2) { fill: currentColor; fill-opacity: .15; }
+.state-ico--custom { animation: badge-twinkle 4.6s ease-in-out infinite; transform-origin: 50% 50%; }
+.state-ico--custom path:first-child { fill: currentColor; fill-opacity: .16; }
+.state-ico--custom path:nth-child(2) { fill: currentColor; stroke: none; }
+.state-ico--chat path:first-child { fill: currentColor; fill-opacity: .15; }
+.state-ico--chat path:nth-child(n+2) { stroke-width: 2.4; animation: badge-dot-pulse 3.8s ease-in-out infinite; }
+.state-ico--chat path:nth-child(3) { animation-delay: .45s; }
+.state-ico--chat path:nth-child(4) { animation-delay: .9s; }
+.state-ico--gamepad { animation: badge-pad 5.6s ease-in-out infinite; transform-origin: 50% 50%; }
+.state-ico--gamepad path:first-child { fill: currentColor; fill-opacity: .15; }
+.state-ico--gamepad path:nth-child(3), .state-ico--gamepad path:nth-child(4) { stroke-width: 2.2; }
+.state-ico--cloud { animation: badge-cloud 6.6s ease-in-out infinite; }
+.state-ico--cloud path:first-child { fill: currentColor; fill-opacity: .15; }
+.state-ico--cloud path:nth-child(2) { opacity: .7; }
+.state-ico--tired path:first-child { fill: currentColor; fill-opacity: .13; }
+.state-ico--tired path:nth-child(2) { stroke-width: 2; }
+.state-ico--tired path:nth-child(3) { stroke-width: 2.2; animation: badge-charge 4.4s ease-in-out infinite; }
 /* 头像角上的「在线」不挂：名字旁胶囊已经说清了，角上再顶一颗点（浅底深点或实心绿都一样）只像多长了个东西。 */
 .state-pin.state-pin--online { display: none; }
-.state-badge--online .state-mark::before,
-.state-badge--online .state-mark::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: 50%;
-  border: 1px solid currentColor;
-  opacity: 0;
-  pointer-events: none;
-  animation: badge-halo 3.2s ease-out infinite;
-}
-.state-badge--online .state-mark::after { animation-delay: 1.6s; }
-.state-badge--away .state-mark svg, .state-pin--away svg { animation: badge-write 2.6s ease-in-out infinite; }
-.state-badge--idle .state-mark svg, .state-pin--idle svg { stroke-width: 1.8; animation: badge-swim 3.2s ease-in-out infinite; }
-.state-badge--idle .state-mark svg path:nth-child(2),
-.state-pin--idle svg path:nth-child(2) { transform-box: fill-box; transform-origin: left center; animation: badge-tail 1.1s ease-in-out infinite; }
-.state-badge--resting .state-mark svg, .state-pin--resting svg { animation: badge-breathe 3.4s ease-in-out infinite; }
-.state-badge--waking .state-mark svg path:nth-child(1),
-.state-pin--waking svg path:nth-child(1),
-.state-badge--waking .state-mark svg path:nth-child(2),
-.state-pin--waking svg path:nth-child(2) { animation: badge-sunup 4s ease-in-out infinite; }
-.state-badge--waking .state-mark svg path:nth-child(2),
-.state-pin--waking svg path:nth-child(2) { animation: badge-sunup 4s ease-in-out infinite, badge-rays 2s ease-in-out infinite; }
-.state-badge--sleeping .state-mark svg, .state-pin--sleeping svg { animation: badge-float 4s ease-in-out infinite; }
-.state-badge--quiet .state-mark svg, .state-pin--quiet svg { animation: badge-heart 2.8s ease-in-out infinite; }
-.state-badge--custom .state-mark svg, .state-pin--custom svg { animation: badge-twinkle 3.2s ease-in-out infinite; }
-.state-badge--listening .state-mark svg, .state-pin--listening svg { stroke-width: 2.6; }
-.state-badge--listening .state-mark svg path,
-.state-pin--listening svg path { transform-box: fill-box; transform-origin: center bottom; animation: badge-eq 1.05s ease-in-out infinite; }
-.state-badge--listening .state-mark svg path:nth-child(2),
-.state-pin--listening svg path:nth-child(2) { animation-delay: .16s; }
-.state-badge--listening .state-mark svg path:nth-child(3),
-.state-pin--listening svg path:nth-child(3) { animation-delay: .32s; }
-.state-badge--together .state-mark svg, .state-pin--together svg { animation: badge-swing 2.8s ease-in-out infinite; }
-@keyframes badge-dot { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.18); } }
-@keyframes badge-halo { 0% { transform: scale(.5); opacity: .4; } 60% { transform: scale(1.45); opacity: 0; } 100% { transform: scale(1.45); opacity: 0; } }
-@keyframes badge-write { 0%, 100% { transform: rotate(-6deg) translate(0, 0); } 20% { transform: rotate(2deg) translate(.5px, -.4px); } 40% { transform: rotate(-5deg); } 60% { transform: rotate(3deg) translate(.6px, -.3px); } 80% { transform: rotate(-4deg); } }
-@keyframes badge-swim { 0%, 100% { transform: translateX(-1.1px); } 50% { transform: translateX(1.1px); } }
-@keyframes badge-tail { 0%, 100% { transform: scaleX(.72); } 50% { transform: scaleX(1); } }
-@keyframes badge-breathe { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.1); } }
-@keyframes badge-sunup { 0%, 100% { transform: translateY(1.3px); } 50% { transform: translateY(-.9px); } }
-@keyframes badge-rays { 0%, 100% { opacity: .35; } 50% { opacity: 1; } }
-@keyframes badge-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-1.6px); } }
-@keyframes badge-heart { 0%, 100% { transform: scale(1); } 12% { transform: scale(1.18); } 24% { transform: scale(1); } 36% { transform: scale(1.09); } 48% { transform: scale(1); } }
-@keyframes badge-twinkle { 0%, 100% { transform: rotate(0) scale(.95); opacity: .85; } 50% { transform: rotate(12deg) scale(1.08); opacity: 1; } }
-@keyframes badge-eq { 0%, 100% { transform: scaleY(.38); } 50% { transform: scaleY(1); } }
-@keyframes badge-swing { 0%, 100% { transform: rotate(-6deg); } 50% { transform: rotate(6deg); } }
+@keyframes badge-sway { 0%, 28% { transform: rotate(0); } 44% { transform: rotate(3.2deg); } 60% { transform: rotate(-2.5deg); } 78% { transform: rotate(1deg); } 100% { transform: rotate(0); } }
+@keyframes badge-write { 0%, 38% { transform: rotate(0); } 52% { transform: rotate(-4deg); } 68% { transform: rotate(2.5deg); } 84% { transform: rotate(-1.2deg); } 100% { transform: rotate(0); } }
+@keyframes badge-swim { 0%, 100% { transform: translateX(-.5px); } 50% { transform: translateX(.7px); } }
+@keyframes badge-tail { 0%, 100% { transform: scaleY(1) rotate(0); } 50% { transform: scaleY(.82) rotate(3deg); } }
+@keyframes badge-steam { 0%, 100% { transform: translateY(.4px); opacity: .55; } 45% { transform: translateY(-.8px); opacity: 1; } 70% { transform: translateY(-.4px); opacity: .7; } }
+@keyframes badge-float { 0%, 32% { transform: translateY(0) rotate(0); } 52% { transform: translateY(-1px) rotate(-2deg); } 72% { transform: translateY(-.2px) rotate(1deg); } 100% { transform: translateY(0) rotate(0); } }
+@keyframes badge-sun-bob { 0%, 30% { transform: translateY(.5px); } 55%, 75% { transform: translateY(-.7px); } 100% { transform: translateY(.5px); } }
+@keyframes badge-rays { 0%, 100% { opacity: .55; } 50% { opacity: 1; } }
+@keyframes badge-bloom { 0%, 30% { transform: rotate(0) scale(1); } 44% { transform: rotate(7deg) scale(1.04); } 58% { transform: rotate(-5deg) scale(.99); } 72% { transform: rotate(3deg) scale(1.02); } 100% { transform: rotate(0) scale(1); } }
+@keyframes badge-heart { 0%, 52%, 100% { transform: scale(1); } 18% { transform: scale(1.1); } 32% { transform: scale(.99); } 42% { transform: scale(1.06); } }
+@keyframes badge-check { 0%, 100% { transform: scale(1); opacity: .9; } 46% { transform: scale(1.08); opacity: 1; } }
+@keyframes badge-eq { 0%, 100% { transform: scaleY(.48); } 48% { transform: scaleY(1); } 70% { transform: scaleY(.72); } }
+@keyframes badge-swing { 0%, 30% { transform: rotate(0); } 50% { transform: rotate(3deg); } 68% { transform: rotate(-2.4deg); } 84% { transform: rotate(1deg); } 100% { transform: rotate(0); } }
+@keyframes badge-twinkle { 0%, 100% { transform: rotate(0) scale(.97); opacity: .86; } 46% { transform: rotate(7deg) scale(1.08); opacity: 1; } }
+@keyframes badge-dot-pulse { 0%, 100% { opacity: .45; } 45% { opacity: 1; } 65% { opacity: .7; } }
+@keyframes badge-pad { 0%, 34% { transform: rotate(0); } 52% { transform: rotate(-3deg); } 70% { transform: rotate(2.2deg); } 86% { transform: rotate(-1deg); } 100% { transform: rotate(0); } }
+@keyframes badge-cloud { 0%, 100% { transform: translateX(-.7px); } 50% { transform: translateX(.7px); } }
+@keyframes badge-charge { 0%, 100% { opacity: .35; } 46% { opacity: .95; } 64% { opacity: .7; } }
 @media (prefers-reduced-motion: reduce) {
   .state-mark svg, .state-mark svg path, .state-mark::before, .state-mark::after,
   .state-pin svg, .state-pin svg path, .state-pin::before, .state-pin::after { animation: none !important; }
@@ -506,14 +529,14 @@ body.slot-embedded .slot-band-title {
   place-items: center;
   border: 2px solid var(--paper);
   border-radius: 50%;
-  color: var(--badge-ink, #33785a);
-  background: var(--badge-chip, #d2ecdd);
+  color: var(--badge-ink, #4c7249);
+  background: var(--badge-bg, rgba(243, 248, 232, .72));
   cursor: default;
   user-select: none;
   -webkit-user-select: none;
   font: 800 8px/1 system-ui, sans-serif;
   letter-spacing: -.05em;
-  box-shadow: 0 1px 4px rgba(54, 91, 76, .18);
+  box-shadow: 0 1px 4px rgba(54, 91, 76, .16), inset 0 0 0 1px var(--badge-ring, rgba(91, 124, 74, .18));
 }
 .friend .badge {
   flex: none;
