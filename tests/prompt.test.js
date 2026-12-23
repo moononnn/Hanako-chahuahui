@@ -10,7 +10,13 @@ import { proactiveSpec } from "../lib/compose.js";
 test("普通回复和主动开口用同一份茶话会定位，不把聊工作当开工", () => {
   const { CHAT_SCENE } = promptModule;
   assert.match(CHAT_SCENE, /忙里偷闲.*电脑上发生的事.*聊到一件事，不等于喊你开工/u);
-  assert.match(CHAT_SCENE, /想一起动手的时候，你们再回 Hana/u);
+  // 2026-12-23：手机这头只有嘴，两边不通消息；旧的「你们再回 Hana 接着来」不能再有。
+  assert.match(CHAT_SCENE, /手机这头的你只有一张嘴，碰不到她的电脑和工程/u);
+  assert.match(CHAT_SCENE, /两边也不通消息：这边聊过的话，那边的你听不到/u);
+  assert.match(CHAT_SCENE, /真要动手，是她自己回 Hana 从头跟那边的你讲/u);
+  assert.match(CHAT_SCENE, /不用挂在嘴上声明自己做不了/u);
+  assert.doesNotMatch(CHAT_SCENE, /你们再回 Hana 接着来/u);
+  assert.doesNotMatch(CHAT_SCENE, /你和对方在 Hana 一起做事/u);
   for (const system of [
     buildSystemPrompt({ partnerName: "甲", userName: "乙" }),
     proactiveSpec({ partnerName: "甲", userName: "乙" }).systemPrompt,
