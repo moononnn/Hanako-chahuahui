@@ -81,16 +81,18 @@ test("接口、提示词、面板和设置页都接上了我的状态", () => {
   assert.match(panel, /function openAboutMeSettings\(\)/);
   assert.match(panel, /settings\.html\?embedded=1&tab=aboutme/);
   assert.match(panel, /box\.dataset\.who = agentId === "__user" \? "user" : "partner"/);
+  const badgeCss = read("ui/assets/state-badge.css");
   assert.match(panelCss, /\.msg-av \{[^}]*overflow: visible;/s, "角标要露在头像外头");
-  assert.match(panelCss, /\.state-pin--free/);
-  assert.match(panelCss, /\.state-pin--tired/);
-  // 心情不错（2026-12-22）：不再复用刚醒的日出，换成暖黄小花；设置页的预览胶囊同套。
+  assert.match(badgeCss, /\.state-pin--free/);
+  assert.match(badgeCss, /\.state-pin--tired/);
+  // 心情不错（2026-12-23）：暖黄雏菊小花；设置页预览胶囊跟聊天里引同一份样式。
   assert.match(badges, /id: "happy"[^\n]*icon: "bloom"/);
   assert.match(settingsJs, /bloom: \[/);
   assert.match(settingsJs, /state-ico--\$\{key\}|state-ico state-ico--/);
-  assert.match(settings, /\.my-status-mark \.state-ico--bloom path:nth-child\(-n\+5\)/);
-  assert.match(settings, /\.my-status-chip\[data-tone="waking"\][^\n]*--badge-petal/);
-  assert.match(settings, /\.my-status-mark \.state-ico--bloom \{ animation: badge-bloom 4\.2s/, "设置页预览小花也会摇");
+  assert.match(badgeCss, /\.state-ico--bloom path:nth-child\(-n\+5\) \{ fill: var\(--badge-tint/);
+  assert.match(badgeCss, /\.my-status-chip\[data-tone="waking"\] \{[^}]*--badge-tint: #f2d479/);
+  assert.match(badgeCss, /\.state-ico--bloom \{ transform-origin: 50% 62%; animation: badge-bloom 5\.2s/, "设置页预览小花也会摇");
+  assert.match(settings, /"assets\/state-badge\.css"/, "设置页引同一份徽章样式");
 });
 
 test("她听歌自动挂「听歌中」，一起听优先，停了/散了落回手动那块（2026-12-18）", () => {

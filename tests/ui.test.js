@@ -3532,43 +3532,82 @@ test("窄面板播放条：控制键先精简，点「更多」再展开，把�
   assert.match(panel, /el\.musicHide\.addEventListener\("click", \(\) => \{[\s\S]{0,160}setMusicBarMoreOpen\(false\)/);
 });
 
-test("状态徽章 C 版（小芽套）：淡暖细边胶囊 + 线描小图标，全套各有轻动效（2026-12-22）", () => {
-  // 胶囊：淡暖底 + 细线边，不再铺小圆片、不再有扩散光圈
-  assert.match(panelCss, /\.state-badge,\n\.chat-state-badge \{[^}]*height: 22px/);
+test("状态徽章小芽套（2026-12-23 重画）：色块胶囊 + 填色线描图标，动效按状态各来一套", () => {
+  const badgeCss = fs.readFileSync(new URL("../ui/assets/state-badge.css", import.meta.url), "utf8");
+  const mobile = fs.readFileSync(new URL("../ui/mobile.html", import.meta.url), "utf8");
+  const mobileClient = fs.readFileSync(new URL("../ui/assets/mobile-client.js", import.meta.url), "utf8");
+  const settingsJs = fs.readFileSync(new URL("../ui/assets/user-profile-settings.js", import.meta.url), "utf8");
+  // 胶囊：26px 高、细线边、字 12px 加粗；色调和动效全在 state-badge.css，三页共用一张
+  assert.match(panelCss, /\.state-badge,\n\.chat-state-badge \{[^}]*height: 26px/);
   assert.match(panelCss, /\.state-badge,\n\.chat-state-badge \{[^}]*border: 1px solid var\(--badge-ring/);
-  assert.match(panelCss, /\.state-mark \{[^}]*width: 15px; height: 15px;[^}]*display: grid/);
-  assert.doesNotMatch(panelCss, /\.state-mark \{[^}]*background:/, "图标不再放进彩色圆片");
+  assert.match(panelCss, /\.state-badge,\n\.chat-state-badge \{[^}]*font-size: 12px/);
+  assert.match(panelCss, /\.state-mark \{[^}]*width: 20px; height: 20px;[^}]*display: grid[^}]*border-radius: 50%;[^}]*background: var\(--badge-disc/);
+  assert.match(panelCss, /\.state-mark svg \{ width: 14px; height: 14px;/);
+  assert.match(panelCss, /\.state-pin \{[^}]*width: 21px;[^}]*background: var\(--badge-disc/);
   assert.doesNotMatch(panelCss, /--badge-chip|@keyframes badge-halo/, "旧圆片和在线扩散光圈退休");
+  assert.doesNotMatch(panelCss, /@keyframes badge-/, "动效只在 state-badge.css 一份，panel.css 不再留副本");
+  assert.match(panel, /"assets\/state-badge\.css"/);
+  assert.match(settings, /"assets\/state-badge\.css"/);
+  assert.match(mobile, /href="\/assets\/state-badge\.css"/);
+  assert.doesNotMatch(settings, /@keyframes badge-/, "设置页不再另抄一份关键帧");
   // 每种色调都有自己的落点，心情类（blue/unspoken/tired）也在表里
   for (const tone of ["online", "free", "away", "idle", "resting", "sleeping", "waking", "quiet", "blue", "listening", "together", "gaming", "tired", "custom"]) {
-    assert.match(panelCss, new RegExp(`\\.state-badge--${tone}, \\.state-pin--${tone} \\{`), tone);
+    assert.match(badgeCss, new RegExp("\\.state-badge--" + tone + ", \\.state-pin--" + tone + ", \\.my-status-chip\\[data-tone=\"" + tone + "\"\\] \\{"), tone);
   }
-  for (const name of ["badge-sway", "badge-write", "badge-swim", "badge-tail", "badge-steam", "badge-float", "badge-sun-bob", "badge-rays", "badge-bloom", "badge-heart", "badge-check", "badge-eq", "badge-swing", "badge-twinkle", "badge-dot-pulse", "badge-pad", "badge-cloud", "badge-charge"]) {
-    assert.match(panelCss, new RegExp(`@keyframes ${name} \\{`), name);
+  assert.match(badgeCss, /\.state-badge--online, \.state-pin--online, \.my-status-chip\[data-tone="online"\] \{[^}]*--badge-bg: #f6f7e9[^}]*--badge-tint: #a9c46b[^}]*--badge-disc: #d9e4bb[^}]*--badge-disc-ring: #cadaa1/);
+  // 动效：每种状态一套，各自动图标里的部件
+  for (const name of ["badge-leaf-l", "badge-leaf-r", "badge-write", "badge-swim", "badge-tail", "badge-steam", "badge-moon", "badge-star", "badge-sun", "badge-rays", "badge-bloom", "badge-heart", "badge-eq", "badge-swing", "badge-pad", "badge-charge", "badge-twinkle", "badge-bub-bob", "badge-dot-pulse", "badge-cloud", "badge-cloud-drop", "badge-check"]) {
+    assert.match(badgeCss, new RegExp("@keyframes " + name + " \\{"), name);
   }
-  assert.match(panelCss, /@keyframes badge-sway \{[\s\S]{0,80}rotate\(7deg\)/, "在线小芽摆幅要在 13px 下真看得见");
-  assert.match(panelCss, /\.state-ico--bloom \{ animation: badge-bloom 4\.2s/, "心情不错的小花摇起来");
-  assert.match(panelCss, /@media \(prefers-reduced-motion: reduce\)[\s\S]{0,260}\.state-mark svg[^{]*\{ animation: none !important; \}/);
-  assert.doesNotMatch(panelCss, /\.state-pin\.state-pin--online[^{]*\{[^}]*display:\s*none/, "默认在线的头像角标也露小芽（2026-12-22 晚）");
+  // 睡着了：月亮留在原地轻轻呼吸，星子自己眨；整颗图标不再往上飘，角标才不穿模
+  assert.doesNotMatch(badgeCss, /\.state-ico--sleeping \{[^}]*animation/, "整颗月亮图标不许再挂平移动画");
+  assert.match(badgeCss, /\.state-ico--sleeping path:nth-child\(1\) \{[^}]*animation: badge-moon/);
+  assert.match(badgeCss, /@keyframes badge-moon \{[^@]*translateY\(1\.1px\)[^@]*translateY\(-1\.1px\)/);
+  assert.match(badgeCss, /\.state-ico--sleeping path:nth-child\(2\) \{[^}]*animation: badge-star/);
+  // 在线小芽：叶子带尖的柳叶形，两片叶子各自绕叶根摆，茎不动
+  assert.match(badgeCss, /\.state-ico--online path:nth-child\(2\) \{[^}]*transform-origin: 100% 100%[^}]*animation: badge-leaf-l/);
+  assert.match(badgeCss, /\.state-ico--online path:nth-child\(3\) \{[^}]*transform-origin: 0% 100%[^}]*animation: badge-leaf-r/);
+  assert.match(badgeCss, /@keyframes badge-leaf-l \{[^@]*rotate\(-13deg\)/);
+  assert.match(badgeCss, /@media \(prefers-reduced-motion: reduce\)[\s\S]{0,320}\.state-mark svg[^{]*\{ animation: none !important; \}/);
+  assert.doesNotMatch(panelCss, /\.state-pin\.state-pin--online[^{]*\{[^}]*display:\s*none/, "默认在线的头像角标也露小芽");
   const paintBadgeFn = panel.slice(panel.indexOf("function paintMessageBadge"), panel.indexOf("function currentPartnerBadge"));
   assert.doesNotMatch(paintBadgeFn, /placeholder|id === "online"/, "默认在线不再从消息头像角上摘掉");
   assert.match(paintBadgeFn, /if \(!label\) \{[\s\S]{0,80}pin\.remove\(\)/, "真没状态才摘角标");
-  // 图标：小芽、小铅笔、小鱼、太阳、小花、云、均衡器
-  assert.match(panel, /online: \[[\s\S]*?M12 20\.2C12\.1 16\.9/);
-  assert.match(panel, /away: \[\s*"M4\.7 18\.6 5\.7 15/);
-  assert.match(panel, /idle: \[\s*"M3\.9 12c2\.6-3\.7/);
-  assert.match(panel, /waking: \[\s*"M12 8\.3a3\.7 3\.7/);
-  assert.match(panel, /bloom: \[\s*"M9\.55 7\.85/);
-  assert.match(panel, /cloud: \[\s*"M7\.1 16\.5h9\.6/);
-  assert.match(panel, /listening: \[\s*"M7\.2 9\.2v5\.6/);
+  // 三份图标路径是同一张表（面板 / 手机 / 设置页）
+  const parseTable = (text, marker) => {
+    const at = text.indexOf(marker);
+    assert.ok(at >= 0, marker);
+    const start = text.indexOf("{", at);
+    let depth = 0;
+    let end = -1;
+    for (let i = start; i < text.length; i += 1) {
+      if (text[i] === "{") depth += 1;
+      else if (text[i] === "}") { depth -= 1; if (depth === 0) { end = i; break; } }
+    }
+    return Function("return (" + text.slice(start, end + 1) + ")")();
+  };
+  const panelPaths = parseTable(panel, "const BADGE_ICON_PATHS");
+  const mobilePaths = parseTable(mobileClient, "export const BADGE_ICON_PATHS");
+  const settingsPaths = parseTable(settingsJs, "const STATUS_ICON_PATHS");
+  assert.deepEqual(mobilePaths, panelPaths, "手机端跟面板同一张图标表");
+  for (const [key, list] of Object.entries(settingsPaths)) {
+    assert.deepEqual(list, panelPaths[key], "设置页 " + key + " 跟面板一致");
+  }
+  // 图标：小芽、小铅笔、小鱼、太阳、小花、云、均衡器、月亮
+  assert.match(panelPaths.online[0], /^M12 20\.2C12\.1 16\.9/);
+  // 在线小芽的叶子要收窄带尖（2026-12-23 她嫌原来的两片太圆鼓鼓）：根在 (12,15.2) / (12,11.3)，尖在 (5.6,8.8) / (18.4,6)
+  assert.match(panelPaths.online[1], /^M12 15\.2C[\d. ]+5\.6 8\.8 [\d. ]+12 15\.2Z$/);
+  assert.match(panelPaths.online[2], /^M12 11\.3C[\d. ]+18\.4 6 [\d. ]+12 11\.3Z$/);
+  assert.match(panelPaths.away[0], /^M4\.7 18\.6 5\.7 15/);
+  assert.match(panelPaths.idle[0], /^M3\.9 12c2\.6-3\.7/);
+  assert.match(panelPaths.waking[0], /^M12 8\.3a3\.7 3\.7/);
+  assert.match(panelPaths.bloom[0], /^M9\.25 7\.9a2\.75/);
+  assert.equal(panelPaths.bloom.length, 7, "雏菊五瓣 + 花心 + 花心点");
+  assert.match(panelPaths.sleeping[0], /^M19\.6 14\.5A8 8 0 1 1 11\.2 4/);
+  assert.equal(panelPaths.sleeping.length, 2, "月亮 + 一颗星子");
+  assert.match(panelPaths.cloud[0], /^M7\.1 16\.5h9\.6/);
+  assert.match(panelPaths.listening[0], /^M7\.2 9\.2v5\.6/);
   assert.match(panel, /blue: \{ tone: "blue", icon: "cloud" \}/);
-  // 手机端图标同表
-  const mobileClient = fs.readFileSync(new URL("../ui/assets/mobile-client.js", import.meta.url), "utf8");
-  assert.match(mobileClient, /away: \[\s*"M4\.7 18\.6 5\.7 15/);
-  assert.match(mobileClient, /waking: \[\s*"M12 8\.3a3\.7 3\.7/);
-  assert.match(mobileClient, /bloom: \[\s*"M9\.55 7\.85/);
-  assert.match(mobileClient, /cloud: \[\s*"M7\.1 16\.5h9\.6/);
-  assert.match(mobileClient, /listening: \[\s*"M7\.2 9\.2v5\.6/);
   assert.match(mobileClient, /blue: \{ tone: "blue", icon: "cloud" \}/);
 });
 

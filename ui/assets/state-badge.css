@@ -1,0 +1,146 @@
+/* 状态徽章 · 小软糖（2026-12-23 重画）
+   一份样式三处用：聊天里的胶囊（.state-badge / .chat-state-badge）、头像角上的小圆标
+   （.state-pin）、设置页「我的状态」的预览（.my-status-chip）。panel.html、settings.html、
+   mobile.html 都引这一张，色调、圆片、填色、动效、关键帧只在这里写，别再各抄一份。
+
+   两条规矩，改的时候照着来：
+   1. 动的是图标里的部件（叶子、蒸汽、星子、均衡器条），整颗图标尽量不挪窝。
+      角标只有 21px，整颗往上飘会顶穿圆边——「睡着了」那枚月亮就是这么穿模的。
+   2. 图标画在 24×24 的格子里，内容收在 4～20 之间，四周留一圈空，动起来才有余地。
+      路径上的 transform 走的是格内坐标（1 个单位 ≈ 0.6px），别按 px 估幅度。 */
+
+/* ── 色调（小软糖）：胶囊底（--badge-bg）/ 细边（--badge-ring）/ 墨色（--badge-ink）/
+   图标填色（--badge-tint）/ 图标圆片底（--badge-disc）/ 圆片内圈（--badge-disc-ring）。
+   后四个都是拿填色按比例兑进纸白 #fffdf9 算的：11% 底、50% 边、44% 圆片、62% 内圈。
+   想调浓淡改这几个比例重算一遍，别手填一堆相近色。 ───────────────── */
+.state-badge--online, .state-pin--online, .my-status-chip[data-tone="online"] { --badge-bg: #f6f7e9; --badge-ring: #d4e1b2; --badge-ink: #4a7146; --badge-tint: #a9c46b; --badge-disc: #d9e4bb; --badge-disc-ring: #cadaa1; }
+.state-badge--free, .state-pin--free, .my-status-chip[data-tone="free"] { --badge-bg: #faf9eb; --badge-ring: #e7eabc; --badge-ink: #687d3a; --badge-tint: #cfd67e; --badge-disc: #eaecc3; --badge-disc-ring: #e1e5ad; }
+.state-badge--away, .state-pin--away, .my-status-chip[data-tone="away"] { --badge-bg: #fcf6ee; --badge-ring: #f1ddc7; --badge-ink: #8a6142; --badge-tint: #e3bd94; --badge-disc: #f3e1cd; --badge-disc-ring: #eed5ba; }
+.state-badge--idle, .state-pin--idle, .my-status-chip[data-tone="idle"] { --badge-bg: #f5f8f5; --badge-ring: #d3e6e9; --badge-ink: #4b7380; --badge-tint: #a6cfd9; --badge-disc: #d8e9eb; --badge-disc-ring: #c8e0e5; }
+.state-badge--resting, .state-pin--resting, .my-status-chip[data-tone="resting"] { --badge-bg: #fdf8ed; --badge-ring: #f6e4c3; --badge-ink: #8f6b34; --badge-tint: #eccb8c; --badge-disc: #f7e7c9; --badge-disc-ring: #f3deb5; }
+.state-badge--sleeping, .state-pin--sleeping, .my-status-chip[data-tone="sleeping"] { --badge-bg: #f7f6f7; --badge-ring: #dbdcef; --badge-ink: #575c91; --badge-tint: #b7bbe4; --badge-disc: #dfe0f0; --badge-disc-ring: #d2d4ec; }
+.state-badge--waking, .state-pin--waking, .my-status-chip[data-tone="waking"] { --badge-bg: #fef8eb; --badge-ring: #f9e9b9; --badge-ink: #896b23; --badge-tint: #f2d479; --badge-disc: #f9ebc1; --badge-disc-ring: #f7e4aa; }
+.state-badge--quiet, .state-pin--quiet, .my-status-chip[data-tone="quiet"] { --badge-bg: #f4f8f3; --badge-ring: #cfe8dd; --badge-ink: #3e7167; --badge-tint: #9fd3c1; --badge-disc: #d5ebe0; --badge-disc-ring: #c3e3d6; }
+.state-badge--blue, .state-pin--blue, .my-status-chip[data-tone="blue"] { --badge-bg: #f6f7f5; --badge-ring: #d4e0e5; --badge-ink: #54707d; --badge-tint: #a9c2d1; --badge-disc: #d9e3e7; --badge-disc-ring: #cad8e0; }
+.state-badge--listening, .state-pin--listening, .my-status-chip[data-tone="listening"] { --badge-bg: #f5f7f7; --badge-ring: #d3e3f1; --badge-ink: #496f92; --badge-tint: #a6c8e8; --badge-disc: #d8e6f2; --badge-disc-ring: #c8dcee; }
+.state-badge--together, .state-pin--together, .my-status-chip[data-tone="together"] { --badge-bg: #fdf5f3; --badge-ring: #f5d9dd; --badge-ink: #9a5d6f; --badge-tint: #eab4c1; --badge-disc: #f6dde0; --badge-disc-ring: #f2d0d6; }
+.state-badge--gaming, .state-pin--gaming, .my-status-chip[data-tone="gaming"] { --badge-bg: #f9f5f6; --badge-ring: #e5d8ea; --badge-ink: #765888; --badge-tint: #cbb2db; --badge-disc: #e8dcec; --badge-disc-ring: #dfcfe6; }
+.state-badge--tired, .state-pin--tired, .my-status-chip[data-tone="tired"] { --badge-bg: #f7f7f4; --badge-ring: #dbe0e3; --badge-ink: #5b6975; --badge-tint: #b6c3cc; --badge-disc: #dfe3e5; --badge-disc-ring: #d2d9dd; }
+.state-badge--custom, .state-pin--custom, .my-status-chip[data-tone="custom"] { --badge-bg: #fbf7f0; --badge-ring: #eee2cf; --badge-ink: #7b6954; --badge-tint: #dcc7a4; --badge-disc: #f0e5d4; --badge-disc-ring: #e9dcc4; }
+
+/* ── 图标：线描 + 一层淡彩填色，动效按状态各来一套 ─────────────────── */
+
+/* 在线 · 小芽：叶子改成带尖的柳叶形（2026-12-23 下午），转轴钉在叶根上：左叶根在右下角、右叶根在左下角 */
+.state-ico--online path:first-child { stroke-width: 1.9; }
+.state-ico--online path:nth-child(2) { fill: var(--badge-tint, #a9c46b); fill-opacity: .62; stroke-width: 1.6; transform-box: fill-box; transform-origin: 100% 100%; animation: badge-leaf-l 5.4s ease-in-out infinite; }
+.state-ico--online path:nth-child(3) { fill: var(--badge-tint, #a9c46b); fill-opacity: .62; stroke-width: 1.6; transform-box: fill-box; transform-origin: 0% 100%; animation: badge-leaf-r 4.6s ease-in-out infinite; }
+@keyframes badge-leaf-l { 0%, 16% { transform: rotate(0); } 32% { transform: rotate(-13deg); } 50% { transform: rotate(8deg); } 66% { transform: rotate(-4deg); } 80%, 100% { transform: rotate(0); } }
+@keyframes badge-leaf-r { 0%, 14% { transform: rotate(0); } 30% { transform: rotate(12deg); } 48% { transform: rotate(-7deg); } 64% { transform: rotate(4deg); } 78%, 100% { transform: rotate(0); } }
+
+/* 在忙 · 小铅笔：低头写两笔，停一停再写 */
+.state-ico--away { transform-origin: 50% 88%; animation: badge-write 4.8s cubic-bezier(.45, .05, .35, 1) infinite; }
+.state-ico--away path:first-child { fill: var(--badge-tint, #e3bd94); fill-opacity: .5; }
+@keyframes badge-write { 0%, 12% { transform: rotate(0); } 22% { transform: rotate(-8deg); } 32% { transform: rotate(3deg); } 42% { transform: rotate(-6deg); } 52% { transform: rotate(2.5deg); } 64%, 100% { transform: rotate(0); } }
+
+/* 摸鱼 · 小鱼：身子左右晃，尾巴自己摆 */
+.state-ico--idle { animation: badge-swim 4.4s ease-in-out infinite; }
+.state-ico--idle path:nth-child(1) { fill: var(--badge-tint, #a6cfd9); fill-opacity: .55; }
+.state-ico--idle path:nth-child(2) { fill: var(--badge-tint, #a6cfd9); fill-opacity: .72; transform-box: fill-box; transform-origin: 0% 50%; animation: badge-tail 4.4s ease-in-out infinite; }
+.state-ico--idle path:nth-child(3) { stroke-width: 2.4; }
+@keyframes badge-swim { 0%, 100% { transform: translateX(-1.1px); } 50% { transform: translateX(1.1px); } }
+@keyframes badge-tail { 0%, 100% { transform: scaleY(.62) rotate(0); } 50% { transform: scaleY(1.18) rotate(8deg); } }
+
+/* 休息中 · 热茶：两缕热气往上飘，淡掉再起 */
+.state-ico--resting path:nth-child(1) { fill: var(--badge-tint, #eccb8c); fill-opacity: .5; }
+.state-ico--resting path:nth-child(3), .state-ico--resting path:nth-child(4) { animation: badge-steam 3.6s ease-out infinite; }
+.state-ico--resting path:nth-child(4) { animation-delay: 1.8s; }
+.state-ico--resting path:nth-child(5) { opacity: .72; }
+@keyframes badge-steam { 0% { transform: translateY(1.6px); opacity: 0; } 24% { opacity: .95; } 66% { transform: translateY(-2.4px); opacity: .75; } 90%, 100% { transform: translateY(-5px); opacity: 0; } }
+
+/* 要睡了 · 月亮：月亮只在原地轻轻起伏，星子自己眨眼——不再整颗往上飘 */
+.state-ico--sleeping path:nth-child(1) { fill: var(--badge-tint, #b7bbe4); fill-opacity: .7; transform-origin: 50% 50%; animation: badge-moon 5.6s ease-in-out infinite; }
+.state-ico--sleeping path:nth-child(2) { fill: currentColor; stroke: none; transform-box: fill-box; transform-origin: 50% 50%; animation: badge-star 3.8s ease-in-out infinite; }
+@keyframes badge-moon { 0%, 100% { transform: translateY(1.1px) scale(.98); } 50% { transform: translateY(-1.1px) scale(1.025); } }
+@keyframes badge-star { 0%, 100% { transform: rotate(0) scale(.72); opacity: .55; } 34% { transform: rotate(45deg) scale(1.12); opacity: 1; } 52% { transform: rotate(58deg) scale(.96); opacity: .85; } 74% { transform: rotate(45deg) scale(.72); opacity: .55; } }
+
+/* 刚醒 · 小太阳：光一转，脸蛋轻轻鼓一下 */
+.state-ico--waking path:nth-child(1) { fill: var(--badge-tint, #f2d479); fill-opacity: .85; transform-origin: 50% 50%; animation: badge-sun 4.8s ease-in-out infinite; }
+.state-ico--waking path:nth-child(2) { transform-origin: 50% 50%; animation: badge-rays 16s linear infinite; }
+@keyframes badge-sun { 0%, 100% { transform: scale(.96); } 50% { transform: scale(1.06); } }
+@keyframes badge-rays { 0% { transform: rotate(0); } 100% { transform: rotate(45deg); } }
+
+/* 心情不错 · 小雏菊：整朵摇一摇，停得久一点 */
+.state-ico--bloom { transform-origin: 50% 62%; animation: badge-bloom 5.2s ease-in-out infinite; }
+.state-ico--bloom path:nth-child(-n+5) { fill: var(--badge-tint, #f2d479); stroke-width: 1.4; }
+.state-ico--bloom path:nth-child(6) { fill: #fff8dc; stroke-width: 1.7; }
+.state-ico--bloom path:nth-child(7) { fill: currentColor; stroke: none; }
+@keyframes badge-bloom { 0%, 12% { transform: rotate(0) scale(1); } 26% { transform: rotate(9deg) scale(1.05); } 42% { transform: rotate(-7deg) scale(1.01); } 56% { transform: rotate(4deg) scale(1.03); } 70% { transform: rotate(-2deg) scale(1); } 82%, 100% { transform: rotate(0) scale(1); } }
+
+/* 在想你 · 心：怦怦两下，歇一会儿 */
+.state-ico--quiet { transform-origin: 50% 56%; animation: badge-heart 3.8s ease-in-out infinite; }
+.state-ico--quiet path:first-child { fill: var(--badge-tint, #eab4c1); fill-opacity: .55; }
+@keyframes badge-heart { 0%, 44%, 100% { transform: scale(1); } 10% { transform: scale(1.16); } 20% { transform: scale(.97); } 30% { transform: scale(1.09); } }
+
+/* 听歌中 · 均衡器：三根柱子各跳各的，快慢错开才像音乐 */
+.state-ico--listening path { stroke-width: 2.5; transform-box: fill-box; transform-origin: 50% 100%; animation: badge-eq 1.05s ease-in-out infinite alternate; }
+.state-ico--listening path:nth-child(2) { animation-duration: .82s; animation-delay: .12s; }
+.state-ico--listening path:nth-child(3) { animation-duration: 1.22s; animation-delay: .26s; }
+@keyframes badge-eq { 0% { transform: scaleY(.28); } 100% { transform: scaleY(1.12); } }
+
+/* 一起听 · 耳机：跟着节拍点头 */
+.state-ico--together { transform-origin: 50% 88%; animation: badge-swing 4.4s ease-in-out infinite; }
+.state-ico--together path:nth-child(n+2) { fill: var(--badge-tint, #eab4c1); fill-opacity: .58; }
+@keyframes badge-swing { 0%, 12% { transform: rotate(0); } 26% { transform: rotate(6deg); } 42% { transform: rotate(-5deg); } 56% { transform: rotate(2.5deg); } 68% { transform: rotate(-1deg); } 80%, 100% { transform: rotate(0); } }
+
+/* 打游戏 · 手柄：左右晃着按，两颗键轮流亮 */
+.state-ico--gamepad { transform-origin: 50% 54%; animation: badge-pad 4.6s ease-in-out infinite; }
+.state-ico--gamepad path:first-child { fill: var(--badge-tint, #cbb2db); fill-opacity: .55; }
+.state-ico--gamepad path:nth-child(2) { stroke-width: 2.1; }
+.state-ico--gamepad path:nth-child(3), .state-ico--gamepad path:nth-child(4) { stroke-width: 2.7; animation: badge-dot-pulse 1.7s ease-in-out infinite; }
+.state-ico--gamepad path:nth-child(4) { animation-delay: .5s; }
+@keyframes badge-pad { 0%, 12% { transform: rotate(0); } 26% { transform: rotate(-6deg); } 42% { transform: rotate(5deg); } 58% { transform: rotate(-2.5deg); } 72% { transform: rotate(1deg); } 84%, 100% { transform: rotate(0); } }
+
+/* 有点累 · 电量：那一格慢慢亮起来，又暗下去 */
+.state-ico--tired path:first-child { fill: var(--badge-tint, #b6c3cc); fill-opacity: .5; }
+.state-ico--tired path:nth-child(2) { stroke-width: 2; }
+.state-ico--tired path:nth-child(3) { stroke-width: 2.7; transform-box: fill-box; transform-origin: 50% 100%; animation: badge-charge 3.8s ease-in-out infinite; }
+@keyframes badge-charge { 0%, 18% { transform: scaleY(.25); opacity: .35; } 56% { transform: scaleY(1); opacity: 1; } 78% { transform: scaleY(.8); opacity: .8; } 100% { transform: scaleY(.25); opacity: .35; } }
+
+/* 自定义 · 星芒：转着闪 */
+.state-ico--custom { transform-origin: 50% 50%; animation: badge-twinkle 4s ease-in-out infinite; }
+.state-ico--custom path:first-child { fill: var(--badge-tint, #dcc7a4); fill-opacity: .65; }
+.state-ico--custom path:nth-child(2) { fill: currentColor; stroke: none; animation: badge-dot-pulse 2s ease-in-out infinite; }
+@keyframes badge-twinkle { 0%, 100% { transform: rotate(-6deg) scale(.92); opacity: .82; } 40% { transform: rotate(6deg) scale(1.1); opacity: 1; } 62% { transform: rotate(2deg) scale(1); opacity: .95; } }
+
+/* 随时可以聊 · 气泡：浮一下，三个点跟着跳 */
+.state-ico--chat { transform-origin: 50% 70%; animation: badge-bub-bob 4.8s ease-in-out infinite; }
+.state-ico--chat path:first-child { fill: var(--badge-tint, #cfd67e); fill-opacity: .5; }
+.state-ico--chat path:nth-child(n+2) { stroke-width: 2.6; animation: badge-dot-pulse 2.2s ease-in-out infinite; }
+.state-ico--chat path:nth-child(3) { animation-delay: .28s; }
+.state-ico--chat path:nth-child(4) { animation-delay: .56s; }
+@keyframes badge-bub-bob { 0%, 16% { transform: translateY(0); } 40% { transform: translateY(-1.2px); } 60% { transform: translateY(-.3px); } 80%, 100% { transform: translateY(0); } }
+
+/* 不想说话 · 三个点：一个一个亮过去 */
+.state-ico--dots path { stroke-width: 2.9; animation: badge-dot-pulse 2.4s ease-in-out infinite; }
+.state-ico--dots path:nth-child(2) { animation-delay: .32s; }
+.state-ico--dots path:nth-child(3) { animation-delay: .64s; }
+
+/* 有点闷 · 云：云飘一飘，雨点掉下来 */
+.state-ico--cloud { animation: badge-cloud 4.6s ease-in-out infinite; }
+.state-ico--cloud path:first-child { fill: var(--badge-tint, #a9c2d1); fill-opacity: .55; }
+.state-ico--cloud path:nth-child(2) { animation: badge-cloud-drop 3.4s ease-in-out infinite; }
+@keyframes badge-cloud { 0%, 100% { transform: translateX(-1.2px); } 50% { transform: translateX(1.2px); } }
+@keyframes badge-cloud-drop { 0%, 18% { transform: translateY(-1.6px); opacity: 0; } 46% { transform: translateY(.6px); opacity: 1; } 78% { transform: translateY(2.6px); opacity: .5; } 100% { transform: translateY(3.4px); opacity: 0; } }
+
+/* 刚忙完 · 对勾：轻轻一弹 */
+.state-ico--check { transform-origin: 50% 50%; animation: badge-check 3.8s ease-in-out infinite; }
+.state-ico--check path:first-child { stroke-width: 2.1; }
+@keyframes badge-check { 0%, 100% { transform: scale(1); opacity: .82; } 34% { transform: scale(1.18); opacity: 1; } 56% { transform: scale(1.02); } }
+
+@keyframes badge-dot-pulse { 0%, 100% { opacity: .35; } 45% { opacity: 1; } 66% { opacity: .72; } }
+
+/* 系统要求减少动态效果时，全部停住 */
+@media (prefers-reduced-motion: reduce) {
+  .state-mark svg, .state-mark svg path, .state-pin svg, .state-pin svg path,
+  .my-status-mark svg, .my-status-mark svg path { animation: none !important; }
+}

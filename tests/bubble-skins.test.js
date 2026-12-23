@@ -404,7 +404,7 @@ test("新画廊那八款不挤进旧样式表，两边互不覆盖", () => {
 });
 
 test("样式表挂在聊天页和设置页两边，预览跟实况同一份", () => {
-  assert.match(panel, /"assets\/panel\.css", "assets\/bubble-skins\.css"/);
+  assert.match(panel, /"assets\/panel\.css", "assets\/state-badge\.css", "assets\/bubble-skins\.css"/);
   assert.match(settings, /"assets\/bubble-skins\.css"/);
 });
 
