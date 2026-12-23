@@ -201,7 +201,7 @@ test("桌面 DOM 与样式：浮条在输入框上方、聊天卡照旧，来听
   assert.ok(quoteAt > 0 && floatAt > quoteAt && callAt > floatAt && rowAt > callAt,
     "浮条放在待发引用之后、来电浮条之前、输入行上方");
   assert.match(panel, /<div class="music-invite-float" id="music-invite-float" hidden>/);
-  assert.match(panel, /id="music-invite-float-reject"[^>]*>拒绝<\/button>/);
+  assert.match(panel, /id="music-invite-float-reject"[^>]*>暂时不行<\/button>/);
   assert.match(panel, /id="music-invite-float-accept"[^>]*>来听<\/button>/);
   assert.match(css, /\.music-invite-float \{[\s\S]{0,300}display: flex;/);
   assert.match(css, /\.music-invite-float\[hidden\] \{ display: none; \}/);
